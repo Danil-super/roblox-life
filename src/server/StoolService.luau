@@ -70,7 +70,10 @@ function Service.start(profiles: Profiles.API): ()
 			local aim = view.draw(work.step)
 			view.model:SetAttribute("Step", work.step)
 			view.model:SetAttribute("Mistakes", work.mistakes)
-			local action, wrong = Assembly.action(work.step)
+			local shelf = work.kit == "shelf"
+			local check = Assembly.checkStep(work.kit)
+			view.model:SetAttribute("Kit", work.kit or "stool")
+			local action, wrong = Assembly.action(work.step, work.kit)
 			local choices: { string } = { action }
 			if wrong then
 				table.insert(choices, if action == "kitHex" then 1 else 2, wrong)
@@ -80,27 +83,32 @@ function Service.start(profiles: Profiles.API): ()
 				prompt.Name, prompt.ActionText, prompt.ObjectText = "StoolAction", key, "Stool"
 				prompt:SetAttribute("ActionKey", key)
 				prompt:SetAttribute("Owner", owner.UserId)
+				local offer = action == "kitAccept"
+				local chosenShelf = if offer then key == "shelfAccept" else shelf
+				local pay = if chosenShelf then Config.shelf else Config.stool
+				local paid = work.step == check + 2 and chosenShelf == shelf
 				local status = feedback
 					or (
-						if work.step == 17
-							then "kitPaid"
-							elseif work.step == 0 then "kitOffer"
-							elseif work.step == 16 then "kitInspected"
-							elseif work.step >= 3 and work.step <= 14 then "kitSocket"
+						if paid
+							then (if shelf then "shelfPaid" else "kitPaid")
+							elseif offer then (if chosenShelf then "shelfOffer" else "kitOffer")
+							elseif work.step == check + 1 then "kitInspected"
+							elseif work.step >= 3 and work.step < check then (if shelf
+								then "shelfJoint"
+								else "kitSocket")
+							elseif shelf then "shelfTitle"
 							else "kitTitle"
 					)
 				prompt:SetAttribute("CaptionKey", status)
 				prompt:SetAttribute(
 					"Extra",
-					if work.step == 0 then Config.stool.cleanBonus else work.mistakes
+					if offer and not paid then pay.cleanBonus else work.mistakes
 				)
 				prompt:SetAttribute(
 					"Number",
-					if work.step == 17 or work.step == 16
-						then Config.stool.dollars + (if work.mistakes == 0
-							then Config.stool.cleanBonus
-							else 0)
-						elseif work.step == 0 then Config.stool.dollars
+					if paid or work.step == check + 1
+						then pay.dollars + (if work.mistakes == 0 then pay.cleanBonus else 0)
+						elseif offer then pay.dollars
 						else math.clamp(math.floor((work.step - 3) / 3) + 1, 1, 4)
 				)
 				prompt.KeyboardKeyCode = if i == 1 then Enum.KeyCode.E else Enum.KeyCode.F
@@ -111,7 +119,7 @@ function Service.start(profiles: Profiles.API): ()
 				prompt.ClickablePrompt, prompt.RequiresLineOfSight, prompt.AutoLocalize =
 					true, false, false
 				prompt.MaxActivationDistance = 7
-				prompt.HoldDuration = if action == "kitHex" or action == "kitCheck"
+				prompt.HoldDuration = if action == "kitHex" or work.step == check
 					then 0.55
 					else 0.18
 				prompt.Triggered:Connect(function(actor: Player)
@@ -129,13 +137,15 @@ function Service.start(profiles: Profiles.API): ()
 					if not p or not p.onboarding.completed then
 						return
 					end
-					if key == "kitHandover" then
+					if key == "kitHandover" or key == "shelfHandover" then
 						local character = actor.Character
 						busy = true
-						if (p.stoolsBuilt or 0) < sequence then
+						local kit = work.kit or "stool"
+						if Economy.assemblyCount(p, kit) < sequence then
 							profiles.change(actor, function(candidate)
-								return Economy.deliverStool(
+								return Economy.deliverAssembly(
 									candidate,
+									kit,
 									sequence,
 									work.mistakes,
 									os.time()
@@ -149,22 +159,30 @@ function Service.start(profiles: Profiles.API): ()
 						if view.model.Parent ~= home.model then
 							return
 						end
-						if not confirmed or confirmed.stoolsBuilt ~= sequence then
+						if not confirmed or Economy.assemblyCount(confirmed, kit) ~= sequence then
 							draw("kitRetry")
 							return
 						end
-						work.step = 17
+						work.step = check + 2
 					else
-						if key == "kitAccept" then
-							sequence = (p.stoolsBuilt or 0) + 1
-						end
 						if not Assembly.advance(work, key) then
 							return
 						end
+						if offer then
+							local kit = work.kit or "stool"
+							sequence = Economy.assemblyCount(p, kit) + 1
+							if chosenShelf ~= shelf then
+								view.model:Destroy()
+								view = Bench.create(desk, chosenShelf)
+							end
+						end
 					end
 					draw(
-						if key == wrong
-							then (if key == "kitHammer" then "kitNeedHex" else "kitNeedLeg")
+						if not offer and key == wrong
+							then (if key == "kitHammer"
+								then "kitNeedHex"
+								elseif shelf then "shelfNeedPart"
+								else "kitNeedLeg")
 							else nil
 					)
 				end)

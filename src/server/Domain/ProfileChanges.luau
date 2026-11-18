@@ -16,6 +16,7 @@ export type State = {
 	dollars: number,
 	xp: number,
 	stools: number,
+	shelves: number,
 	step: string,
 	job: Job?,
 	items: { [string]: Item },
@@ -73,6 +74,7 @@ function Changes.capture(p: Profile.Profile): State
 		dollars = p.wallet.dollars,
 		xp = p.progression.xp,
 		stools = p.stoolsBuilt or 0,
+		shelves = p.shelvesBuilt or 0,
 		step = subject(p.onboarding.step, steps),
 		job = job,
 		items = items,
@@ -118,13 +120,19 @@ function Changes.diff(before: State?, after: State): Batch?
 			add({ event = "job_abandoned", subject = job.template })
 		end
 	end
-	if after.stools > before.stools then
+	local function assembled(kit: string): ()
 		add({
 			event = "job_completed",
-			subject = "assembly-stool-v1",
+			subject = "assembly-" .. kit .. "-v1",
 			amount = if batch.revision == before.revision + 1 then batch.dollarsDelta else nil,
 			xp = if batch.revision == before.revision + 1 then batch.xpDelta else nil,
 		})
+	end
+	if after.stools > before.stools then
+		assembled("stool")
+	end
+	if after.shelves > before.shelves then
+		assembled("shelf")
 	end
 	if before.step ~= after.step then
 		add({

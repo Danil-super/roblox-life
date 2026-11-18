@@ -59,7 +59,7 @@ local oldResult = Result.read(migrated)
 assert(oldResult and oldResult.finish == nil, "Legacy receipt invented coverage")
 local Economy = require("../src/server/Domain/Economy")
 local workshop = Profile.copy(p)
-assert(Economy.deliverStool(workshop, 1, 0, 23), "First stool settlement failed")
+assert(Economy.deliverAssembly(workshop, "stool", 1, 0, 23), "First stool settlement failed")
 local priorPaint = Result.read(Profile.copy(workshop))
 assert(
 	priorPaint
@@ -156,7 +156,34 @@ assert(
 		and restored.finish.masks[1] == string.rep("1", 77) .. string.rep("0", 19),
 	"Unknown retry/reload rescored or lost the original finish"
 )
-assert(rejoin.close(), "Reload release failed")
+uncertain = true
+assert(not rejoin.transact(function(candidate)
+	return Economy.deliverAssembly(candidate, "shelf", 1, 1, 125)
+end), "Unknown shelf payment was acknowledged")
+assert(rejoin.retry() and rejoin.close(), "Shelf payment retry/release failed")
+local shelfSession = Store.new(adapter, 1, "shelf-rejoin", function()
+	return clock
+end, 60)
+assert(shelfSession.load(), "Shelf reload failed")
+local shelf = shelfSession.read()
+assert(
+	shelf
+		and shelf.schemaVersion == 5
+		and shelf.shelvesBuilt == 1
+		and shelf.stoolsBuilt == nil
+		and shelf.wallet.dollars == 305,
+	"Reload lost or doubled shelf reward"
+)
+local paint = Result.read(shelf)
+assert(
+	paint and paint.finish and paint.finish.masks[1] == string.rep("1", 77) .. string.rep("0", 19),
+	"Shelf save lost prior wall"
+)
+assert(
+	not Economy.deliverAssembly(shelf, "shelf", 1, 0, 126),
+	"Old shelf payment succeeded on rejoin"
+)
+assert(shelfSession.close(), "Shelf session release failed")
 print(
 	"PaintFinishPersistence: uncertain atomic write/retry/release/reload preserved reward and original mask"
 )

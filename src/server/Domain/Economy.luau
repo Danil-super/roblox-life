@@ -87,8 +87,12 @@ function Economy.completeJob(
 end
 
 -- The per-profile sequence survives receipt eviction and a lost acknowledgement.
-function Economy.deliverStool(
+function Economy.assemblyCount(profile: ProfileData, kit: string): number
+	return if kit == "shelf" then profile.shelvesBuilt or 0 else profile.stoolsBuilt or 0
+end
+function Economy.deliverAssembly(
 	profile: ProfileData,
+	kit: string,
 	sequence: number,
 	mistakes: number,
 	now: number
@@ -100,11 +104,14 @@ function Economy.deliverStool(
 	then
 		return false
 	end
-	local count = profile.stoolsBuilt or 0
+	if kit ~= "shelf" and kit ~= "stool" then
+		return false
+	end
+	local count = Economy.assemblyCount(profile, kit)
 	if sequence ~= count + 1 then
 		return false
 	end
-	local pay = Config.stool
+	local pay = if kit == "shelf" then Config.shelf else Config.stool
 	local dollars = pay.dollars + (if mistakes == 0 then pay.cleanBonus else 0)
 	if
 		profile.wallet.dollars + dollars > Config.maxDollars
@@ -113,13 +120,17 @@ function Economy.deliverStool(
 	then
 		return false
 	end
-	profile.schemaVersion, profile.stoolsBuilt = 4, sequence
+	if kit == "shelf" then
+		profile.schemaVersion, profile.shelvesBuilt = 5, sequence
+	else
+		profile.schemaVersion, profile.stoolsBuilt = math.max(4, profile.schemaVersion), sequence
+	end
 	profile.wallet.dollars += dollars
 	profile.progression.xp += pay.xp
 	record(profile, {
-		operationId = "stool:" .. tostring(sequence),
+		operationId = kit .. ":" .. tostring(sequence),
 		kind = "Reward",
-		subjectId = "assembly-stool-v1",
+		subjectId = "assembly-" .. kit .. "-v1",
 		dollarsDelta = dollars,
 		xpDelta = pay.xp,
 		at = now,

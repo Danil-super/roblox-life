@@ -131,6 +131,7 @@ for _, item in catalog do
 end
 return table.freeze({
 	perfectTipPercent = 20,
+	shelf = table.freeze({ dollars = 55, cleanBonus = 15, xp = 12 }),
 	stool = table.freeze({ dollars = 60, cleanBonus = 15, xp = 15 }),
 	maxDollars = 1000000000,
 	maxItems = 256,

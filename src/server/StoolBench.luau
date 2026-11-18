@@ -1,7 +1,8 @@
 --!strict
+local Shelf = require("./ShelfBench")
 local Bench = {}
 export type View = { model: Model, draw: (number) -> Attachment }
-function Bench.create(desk: BasePart): View
+function Bench.create(desk: BasePart, shelf: boolean?): View
 	local model = Instance.new("Model")
 	model.Name = "StoolBench"
 	local top = desk.CFrame * CFrame.new(0, desk.Size.Y / 2, 0)
@@ -80,6 +81,30 @@ function Bench.create(desk: BasePart): View
 		Vector3.new(-2.37, 0.14, 0.64),
 		Enum.Material.Metal
 	)
+	local aim = Instance.new("Attachment")
+	aim.Name, aim.Parent = "WorkPoint", desk
+	model.Destroying:Once(function()
+		aim:Destroy()
+	end)
+	local function view(render: (number) -> Vector3, inspected: number): View
+		local function draw(step: number): Attachment
+			local packed = step <= 1
+			box.Transparency = if packed then 0 else 1
+			band.Transparency = box.Transparency
+			plan.Transparency = if step >= 3 then 0 else 1
+			for _, tool in { keyArm, keyEnd, hammer, head, offcut } do
+				tool.Transparency = if packed or step >= inspected then 1 else 0
+			end
+			aim.WorldPosition = top:PointToWorldSpace(render(step))
+			return aim
+		end
+		draw(0)
+		model.Parent = desk.Parent
+		return { model = model, draw = draw }
+	end
+	if shelf then
+		return view(Shelf.create(top, part), 13)
+	end
 	local sockets: { Part } = {}
 	local legs: { Part } = {}
 	local bolts: { Part } = {}
@@ -107,20 +132,8 @@ function Bench.create(desk: BasePart): View
 			Enum.Material.SmoothPlastic
 		)
 	end
-	local aim = Instance.new("Attachment")
-	aim.Name, aim.Parent = "WorkPoint", desk
-	model.Destroying:Once(function()
-		aim:Destroy()
-	end)
-	model.Parent = desk.Parent
-	local function draw(step: number): Attachment
+	local function drawStool(step: number): Vector3
 		local packed, openedPlan, upright = step <= 1, step >= 3, step >= 16
-		box.Transparency = if packed then 0 else 1
-		band.Transparency = box.Transparency
-		plan.Transparency = if openedPlan then 0 else 1
-		for _, tool in { keyArm, keyEnd, hammer, head, offcut } do
-			tool.Transparency = if packed or upright then 1 else 0
-		end
 		local frame = if upright
 			then top * CFrame.new(0.36, 1.68, 0) * CFrame.Angles(math.pi, 0, 0)
 			else base
@@ -151,9 +164,8 @@ function Bench.create(desk: BasePart): View
 				target = Vector3.new(0.36, 0.45, 0) + foot
 			end
 		end
-		aim.WorldPosition = top:PointToWorldSpace(target)
-		return aim
+		return target
 	end
-	return { model = model, draw = draw }
+	return view(drawStool, 16)
 end
 return Bench

@@ -36,6 +36,7 @@ export type Job = {
 export type Profile = {
 	schemaVersion: number,
 	stoolsBuilt: number?,
+	shelvesBuilt: number?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -216,6 +217,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	local root = asMap(raw, {
 		"schemaVersion",
 		"stoolsBuilt",
+		"shelvesBuilt",
 		"userId",
 		"revision",
 		"wallet",
@@ -234,6 +236,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		and root.schemaVersion ~= 2
 		and root.schemaVersion ~= 3
 		and root.schemaVersion ~= 4
+		and root.schemaVersion ~= 5
 	then
 		return nil, "UnsupportedVersion"
 	end
@@ -262,12 +265,20 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local profile = Profile.new(userId)
-	if root.schemaVersion == 4 then
+	if root.schemaVersion == 4 or (root.schemaVersion == 5 and root.stoolsBuilt ~= nil) then
 		if not Profile.integer(root.stoolsBuilt, 1, 1000000000) then
 			return nil, "Corrupt"
 		end
 		profile.schemaVersion, profile.stoolsBuilt = 4, root.stoolsBuilt :: number
 	elseif root.stoolsBuilt ~= nil then
+		return nil, "Corrupt"
+	end
+	if root.schemaVersion == 5 then
+		if not Profile.integer(root.shelvesBuilt, 1, 1000000000) then
+			return nil, "Corrupt"
+		end
+		profile.schemaVersion, profile.shelvesBuilt = 5, root.shelvesBuilt :: number
+	elseif root.shelvesBuilt ~= nil then
 		return nil, "Corrupt"
 	end
 	profile.revision, profile.wallet.dollars = root.revision :: number, wallet.dollars :: number
@@ -399,7 +410,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		if job.finish ~= nil then
 			local contract = Config.contracts[job.templateId :: string]
 			if
-				(root.schemaVersion ~= 3 and root.schemaVersion ~= 4)
+				(root.schemaVersion == 1 or root.schemaVersion == 2)
 				or job.status ~= "Completed"
 				or finish == nil
 				or (contract and #finish.masks ~= (if contract.secondaryColorId then 2 else 1))
@@ -480,10 +491,12 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 				return nil, "Corrupt"
 			end
 		elseif r.operationId ~= "job:" .. r.subjectId then
-			local serial = tonumber(string.match(r.operationId, "^stool:([1-9]%d*)$") or "")
+			local kit, serial = string.match(r.operationId, "^(%a+):([1-9]%d*)$")
+			local built = if kit == "shelf" then profile.shelvesBuilt else profile.stoolsBuilt
 			if
-				r.subjectId ~= "assembly-stool-v1"
-				or not Profile.integer(serial, 1, profile.stoolsBuilt or 0)
+				(kit ~= "stool" and kit ~= "shelf")
+				or r.subjectId ~= "assembly-" .. kit .. "-v1"
+				or not Profile.integer(tonumber(serial), 1, built or 0)
 			then
 				return nil, "Corrupt"
 			end

@@ -36,7 +36,7 @@ local desk={Position=point(10,3,-8),IsA=function()return true end}
 local model
 local room={FindFirstChild=function(_,n)return if n=="Desk" then desk else model end}
 local home={origin=point(0,0,0),model=room}
-local Bench={create=function()model={Parent=room,SetAttribute=function(self,k,v)self[k]=v end};return{model=model,draw=function()return{}end}end}
+local Bench={create=function()model={Parent=room,Destroy=function(self)self.Parent=nil end,SetAttribute=function(self,k,v)self[k]=v end};return{model=model,draw=function()return{}end}end}
 local root={Position=point(8,3,-6),IsA=function()return true end}
 local hum={Health=100}
 local char={IsDescendantOf=function()return true end,FindFirstChild=function()return root end,FindFirstChildOfClass=function()return hum end}
@@ -88,7 +88,19 @@ use("kitCheck");loseReply=true;use("kitHandover")
 assert(calls==1 and data.wallet.dollars==60 and model.Step==16,"Lost receipt was treated as confirmed")
 available=true;use("kitHandover")
 assert(calls==1 and data.wallet.dollars==60 and model.Step==17,"Retry wrote a second payment")
-use("kitAccept");assert(model.Step==1 and model.Mistakes==0,"Next kit reused quality mistakes")
+assert(shown.shelfAccept.attrs.Number==55 and shown.shelfAccept.attrs.Extra==15)
+local stale=shown.kitAccept;use("shelfAccept");now+=1;stale.trigger(actor)
+assert(model.Kit=="shelf" and model.Step==1 and model.Mistakes==0)
+use("kitUnpack");use("shelfPlan")
+use("kitOffcut");assert(model.Step==3 and model.Mistakes==1)
+for _,key in {"shelfLeft","shelfSeat","kitHex","shelfRight","shelfSeat","kitHex","shelfPlank","shelfSlide","kitHex"}do use(key)end
+use("shelfTest");assert(model.Step==13 and data.wallet.dollars==60)
+local handover=shown.shelfHandover
+use("shelfHandover");assert(not available and model.Step==13 and data.wallet.dollars==115)
+available=true;use("shelfHandover");now+=1;handover.trigger(actor)
+assert(model.Step==14 and calls==2 and data.stoolsBuilt==1 and data.shelvesBuilt==1)
+use("kitAccept");assert(model.Kit=="stool" and model.Step==1 and model.Mistakes==0)
+
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as f:
     f.write(fixture + body + checks)
