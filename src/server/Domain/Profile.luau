@@ -38,6 +38,7 @@ export type Profile = {
 	stoolsBuilt: number?,
 	shelvesBuilt: number?,
 	cabinetsBuilt: number?,
+	parcelsDelivered: number?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -211,6 +212,8 @@ function Profile.new(userId: number): Profile
 	}
 end
 
+local counterVersions: { [string]: number } =
+	{ stoolsBuilt = 4, shelvesBuilt = 5, cabinetsBuilt = 6, parcelsDelivered = 7 }
 function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	if raw == nil then
 		return nil, "Missing"
@@ -220,6 +223,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"stoolsBuilt",
 		"shelvesBuilt",
 		"cabinetsBuilt",
+		"parcelsDelivered",
 		"userId",
 		"revision",
 		"wallet",
@@ -233,14 +237,8 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	if root == nil then
 		return nil, "Corrupt"
 	end
-	if
-		root.schemaVersion ~= 1
-		and root.schemaVersion ~= 2
-		and root.schemaVersion ~= 3
-		and root.schemaVersion ~= 4
-		and root.schemaVersion ~= 5
-		and root.schemaVersion ~= 6
-	then
+	local version = root.schemaVersion
+	if type(version) ~= "number" or not Profile.integer(version, 1, 7) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -268,33 +266,22 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local profile = Profile.new(userId)
-	if
-		root.schemaVersion == 4
-		or ((root.schemaVersion == 5 or root.schemaVersion == 6) and root.stoolsBuilt ~= nil)
-	then
-		if not Profile.integer(root.stoolsBuilt, 1, 1000000000) then
+	-- Each counter first appears on payment. Older kinds stay optional in later versions.
+	for field, firstVersion in counterVersions do
+		local value = root[field]
+		if value ~= nil then
+			if version < firstVersion or not Profile.integer(value, 1, 1000000000) then
+				return nil, "Corrupt"
+			end
+		elseif version == firstVersion then
 			return nil, "Corrupt"
 		end
-		profile.schemaVersion, profile.stoolsBuilt = 4, root.stoolsBuilt :: number
-	elseif root.stoolsBuilt ~= nil then
-		return nil, "Corrupt"
 	end
-	if root.schemaVersion == 5 or (root.schemaVersion == 6 and root.shelvesBuilt ~= nil) then
-		if not Profile.integer(root.shelvesBuilt, 1, 1000000000) then
-			return nil, "Corrupt"
-		end
-		profile.schemaVersion, profile.shelvesBuilt = 5, root.shelvesBuilt :: number
-	elseif root.shelvesBuilt ~= nil then
-		return nil, "Corrupt"
-	end
-	if root.schemaVersion == 6 then
-		if not Profile.integer(root.cabinetsBuilt, 1, 1000000000) then
-			return nil, "Corrupt"
-		end
-		profile.schemaVersion, profile.cabinetsBuilt = 6, root.cabinetsBuilt :: number
-	elseif root.cabinetsBuilt ~= nil then
-		return nil, "Corrupt"
-	end
+	profile.schemaVersion = math.max(3, version)
+	profile.stoolsBuilt, profile.shelvesBuilt =
+		root.stoolsBuilt :: number?, root.shelvesBuilt :: number?
+	profile.cabinetsBuilt, profile.parcelsDelivered =
+		root.cabinetsBuilt :: number?, root.parcelsDelivered :: number?
 	profile.revision, profile.wallet.dollars = root.revision :: number, wallet.dollars :: number
 	for _, name in { "xp", "paintingXP", "reputation" } do
 		if not Profile.integer(progression[name], 0, 1000000000) then
@@ -506,13 +493,16 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			end
 		elseif r.operationId ~= "job:" .. r.subjectId then
 			local kit, serial = string.match(r.operationId, "^(%a+):([1-9]%d*)$")
-			local built = if kit == "cabinet"
-				then profile.cabinetsBuilt
+			local built = if kit == "parcel"
+				then profile.parcelsDelivered
+				elseif kit == "cabinet" then profile.cabinetsBuilt
 				elseif kit == "shelf" then profile.shelvesBuilt
 				else profile.stoolsBuilt
 			if
-				(kit ~= "stool" and kit ~= "shelf" and kit ~= "cabinet")
-				or r.subjectId ~= "assembly-" .. kit .. "-v1"
+				(kit ~= "stool" and kit ~= "shelf" and kit ~= "cabinet" and kit ~= "parcel")
+				or r.subjectId ~= (if kit == "parcel"
+					then "bike-parcel-v1"
+					else "assembly-" .. kit .. "-v1")
 				or not Profile.integer(tonumber(serial), 1, built or 0)
 			then
 				return nil, "Corrupt"

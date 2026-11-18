@@ -189,6 +189,7 @@ end, function()
 	toggleLanguage()
 end)
 ModalControls.start(screen)
+require("./CourierInput").start(screen)
 local renderStool = StoolPrompts.start(screen, function(): string
 	return language
 end)

@@ -140,6 +140,7 @@ end
 return table.freeze({
 	perfectTipPercent = 20,
 	assemblyPay = table.freeze(assemblyPay),
+	parcelPay = table.freeze({ dollars = 45, xp = 10 }),
 	maxDollars = 1000000000,
 	maxItems = 256,
 	maxRecentOperations = 64,

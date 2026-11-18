@@ -207,7 +207,30 @@ assert(
 		and previous.finish.masks[1] == string.rep("1", 77) .. string.rep("0", 19),
 	"Cabinet migration changed prior wall"
 )
-assert(cabinetSession.close(), "Cabinet release failed")
+uncertain = true
+assert(not cabinetSession.transact(function(candidate)
+	return Economy.deliverParcel(candidate, 1, 130)
+end), "Unconfirmed parcel payment acknowledged")
+assert(cabinetSession.retry() and cabinetSession.close(), "Parcel retry and release failed")
+local courierSession = Store.new(adapter, 1, "courier-rejoin", function()
+	return clock
+end, 60)
+assert(courierSession.load(), "Parcel rejoin failed")
+local parcel = courierSession.read()
+assert(
+	parcel
+		and parcel.parcelsDelivered == 1
+		and parcel.wallet.dollars == 435
+		and parcel.cabinetsBuilt == 1
+		and parcel.shelvesBuilt == 1,
+	"Retry changed prior progress or duplicated parcel payment"
+)
+local wall = Result.read(parcel)
+assert(
+	wall and wall.finish and wall.finish.masks[1] == string.rep("1", 77) .. string.rep("0", 19),
+	"Parcel settlement changed the previous wall"
+)
+assert(courierSession.close(), "Parcel release failed")
 print(
 	"PaintFinishPersistence: uncertain atomic write/retry/release/reload preserved reward and original mask"
 )

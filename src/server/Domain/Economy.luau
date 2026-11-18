@@ -124,7 +124,7 @@ function Economy.deliverAssembly(
 		return false
 	end
 	if kit == "cabinet" then
-		profile.schemaVersion, profile.cabinetsBuilt = 6, sequence
+		profile.schemaVersion, profile.cabinetsBuilt = math.max(6, profile.schemaVersion), sequence
 	elseif kit == "shelf" then
 		profile.schemaVersion, profile.shelvesBuilt = math.max(5, profile.schemaVersion), sequence
 	else
@@ -137,6 +137,32 @@ function Economy.deliverAssembly(
 		kind = "Reward",
 		subjectId = "assembly-" .. kit .. "-v1",
 		dollarsDelta = dollars,
+		xpDelta = pay.xp,
+		at = now,
+	})
+	return true
+end
+
+function Economy.deliverParcel(profile: ProfileData, sequence: number, now: number): boolean
+	local pay = Config.parcelPay
+	if
+		not Profile.integer(sequence, 1, LIMIT)
+		or sequence ~= (profile.parcelsDelivered or 0) + 1
+		or not Profile.integer(now, 0, 9007199254740991)
+		or profile.revision >= 9007199254740991
+		or profile.wallet.dollars + pay.dollars > Config.maxDollars
+		or profile.progression.xp + pay.xp > LIMIT
+	then
+		return false
+	end
+	profile.schemaVersion, profile.parcelsDelivered = 7, sequence
+	profile.wallet.dollars += pay.dollars
+	profile.progression.xp += pay.xp
+	record(profile, {
+		operationId = "parcel:" .. tostring(sequence),
+		kind = "Reward",
+		subjectId = "bike-parcel-v1",
+		dollarsDelta = pay.dollars,
 		xpDelta = pay.xp,
 		at = now,
 	})

@@ -30,6 +30,7 @@ case "${1:-check}" in
     python3 tests/InventoryUI.test.py
     python3 tests/HomeLights.test.py
     python3 tests/StoolService.test.py
+    python3 tests/CourierHandover.test.py
     python3 tests/HomeLightsUI.test.py
     python3 tests/WorldSignsUI.test.py
     python3 tests/ProfileLifecycle.test.py
