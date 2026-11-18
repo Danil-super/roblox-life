@@ -37,8 +37,10 @@ local room=child(homes,"Model","Home_1");room.attrs.OwnerUserId=1
 local desk=child(room,"BasePart","Desk")
 local point=child(desk,"Attachment","WorkPoint")
 local bench=child(room,"Model","StoolBench");bench.attrs.Step=0
-local courier=child(room,"Folder","Courier");courier.attrs.Phase="Offer"
+local courier=child(room,"Folder","Courier");courier.attrs.RouteStage="Offer";courier.attrs.Address=104
 child(child(courier,"Part","Pickup"),"BasePart","Plate")
+local bike=child(courier,"Model","CargoBike");child(bike,"BasePart","Saddle");child(bike,"BasePart","Rack")
+child(child(courier,"Part","Recipient"),"BasePart","Plate")
 local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";child(door,"BasePart","WorkPoint")
 local jobs=Instance.new("Frame");local heading=child(jobs,"TextLabel","Heading")
 local rates=Instance.new("RemoteEvent");local stateEvent=rates
@@ -62,7 +64,15 @@ for _,locale in {"ru","en"} do
  end
 end
 local count=#selected
-courier.attrs.Phase="Loaded";card("Courier").click();render();assert(not card("Courier").Active)
+for _,locale in {"en","ru"} do
+ lang=locale
+ for stage,action in {Pickup="courierPickup",Carry="courierStrap",Mount="courierMount",Ride="courierPedal",Unload="courierUnload",Handover="courierSubmit"} do
+  courier.attrs.RouteStage=stage;render();local b=card("Courier")
+  assert(b.Active and b.Text:find(t(action),1,true) and b.Text:find("№104",1,true));b.click();assert(selected[#selected]=="Courier")
+ end
+end
+count=#selected
+courier.attrs.RouteStage="unknown";card("Courier").click();render();assert(not card("Courier").Active)
 room.attrs.OwnerUserId=9;card("Repair").click();render();assert(not card("Repair").Active)
 room.attrs.OwnerUserId=1;rates.attrs.RepairPay=nil;card("Repair").click();assert(#selected==count)
 bench.attrs.Step=1;render();assert(not card("Workshop").Active)

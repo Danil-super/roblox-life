@@ -6,6 +6,7 @@ export type Goal = {
 	destination: { number },
 	labelKey: string,
 	actionKey: string?,
+	address: number?,
 	areaKey: string,
 	available: boolean,
 	near: boolean,

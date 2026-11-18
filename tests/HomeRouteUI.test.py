@@ -112,7 +112,7 @@ local desk = {IsA=root.IsA,CFrame={PointToWorldSpace=function(_,p) return p end}
 local bench = {GetAttribute=function(_,k) assert(k=="Step"); return step end}
 local phase="Offer"
 local post={FindFirstChild=function(_,k)return if k=="Plate" then desk else nil end}
-local station={GetAttribute=function()return phase end,FindFirstChild=function(_,k)return if k=="Pickup" then post elseif k=="WorkPoint" then desk else nil end}
+local station={GetAttribute=function()return phase end,FindFirstChild=function(_,k)return if k=="Pickup" or k=="Recipient" then post elseif k=="CargoBike" then {FindFirstChild=function()return desk end} elseif k=="WorkPoint" then desk else nil end}
 local room = {GetAttribute=function() return owner end,FindFirstChild=function(_,name)
  if name=="Courier" or name=="RepairDoor" then return station end
  return if name=="Desk" then desk elseif name=="StoolBench" then bench else nil end}
@@ -137,7 +137,13 @@ owner=7;s.homeName="Home_7";s.available=true;s.nearHome=false;distance=2
 for _,kind in {"Courier","Repair"} do
  routeTarget,workshopStep,phase=kind,nil,"Offer"
  updateWorkshop(s);assert(workshopGoal.kind==kind and workshopGoal.near and workshopStep=="Offer")
- phase="Inspect";updateWorkshop(s);assert(not routeTarget and not workshopGoal)
+ if kind=="Courier" then
+  for _,st in {"Pickup","Carry","Mount","Ride","Unload","Mount","Ride","Unload","Handover"} do
+   phase=st;updateWorkshop(s);assert(workshopGoal and workshopStep==st and workshopGoal.near==(st~="Ride"),st)
+  end
+  phase="Paid"
+ else phase="Inspect" end
+ updateWorkshop(s);assert(not routeTarget and not workshopGoal)
 end
 routeTarget="Shop";updateWorkshop(s);assert(routeTarget=="Shop" and not workshopGoal)
 ''')

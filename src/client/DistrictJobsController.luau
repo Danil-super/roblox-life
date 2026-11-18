@@ -38,24 +38,36 @@ function District.start(
 	back.Position, back.Size = UDim2.new(0, 16, 1, -54), UDim2.new(1, -32, 0, 44)
 	local kinds: { Sites.Kind } = { "Workshop", "Courier", "Repair" }
 	local cards: { [string]: TextButton } = {}
-	local function terms(kind: string): string?
+	local function terms(kind: string): (string?, string?)
 		local homes = workspace:FindFirstChild("Homes")
 		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
-		if
-			not room
-			or room:GetAttribute("OwnerUserId") ~= player.UserId
-			or not Sites.canStart(room, kind)
-		then
-			return nil
+		if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
+			return nil, nil
+		end
+		if kind == "Courier" then
+			local part, stage = Sites.station(room, kind)
+			local info = if type(stage) == "string" then Sites.courierSteps[stage] else nil
+			if info and part then
+				local depot = room:FindFirstChild("Courier")
+				local address = if depot then depot:GetAttribute("Address") else nil
+				local pay = rates:GetAttribute("CourierPay")
+				if type(address) == "number" and type(pay) == "number" then
+					return "$" .. pay .. " · №" .. address, t(info.action)
+				end
+			end
+		end
+		if not Sites.canStart(room, kind) then
+			return nil, nil
 		end
 		if kind == "Workshop" then
 			local lo, hi = rates:GetAttribute("WorkshopMin"), rates:GetAttribute("WorkshopMax")
 			return if type(lo) == "number" and type(hi) == "number"
 				then "$" .. lo .. "–$" .. hi
-				else nil
+				else nil,
+				nil
 		end
 		local pay = rates:GetAttribute(kind .. "Pay")
-		return if type(pay) == "number" then "$" .. pay else nil
+		return if type(pay) == "number" then "$" .. pay else nil, nil
 	end
 	for index, kind in kinds do
 		local b = button(list, kind)
@@ -83,10 +95,14 @@ function District.start(
 		title.Text, back.Text = t("districtJobs"), t("districtBack")
 		for _, kind in kinds do
 			local b = cards[kind]
-			local pay = terms(kind)
+			local pay, step = terms(kind)
 			b.Text = t("districtCard" .. kind)
 				.. "\n"
-				.. (if pay then pay .. " · " .. t("districtDirections") else t("districtBusy"))
+				.. (
+					if pay
+						then pay .. " · " .. (step or t("districtDirections"))
+						else t("districtBusy")
+				)
 			b.Active, b.AutoButtonColor, b.BackgroundTransparency =
 				pay ~= nil, pay ~= nil, if pay then 0 else 0.55
 		end

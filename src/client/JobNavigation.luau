@@ -86,8 +86,14 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 	action.Parent = objective
 	round(action)
 	action.Activated:Connect(activate)
+	local road: { Vector3 } = {}
 	return {
-		route = route.points,
+		route = function(): ({ Vector3 }, number)
+			if road[1] then
+				return road, 1
+			end
+			return route.points()
+		end,
 		render = function(actionText: string, available: boolean): ()
 			action.Text, action.Active, action.AutoButtonColor = actionText, available, available
 			action.BackgroundTransparency = if available then 0 else 0.5
@@ -109,6 +115,7 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 				and humanoid.Health > 0
 			chip.Visible, marker.Enabled, waypoint.Transparency = visible, false, 1
 			marker.Adornee = waypoint
+			table.clear(road)
 			if not visible or s == nil or root == nil then
 				route.clear()
 				return
@@ -119,7 +126,11 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 			local nextPoint: Vector3? = nil
 			local remaining: number? = nil
 			local status = "Ready"
-			if near then
+			if s.actionKey == "courierPedal" then
+				route.clear()
+				road[1] = goal
+				nextPoint, remaining = goal, (goal - root.Position).Magnitude
+			elseif near then
 				route.clear()
 			else
 				nextPoint, remaining, status = route.update(root.Position, goal, s.key, os.clock())
@@ -130,19 +141,24 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 				elseif remaining then string.format(t("routeDistance"), math.ceil(remaining))
 				else t(if status == "Finding" then "routeFinding" else "routeUnavailable")
 			local nameKey = s.labelKey
+			local suffix = if s.address then " №" .. s.address else ""
 			destination.Text = if near
-				then t(nameKey)
+				then t(nameKey) .. suffix
+				elseif road[1] then t(nameKey) .. suffix
 				elseif nextPoint then t("followPath")
 				else t("openMap")
 			if near then
 				if target then
 					marker.Adornee, marker.Enabled = target, true
 				end
-				badge.Text = t(nameKey) .. "\n" .. t(s.actionKey or "useActionBelow")
+				badge.Text = t(nameKey) .. suffix .. "\n" .. t(s.actionKey or "useActionBelow")
 			elseif nextPoint then
 				waypoint.Position, waypoint.Transparency = nextPoint + Vector3.new(0, 0.15, 0), 0.1
 				marker.Adornee, marker.Enabled = waypoint, true
-				badge.Text = t("followPath") .. "\n" .. t(s.areaKey)
+				badge.Text = t(if road[1] then "courierPedal" else "followPath")
+					.. "\n"
+					.. t(s.areaKey)
+					.. suffix
 			end
 			local delta = (nextPoint or goal) - root.Position
 			local camera = workspace.CurrentCamera

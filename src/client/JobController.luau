@@ -718,13 +718,18 @@ function Controller.start(
 							else phaseTitleKey(phase)
 					)
 			end
+			if travel and travel.address and label and label:IsA("TextLabel") then
+				label.Text ..= " №" .. travel.address
+			end
 			if detail and detail:IsA("TextLabel") then
 				detail.Text = if homeCue
 					then t("homeHudHint")
 					elseif travel then t(
 						if Goals.isDistrict(travel.kind)
-							then (if travel.near
-								then travel.actionKey or "districtPrompt"
+							then (if travel.kind == "Courier"
+									and travel.actionKey ~= "districtPrompt"
+								then travel.actionKey or "districtWalk"
+								elseif travel.near then travel.actionKey or "districtPrompt"
 								elseif travel.kind == "Workshop" then "workshopWalk"
 								else "districtWalk")
 							elseif travel.kind == "Home" then (if travel.near

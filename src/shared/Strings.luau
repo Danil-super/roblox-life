@@ -1095,6 +1095,14 @@ en["districtPrompt"] = "Hold the button at the worksite"
 ru["districtPrompt"] = "Удерживай кнопку у объекта"
 en["districtWalk"] = "Follow the arrow to the worksite"
 ru["districtWalk"] = "Иди по стрелке к месту работы"
+en["cargoRack"] = "Rear rack"
+ru["cargoRack"] = "Багажник"
+en["cargoBike"] = "Delivery bike"
+ru["cargoBike"] = "Велосипед"
+en["parcelRecipient"] = "Recipient"
+ru["parcelRecipient"] = "Получатель"
+en["courierPedal"] = "Ride to the numbered post"
+ru["courierPedal"] = "Езжай к стойке с номером"
 function Strings.text(language: string, key: string): string
 	return (if language == "ru" then ru[key] else en[key]) or en[key] or key
 end

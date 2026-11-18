@@ -19,6 +19,7 @@ function Service.start(profiles: Profiles.API)
 		local base = home.origin
 		local address = 101 + math.round(base.X / 64) + 4 * math.round(base.Z / 128)
 		local folder = Instance.new("Folder")
+		folder:SetAttribute("Address", address)
 		folder.Name, folder.Parent = "Courier", home.model
 		local depot = Scene.post(folder, "Pickup", base + Vector3.new(5, 0, 18), "POST")
 		local destination =
@@ -82,6 +83,18 @@ function Service.start(profiles: Profiles.API)
 			return driven and (seat.Position - destination.Position).Magnitude <= 7
 		end
 		local draw: () -> ()
+		local lastStage: string? = nil
+		local function publishStage()
+			local stage = if phase ~= "Loaded"
+				then phase
+				elseif docked() then "Unload"
+				elseif rider() then "Ride"
+				else "Mount"
+			if stage ~= lastStage then
+				lastStage = stage
+				folder:SetAttribute("RouteStage", stage)
+			end
+		end
 		local function prompt(
 			target: BasePart,
 			key: string,
@@ -136,6 +149,7 @@ function Service.start(profiles: Profiles.API)
 			end
 			table.clear(prompts)
 			folder:SetAttribute("Phase", phase)
+			publishStage()
 			if phase == "Offer" or phase == "Paid" then
 				prompt(
 					depot,
@@ -270,6 +284,7 @@ function Service.start(profiles: Profiles.API)
 					if (seat.Position - start.Position).Magnitude >= 32 then
 						driven = true
 					end
+					publishStage()
 				end)
 			elseif seat.Occupant then
 				seat.Occupant.Sit = false

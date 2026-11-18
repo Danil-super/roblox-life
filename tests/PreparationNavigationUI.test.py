@@ -35,7 +35,7 @@ head=r'''
 local Strings=require("../src/shared/Strings");local lang="en";local function t(k)return Strings.text(lang,k)end
 local marker,badge={},{}
 local function render(s,target)
- marker.Enabled=false;local nameKey=s.labelKey
+ marker.Enabled=false;local nameKey=s.labelKey;local suffix=""
 '''
 verify=r'''
 for _,locale in {"en","ru"}do

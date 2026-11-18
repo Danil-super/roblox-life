@@ -335,11 +335,14 @@ function Controller.start(
 			return
 		end
 		local station, step, offset = Sites.station(room, kind)
+		local courierStep = if kind == "Courier" and type(step) == "string"
+			then Sites.courierSteps[step]
+			else nil
 		if
 			not station
 			or not step
 			or not offset
-			or (workshopStep ~= nil and step ~= workshopStep)
+			or (workshopStep ~= nil and step ~= workshopStep and not courierStep)
 		then
 			routeTarget = nil
 			return
@@ -348,24 +351,35 @@ function Controller.start(
 		local point = station.CFrame:PointToWorldSpace(offset)
 		local labelKey = if kind == "Workshop"
 			then "workshopDesk"
+			elseif courierStep then courierStep.label
 			elseif kind == "Courier" then "districtCourier"
 			else "districtRepair"
 		local root = if player.Character
 			then player.Character:FindFirstChild("HumanoidRootPart")
 			else nil
+		local depot = if courierStep and courierStep.group == "Recipient"
+			then room:FindFirstChild("Courier")
+			else nil
+		local address = if depot then depot:GetAttribute("Address") else nil
 		local goal: Goals.Goal = {
-			key = kind .. ":" .. s.homeName,
+			address = if type(address) == "number" then address else nil,
+			key = kind .. ":" .. s.homeName .. (if courierStep then ":" .. tostring(step) else ""),
 			kind = kind,
 			roomName = s.homeName,
 			destination = { point.X, point.Y, point.Z },
 			labelKey = labelKey,
 			areaKey = labelKey,
-			actionKey = if kind == "Workshop" then "workshopPrompt" else "districtPrompt",
+			actionKey = if courierStep
+				then courierStep.action
+				elseif kind == "Workshop" then "workshopPrompt"
+				else "districtPrompt",
 			available = true,
 			near = (kind ~= "Workshop" or s.nearHome)
 				and root ~= nil
 				and root:IsA("BasePart")
-				and (root.Position - point).Magnitude <= 3.5,
+				and step ~= "Ride"
+				and (root.Position - point).Magnitude
+					<= (if step == "Unload" or step == "Handover" then 7 else 3.5),
 		}
 		workshopGoal = goal
 	end
