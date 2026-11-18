@@ -40,6 +40,7 @@ export type Profile = {
 	cabinetsBuilt: number?,
 	parcelsDelivered: number?,
 	doorsRepaired: number?,
+	movesCompleted: number?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -219,6 +220,7 @@ local counterVersions: { [string]: number } = {
 	cabinetsBuilt = 6,
 	parcelsDelivered = 7,
 	doorsRepaired = 8,
+	movesCompleted = 9,
 }
 function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	if raw == nil then
@@ -231,6 +233,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"cabinetsBuilt",
 		"parcelsDelivered",
 		"doorsRepaired",
+		"movesCompleted",
 		"userId",
 		"revision",
 		"wallet",
@@ -245,7 +248,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 8) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 9) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -284,6 +287,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			return nil, "Corrupt"
 		end
 	end
+	profile.movesCompleted = root.movesCompleted :: number?
 	profile.doorsRepaired = root.doorsRepaired :: number?
 	profile.schemaVersion = math.max(3, version)
 	profile.stoolsBuilt, profile.shelvesBuilt =
@@ -501,8 +505,9 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			end
 		elseif r.operationId ~= "job:" .. r.subjectId then
 			local kit, serial = string.match(r.operationId, "^(%a+):([1-9]%d*)$")
-			local built = if kit == "door"
-				then profile.doorsRepaired
+			local built = if kit == "move"
+				then profile.movesCompleted
+				elseif kit == "door" then profile.doorsRepaired
 				elseif kit == "parcel" then profile.parcelsDelivered
 				elseif kit == "cabinet" then profile.cabinetsBuilt
 				elseif kit == "shelf" then profile.shelvesBuilt
@@ -514,9 +519,11 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 					and kit ~= "cabinet"
 					and kit ~= "parcel"
 					and kit ~= "door"
+					and kit ~= "move"
 				)
-				or r.subjectId ~= (if kit == "door"
-					then "door-repair-v1"
+				or r.subjectId ~= (if kit == "move"
+					then "furniture-move-v1"
+					elseif kit == "door" then "door-repair-v1"
 					elseif kit == "parcel" then "bike-parcel-v1"
 					else "assembly-" .. kit .. "-v1")
 				or not Profile.integer(tonumber(serial), 1, built or 0)

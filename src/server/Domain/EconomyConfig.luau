@@ -140,6 +140,7 @@ end
 return table.freeze({
 	perfectTipPercent = 20,
 	assemblyPay = table.freeze(assemblyPay),
+	movingPay = require("./MovingJob").pay,
 	doorPay = table.freeze({ dollars = 65, xp = 15 }),
 	parcelPay = table.freeze({ dollars = 45, xp = 10 }),
 	maxDollars = 1000000000,

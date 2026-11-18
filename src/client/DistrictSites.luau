@@ -1,6 +1,6 @@
 --!strict
 local Sites = {}
-export type Kind = "Workshop" | "Courier" | "Repair"
+export type Kind = "Workshop" | "Courier" | "Repair" | "Moving"
 local courierSteps: { [string]: { group: string, part: string, label: string, action: string } } = {
 	Pickup = {
 		group = "Pickup",
@@ -29,7 +29,34 @@ local courierSteps: { [string]: { group: string, part: string, label: string, ac
 		action = "courierSubmit",
 	},
 }
-Sites.courierSteps = courierSteps
+local movingSteps = {
+	Rent = { group = "Pickup", part = "Plate", label = "districtMoving", action = "moveSelect" },
+	Pickup = { group = "Pickup", part = "Plate", label = "districtMoving", action = "movePickup" },
+	Carry = { group = "CargoVan", part = "Bay", label = "moveBay", action = "moveLoad" },
+	Mount = { group = "CargoVan", part = "Driver", label = "moveVan", action = "moveDrive" },
+	Ride = { group = "Recipient", part = "Plate", label = "parcelRecipient", action = "moveRide" },
+	Unload = {
+		group = "Recipient",
+		part = "Plate",
+		label = "parcelRecipient",
+		action = "moveUnload",
+	},
+	Handover = {
+		group = "Recipient",
+		part = "Plate",
+		label = "parcelRecipient",
+		action = "moveSubmit",
+	},
+}
+function Sites.deliveryStep(kind: string, stage: unknown)
+	if type(stage) ~= "string" then
+		return nil
+	end
+	return if kind == "Moving"
+		then movingSteps[stage]
+		elseif kind == "Courier" then courierSteps[stage]
+		else nil
+end
 function Sites.station(room: Instance, kind: string): (BasePart?, (number | string)?, Vector3?)
 	local part: Instance?, step: unknown, offset: Vector3?
 	if kind == "Workshop" then
@@ -42,17 +69,25 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 		step = if door then door:GetAttribute("Phase") else nil
 		part = if door then door:FindFirstChild("WorkPoint") else nil
 		offset = Vector3.new(0, 0, 2)
-	elseif kind == "Courier" then
-		local depot = room:FindFirstChild("Courier")
+	elseif kind == "Courier" or kind == "Moving" then
+		local depot = room:FindFirstChild(kind)
 		if depot then
 			step = depot:GetAttribute("RouteStage")
-			local info = if type(step) == "string" then courierSteps[step] else nil
+			local info = Sites.deliveryStep(kind, step)
 			if info or step == "Offer" or step == "Paid" then
 				local group = depot:FindFirstChild(if info then info.group else "Pickup")
 				part = if group
 					then group:FindFirstChild(if info then info.part else "Plate")
 					else nil
-				offset = Vector3.new(0, 0, if info and info.action == "courierPedal" then 4 else 2)
+				offset = Vector3.new(
+					0,
+					0,
+					if info and info.action == "moveRide"
+						then -4
+						elseif info and info.action == "courierPedal" then 4
+						elseif kind == "Moving" and info and info.group == "Recipient" then -2
+						else 2
+				)
 			end
 		end
 	end

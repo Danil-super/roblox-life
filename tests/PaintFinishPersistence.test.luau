@@ -250,7 +250,29 @@ assert(
 	"Repair retry duplicated or lost prior progress"
 )
 assert(not Economy.repairDoor(repair, 1, 135), "Old door payment succeeded on rejoin")
-assert(repairSession.close(), "Repair release failed")
+uncertain = true
+assert(not repairSession.transact(function(candidate)
+	return Economy.completeMove(candidate, 1, 140)
+end), "Unconfirmed moving payment acknowledged")
+assert(repairSession.retry() and repairSession.close(), "Moving retry/release failed")
+local movingSession = Store.new(adapter, 1, "moving-rejoin", function()
+	return clock
+end, 60)
+assert(movingSession.load(), "Moving reload failed")
+local moving = movingSession.read()
+assert(
+	moving
+		and moving.schemaVersion == 9
+		and moving.movesCompleted == 1
+		and moving.wallet.dollars == 620
+		and moving.parcelsDelivered == 1
+		and moving.doorsRepaired == 1,
+	"Rental settlement duplicated or previous progress lost"
+)
+assert(
+	not Economy.completeMove(moving, 1, 141) and movingSession.close(),
+	"Repeated rent or payout on reload"
+)
 print(
 	"PaintFinishPersistence: uncertain atomic write/retry/release/reload preserved reward and original mask"
 )

@@ -41,6 +41,9 @@ local courier=child(room,"Folder","Courier");courier.attrs.RouteStage="Offer";co
 child(child(courier,"Part","Pickup"),"BasePart","Plate")
 local bike=child(courier,"Model","CargoBike");child(bike,"BasePart","Saddle");child(bike,"BasePart","Rack")
 child(child(courier,"Part","Recipient"),"BasePart","Plate")
+local moving=child(room,"Folder","Moving");moving.attrs.RouteStage="Offer";moving.attrs.Address=201
+child(child(moving,"Model","Pickup"),"BasePart","Plate");child(child(moving,"Model","Recipient"),"BasePart","Plate")
+local van=child(moving,"Model","CargoVan");child(van,"BasePart","Bay");child(van,"BasePart","Driver")
 local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";child(door,"BasePart","WorkPoint")
 local jobs=Instance.new("Frame");local heading=child(jobs,"TextLabel","Heading")
 local rates=Instance.new("RemoteEvent");local stateEvent=rates
@@ -58,7 +61,7 @@ render();open.click();assert(not open.Visible and not page.Visible,"Directory op
 player.attrs.OnboardingStep="DONE";render();open.click();assert(page.Visible)
 for _,locale in {"ru","en"} do
  lang=locale;render()
- for k,price in {Workshop="$55–$85",Repair="$65",Courier="$45"} do
+ for k,price in {Workshop="$55–$85",Repair="$65",Courier="$45",Moving="$120"} do
   local b=card(k);assert(b.Active and string.find(b.Text,price,1,true) and string.find(b.Text,t("districtCard"..k),1,true))
   b.click();assert(selected[#selected]==k)
  end
@@ -66,6 +69,10 @@ end
 local count=#selected
 for _,locale in {"en","ru"} do
  lang=locale
+ for stage,action in {Rent="moveSelect",Pickup="movePickup",Carry="moveLoad",Mount="moveDrive",Ride="moveRide",Unload="moveUnload",Handover="moveSubmit"} do
+  moving.attrs.RouteStage=stage;render();local b=card("Moving")
+  assert(b.Active and b.Text:find(t(action),1,true) and b.Text:find("№201",1,true));b.click();assert(selected[#selected]=="Moving")
+ end
  for stage,action in {Pickup="courierPickup",Carry="courierStrap",Mount="courierMount",Ride="courierPedal",Unload="courierUnload",Handover="courierSubmit"} do
   courier.attrs.RouteStage=stage;render();local b=card("Courier")
   assert(b.Active and b.Text:find(t(action),1,true) and b.Text:find("№104",1,true));b.click();assert(selected[#selected]=="Courier")

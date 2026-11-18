@@ -20,6 +20,7 @@ export type State = {
 	cabinets: number,
 	parcels: number,
 	doors: number,
+	moves: number,
 	step: string,
 	job: Job?,
 	items: { [string]: Item },
@@ -79,6 +80,7 @@ function Changes.capture(p: Profile.Profile): State
 		stools = p.stoolsBuilt or 0,
 		shelves = p.shelvesBuilt or 0,
 		cabinets = p.cabinetsBuilt or 0,
+		moves = p.movesCompleted or 0,
 		doors = p.doorsRepaired or 0,
 		parcels = p.parcelsDelivered or 0,
 		step = subject(p.onboarding.step, steps),
@@ -142,6 +144,9 @@ function Changes.diff(before: State?, after: State): Batch?
 	end
 	if after.shelves > before.shelves then
 		completed("assembly-shelf-v1")
+	end
+	if after.moves > before.moves then
+		completed("furniture-move-v1")
 	end
 	if after.doors > before.doors then
 		completed("door-repair-v1")

@@ -7,7 +7,7 @@ root = Path(__file__).resolve().parents[1]
 service = (root / "src/server/CourierService.luau").read_text()
 checks = service[service.index("local function canReach("):service.index("local draw:")]
 stage_code = service[service.index("local lastStage:"):service.index("local function prompt(")]
-start = service.index('prompt(destination, "courierSubmit"')
+start = service.index("prompt(", service.index('elseif phase == "Handover" then'))
 callback = service[start:service.index("\n\t\t\tend\n\t\tend", start)]
 fixture = """
 local Profile=require("../src/server/Domain/Profile")
@@ -31,6 +31,10 @@ local destination={Position=point(0),CFrame=1}
 local seat={Position=point(3)}
 local phase,sequence,busy,driven="Handover",1,false,false
 local CFrame={new=function()return 1 end}
+local moving=MOVING
+local settle=if moving then Economy.completeMove else Economy.deliverParcel
+local function count(p)return (if moving then p.movesCompleted else p.parcelsDelivered) or 0 end
+local groundOffset=1
 local paid,calls=0,0
 local function cargo()paid+=1 end
 local function draw()end
@@ -39,7 +43,7 @@ local riding=false
 local function rider()return riding end
 local published={}
 function folder:SetAttribute(k,v)assert(k=="RouteStage");table.insert(published,v)end
-local function prompt(_,key,_,cb)assert(key=="courierSubmit");captured=cb end
+local function prompt(_,key,_,cb)assert(key==(if moving then "moveSubmit" else "courierSubmit"));captured=cb end
 local available=true
 local profiles={home=function()return home end,
  read=function()return if available then data else nil end,
@@ -64,11 +68,12 @@ seat.Position=point(3);root.Position=point(19);captured(root);assert(calls==0,"D
 root.Position=point(1);hum.Health=0;captured(root);assert(calls==0,"Dead courier was paid")
 hum.Health=100;blocked=true;captured(root);assert(calls==0,"Obstructed interaction")
 blocked=false;assert(canReach({},destination)==nil,"Foreign courier")
-captured(root);assert(calls==1 and phase=="Handover" and paid==0 and data.wallet.dollars==45,"Saving guard or lost acknowledgement broke settlement")
+captured(root);assert(calls==1 and phase=="Handover" and paid==0 and data.wallet.dollars==(if moving then 120 else 45),"Saving guard or lost acknowledgement broke settlement")
 available=true;captured(root);assert(calls==1 and phase=="Paid" and paid==1,"Retry did not confirm the existing reward")
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
-    script.write(fixture + checks + stage_code + callback + cases)
+    for moving in ("false", "true"):
+        script.write("do\n" + fixture.replace("MOVING", moving) + checks + stage_code + callback + cases + "\nend\n")
     script.flush()
     subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
 print("PASS courier handover: address, driver, distance, LOS, Saving guard and exact retry")

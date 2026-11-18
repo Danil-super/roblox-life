@@ -147,11 +147,17 @@ local function settleService(
 	profile: ProfileData,
 	sequence: number,
 	now: number,
-	kind: "parcel" | "door"
+	kind: "parcel" | "door" | "move"
 ): boolean
 	local door = kind == "door"
-	local pay = if door then Config.doorPay else Config.parcelPay
-	local previous = if door then profile.doorsRepaired else profile.parcelsDelivered
+	local pay = if kind == "move"
+		then Config.movingPay
+		elseif door then Config.doorPay
+		else Config.parcelPay
+	local previous = if kind == "move"
+		then profile.movesCompleted
+		elseif door then profile.doorsRepaired
+		else profile.parcelsDelivered
 	if
 		not Profile.integer(sequence, 1, LIMIT)
 		or sequence ~= (previous or 0) + 1
@@ -162,8 +168,10 @@ local function settleService(
 	then
 		return false
 	end
-	if door then
-		profile.schemaVersion, profile.doorsRepaired = 8, sequence
+	if kind == "move" then
+		profile.schemaVersion, profile.movesCompleted = 9, sequence
+	elseif door then
+		profile.schemaVersion, profile.doorsRepaired = math.max(8, profile.schemaVersion), sequence
 	else
 		profile.schemaVersion, profile.parcelsDelivered =
 			math.max(7, profile.schemaVersion), sequence
@@ -173,7 +181,10 @@ local function settleService(
 	record(profile, {
 		operationId = kind .. ":" .. tostring(sequence),
 		kind = "Reward",
-		subjectId = if door then "door-repair-v1" else "bike-parcel-v1",
+		subjectId = if kind == "move"
+			then "furniture-move-v1"
+			elseif door then "door-repair-v1"
+			else "bike-parcel-v1",
 		dollarsDelta = pay.dollars,
 		xpDelta = pay.xp,
 		at = now,
@@ -183,6 +194,10 @@ end
 
 function Economy.deliverParcel(profile: ProfileData, sequence: number, now: number): boolean
 	return settleService(profile, sequence, now, "parcel")
+end
+
+function Economy.completeMove(profile: ProfileData, sequence: number, now: number): boolean
+	return settleService(profile, sequence, now, "move")
 end
 
 function Economy.repairDoor(profile: ProfileData, sequence: number, now: number): boolean

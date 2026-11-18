@@ -126,7 +126,7 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 			local nextPoint: Vector3? = nil
 			local remaining: number? = nil
 			local status = "Ready"
-			if s.actionKey == "courierPedal" then
+			if s.actionKey == "courierPedal" or s.actionKey == "moveRide" then
 				route.clear()
 				road[1] = goal
 				nextPoint, remaining = goal, (goal - root.Position).Magnitude
@@ -155,7 +155,7 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 			elseif nextPoint then
 				waypoint.Position, waypoint.Transparency = nextPoint + Vector3.new(0, 0.15, 0), 0.1
 				marker.Adornee, marker.Enabled = waypoint, true
-				badge.Text = t(if road[1] then "courierPedal" else "followPath")
+				badge.Text = t(if road[1] then s.actionKey or "followPath" else "followPath")
 					.. "\n"
 					.. t(s.areaKey)
 					.. suffix

@@ -320,7 +320,7 @@ function Controller.start(
 	local function updateWorkshop(s: Types.Snapshot?): ()
 		workshopGoal = nil
 		local kind = routeTarget
-		if kind ~= "Workshop" and kind ~= "Courier" and kind ~= "Repair" then
+		if kind ~= "Workshop" and kind ~= "Courier" and kind ~= "Repair" and kind ~= "Moving" then
 			return
 		end
 		local homes = workspace:FindFirstChild("Homes")
@@ -335,9 +335,7 @@ function Controller.start(
 			return
 		end
 		local station, step, offset = Sites.station(room, kind)
-		local courierStep = if kind == "Courier" and type(step) == "string"
-			then Sites.courierSteps[step]
-			else nil
+		local courierStep = Sites.deliveryStep(kind, step)
 		if
 			not station
 			or not step
@@ -353,12 +351,13 @@ function Controller.start(
 			then "workshopDesk"
 			elseif courierStep then courierStep.label
 			elseif kind == "Courier" then "districtCourier"
+			elseif kind == "Moving" then "districtMoving"
 			else "districtRepair"
 		local root = if player.Character
 			then player.Character:FindFirstChild("HumanoidRootPart")
 			else nil
 		local depot = if courierStep and courierStep.group == "Recipient"
-			then room:FindFirstChild("Courier")
+			then room:FindFirstChild(kind)
 			else nil
 		local address = if depot then depot:GetAttribute("Address") else nil
 		local goal: Goals.Goal = {
@@ -792,7 +791,7 @@ function Controller.start(
 		end,
 		render = render,
 		show = function(tab: string): ()
-			if tab == "Workshop" or tab == "Courier" or tab == "Repair" then
+			if tab == "Workshop" or tab == "Courier" or tab == "Repair" or tab == "Moving" then
 				if planBlocked() or player:GetAttribute("OnboardingStep") ~= "DONE" then
 					return
 				end

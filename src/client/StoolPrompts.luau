@@ -20,7 +20,9 @@ function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 			prompt.ObjectText = string.format(
 				Strings.text(language(), caption),
 				number,
-				prompt:GetAttribute("Extra") or 0
+				prompt:GetAttribute("Extra") or 0,
+				prompt:GetAttribute("Gross") or 0,
+				prompt:GetAttribute("Rent") or 0
 			)
 		end
 	end
