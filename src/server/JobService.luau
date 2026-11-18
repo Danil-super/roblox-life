@@ -557,6 +557,8 @@ function Service.start(profiles: ProfileService.API): ()
 				return
 			end
 			ok = Painting.batch(work, data.sequence, data.points, data.starts, now, valid)
+		elseif action == "touchUp" then
+			ok = valid and Painting.touchUp(work, HttpService:GenerateGUID(false), now)
 		elseif action == "nextSurface" then
 			ok = valid and Painting.nextSurface(work, HttpService:GenerateGUID(false), now)
 			if ok then

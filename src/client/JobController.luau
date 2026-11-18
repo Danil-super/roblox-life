@@ -800,7 +800,16 @@ function Controller.start(
 				map.show()
 			end
 		end
-		if s.phase == "Painting" and old and old.phase == "ChooseMaterial" then
+		if
+			s.phase == "Painting"
+			and old
+			and old.jobId == s.jobId
+			and (
+				old.phase == "ChooseMaterial"
+				or old.phase == "Ready"
+				or old.phase == "SurfaceReady"
+			)
+		then
 			local wall = currentWall()
 			if wall and s.near then
 				hidePanels()

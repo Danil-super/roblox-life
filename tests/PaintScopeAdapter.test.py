@@ -49,6 +49,19 @@ request("stroke",{jobId="job",workId="second",wallId="wall-a",sequence=1,points=
 assert(work.count==0 and work.seq==0,"Old nonce/wall painted second surface")
 request("stroke",{jobId="job",workId="second",wallId="wall-b",sequence=1,points={{u=.5,v=.5}},starts=true})
 assert(work.count>0 and work.seq==1,"Assigned second wall rejected")
+work.phase="Ready";work.count=84
+local currentMask=Painting.mask(work)
+near=false
+request("touchUp",{jobId="job",workId="second"})
+assert(work.phase=="Ready","Distant player reopened a wall")
+near=true;HttpService.GenerateGUID=function()return "fresh-pass" end
+request("touchUp",{jobId="job",workId="second"})
+assert(work.phase=="Painting" and work.workId=="fresh-pass" and Painting.mask(work)==currentMask)
+local before=#reasons
+request("submit",{jobId="job",workId="second"})
+request("review",{jobId="job",workId="second"})
+assert(#reasons==before+2 and reasons[#reasons]=="Stale","Old handover or review survived reopening")
+
 '''
 with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / '.tools') as f:
     f.write(header + identity + routing + '\nend\n' + checks)
@@ -132,7 +145,7 @@ print('PASS PaintScopeAdapter: actual ensure resets both walls, mask, work nonce
 
 # A player may finish A from its far end. Do not offer an unusable palette at B.
 a=client.index('\t\tif s.phase == "ChooseMaterial" and old and old.phase == "SurfaceReady" then')
-b=client.index('\n\t\tif s.phase == "Painting"',a)
+b=client.index('\n\t\tend\n',a)+len('\n\t\tend')
 transition=client[a:b]
 header='''
 local jobs,homePanel={Visible=false},{Visible=true}

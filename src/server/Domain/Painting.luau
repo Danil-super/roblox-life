@@ -213,6 +213,22 @@ function Painting.allReady(s: State): boolean
 	end
 	return true
 end
+function Painting.touchUp(s: State, workId: string, now: number): boolean
+	if
+		s.phase ~= "Ready"
+		or s.count >= s.config.columns * s.config.rows
+		or workId == s.workId
+		or #workId == 0
+		or #workId > 80
+		or not finite(now)
+		or now < s.lastAt
+	then
+		return false
+	end
+	-- A delayed handover from the previous inspection must not submit this pass.
+	s.workId, s.phase, s.lastAt, s.lastPoint = workId, "Painting", now, nil
+	return true
+end
 function Painting.nextSurface(s: State, workId: string, now: number): boolean
 	local second = s.config.secondaryColorId
 	if

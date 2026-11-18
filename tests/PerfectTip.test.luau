@@ -6,7 +6,11 @@ local Economy = require("../src/server/Domain/Economy")
 local Config = require("../src/shared/PaintConfig")
 local Pay = require("../src/server/Domain/EconomyConfig")
 local Result = require("../src/server/Domain/JobResult")
-local function finish(template: string, counts: { number }): (Profile.Profile, Painting.State)
+local function finish(
+	template: string,
+	counts: { number },
+	repair: boolean?
+): (Profile.Profile, Painting.State)
 	local p = Profile.new(7)
 	p.progression.paintingXP = 1000
 	assert(Jobs.accept(p, "job", template))
@@ -35,12 +39,48 @@ local function finish(template: string, counts: { number }): (Profile.Profile, P
 			w.cells[i] = i <= count
 		end
 		assert(Painting.step(w, "review", nil, index * 40 + 30, true))
+		if repair and count < 96 then
+			local before = Painting.mask(w)
+			assert(Painting.touchUp(w, "repair-" .. index, index * 40 + 31))
+			assert(
+				Painting.mask(w) == before and not Painting.allReady(w),
+				"Reopened wall lost coverage or remained payable"
+			)
+			assert(
+				not Jobs.submit(p, w, 100, true) and p.wallet.dollars == 0,
+				"Early submission paid"
+			)
+			for cell = count + 1, 96 do
+				local point = {
+					u = ((cell - 1) % 12 + 0.5) / 12,
+					v = (math.floor((cell - 1) / 12) + 0.5) / 8,
+				}
+				local now = index * 40 + 32 + (cell - count) * 0.25
+				assert(Painting.batch(w, w.seq + 1, { point }, true, now, true))
+			end
+			assert(
+				w.count == 96 and Painting.step(w, "review", nil, index * 40 + 36, true),
+				"Touch-up was not reviewable"
+			)
+			assert(not Painting.touchUp(w, "again", index * 40 + 37), "Perfect wall reopened")
+		end
 		if index < #counts then
-			assert(Painting.nextSurface(w, "work-b", 71))
+			assert(Painting.nextSurface(w, "work-b", 78))
 		end
 	end
 	assert(Jobs.submit(p, w, 200, true))
 	return p, w
+end
+local repairs: { [string]: { number } } =
+	{ ["paint-rose-v1"] = { 84 }, ["paint-duo-v1"] = { 84, 84 } }
+for template, counts in repairs do
+	local repaired, work = finish(template, counts, true)
+	local total = if #counts == 1 then 420 else 660
+	assert(repaired.wallet.dollars == total, "Repaired wall earned the wrong amount")
+	assert(
+		Jobs.submit(repaired, work, 201, true) and repaired.wallet.dollars == total,
+		"Repeated handover changed repaired payment"
+	)
 end
 for _, count in { 96, 77, 92, 95 } do
 	local p, w = finish("paint-rose-v1", { count })

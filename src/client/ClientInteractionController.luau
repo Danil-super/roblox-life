@@ -62,6 +62,7 @@ function Controller.start(
 		return b
 	end
 	local back, action = button("Close", 0), button("Action", 0.5)
+	local touchUp = button("TouchUp", 0)
 	local function t(key: string): string
 		return Strings.text(language(), key)
 	end
@@ -110,7 +111,20 @@ function Controller.start(
 			t("closeClient"), t(if d and d.actionKey then d.actionKey else "roomGoalComplete")
 		action.Visible = d ~= nil and d.action ~= nil
 		action.Active = action.Visible and s ~= nil and s.available and s.canTalk == true
-		back.Size = if action.Visible then UDim2.new(0.5, -24, 0, 44) else UDim2.new(1, -32, 0, 44)
+		touchUp.Text = t("touchUpPaint")
+		touchUp.Visible = s ~= nil
+			and (s.phase == "Ready" or s.phase == "SurfaceReady")
+			and s.count < Config.columns * Config.rows
+		if touchUp.Visible and s then
+			line.Text = string.format(t("touchUpGaps"), Config.columns * Config.rows - s.count)
+		end
+		touchUp.Active = touchUp.Visible and action.Active and s ~= nil and s.near
+		touchUp.AutoButtonColor = touchUp.Active
+		local share = if touchUp.Visible then 1 / 3 elseif action.Visible then 0.5 else 1
+		back.Size = UDim2.new(share, if action.Visible then -24 else -32, 0, 44)
+		action.Size, touchUp.Size = back.Size, back.Size
+		action.Position = UDim2.new(1 - share, 8, 1, -56)
+		touchUp.Position = UDim2.new(share, 12, 1, -56)
 	end
 	action.Activated:Connect(function()
 		local s = state
@@ -118,6 +132,12 @@ function Controller.start(
 		if panel.Visible and action.Active and d and d.action then
 			hide()
 			act(d.action)
+		end
+	end)
+	touchUp.Activated:Connect(function()
+		if panel.Visible and touchUp.Visible and touchUp.Active then
+			hide()
+			act("touchUp")
 		end
 	end)
 	local shown = Prompts.PromptShown:Connect(function(prompt: ProximityPrompt)
