@@ -70,11 +70,14 @@ function Service.start(profiles: Profiles.API): ()
 			local aim = view.draw(work.step)
 			view.model:SetAttribute("Step", work.step)
 			view.model:SetAttribute("Mistakes", work.mistakes)
-			local shelf = work.kit == "shelf"
+			local current = work.kit or "stool"
 			local check = Assembly.checkStep(work.kit)
-			view.model:SetAttribute("Kit", work.kit or "stool")
+			view.model:SetAttribute("Kit", current)
 			local action, wrong = Assembly.action(work.step, work.kit)
-			local choices: { string } = { action }
+			local offer = action == "kitAccept"
+			local choices: { string } = if offer
+				then { "kitAccept", "shelfAccept", "cabinetAccept" }
+				else { action }
 			if wrong then
 				table.insert(choices, if action == "kitHex" then 1 else 2, wrong)
 			end
@@ -83,21 +86,26 @@ function Service.start(profiles: Profiles.API): ()
 				prompt.Name, prompt.ActionText, prompt.ObjectText = "StoolAction", key, "Stool"
 				prompt:SetAttribute("ActionKey", key)
 				prompt:SetAttribute("Owner", owner.UserId)
-				local offer = action == "kitAccept"
-				local chosenShelf = if offer then key == "shelfAccept" else shelf
-				local pay = if chosenShelf then Config.shelf else Config.stool
-				local paid = work.step == check + 2 and chosenShelf == shelf
+				local chosen = if offer then Assembly.offers[key] else current
+				local pay = Config.assemblyPay[chosen]
+				local prefix = if chosen == "stool" then "kit" else chosen
+				local paid = work.step == check + 2 and chosen == current
 				local status = feedback
 					or (
 						if paid
-							then (if shelf then "shelfPaid" else "kitPaid")
-							elseif offer then (if chosenShelf then "shelfOffer" else "kitOffer")
-							elseif work.step == check + 1 then "kitInspected"
-							elseif work.step >= 3 and work.step < check then (if shelf
-								then "shelfJoint"
-								else "kitSocket")
-							elseif shelf then "shelfTitle"
-							else "kitTitle"
+							then prefix .. "Paid"
+							elseif offer then prefix .. "Offer"
+							elseif work.step == check + 1 then (if current == "cabinet"
+								then "cabinetInspected"
+								else "kitInspected")
+							elseif
+								work.step >= 3
+								and work.step < check
+								and (current ~= "cabinet" or work.step <= 11)
+							then (if current == "stool"
+								then "kitSocket"
+								else prefix .. "Joint")
+							else prefix .. "Title"
 					)
 				prompt:SetAttribute("CaptionKey", status)
 				prompt:SetAttribute(
@@ -111,15 +119,21 @@ function Service.start(profiles: Profiles.API): ()
 						elseif offer then pay.dollars
 						else math.clamp(math.floor((work.step - 3) / 3) + 1, 1, 4)
 				)
-				prompt.KeyboardKeyCode = if i == 1 then Enum.KeyCode.E else Enum.KeyCode.F
+				prompt.KeyboardKeyCode = if i == 1
+					then Enum.KeyCode.E
+					elseif i == 2 then Enum.KeyCode.F
+					else Enum.KeyCode.R
 				prompt.GamepadKeyCode = if i == 1
 					then Enum.KeyCode.ButtonX
-					else Enum.KeyCode.ButtonY
-				prompt.UIOffset = Vector2.new(0, if i == 2 then 68 else 0)
+					elseif i == 2 then Enum.KeyCode.ButtonY
+					else Enum.KeyCode.ButtonR1
+				prompt.UIOffset = Vector2.new(0, if offer then (i - 2) * 68 else (i - 1) * 68)
 				prompt.ClickablePrompt, prompt.RequiresLineOfSight, prompt.AutoLocalize =
 					true, false, false
 				prompt.MaxActivationDistance = 7
-				prompt.HoldDuration = if action == "kitHex" or work.step == check
+				prompt.HoldDuration = if action == "kitHex"
+						or work.step == check
+						or key == "cabinetHandover"
 					then 0.55
 					else 0.18
 				prompt.Triggered:Connect(function(actor: Player)
@@ -137,7 +151,7 @@ function Service.start(profiles: Profiles.API): ()
 					if not p or not p.onboarding.completed then
 						return
 					end
-					if key == "kitHandover" or key == "shelfHandover" then
+					if work.step == check + 1 then
 						local character = actor.Character
 						busy = true
 						local kit = work.kit or "stool"
@@ -171,9 +185,9 @@ function Service.start(profiles: Profiles.API): ()
 						if offer then
 							local kit = work.kit or "stool"
 							sequence = Economy.assemblyCount(p, kit) + 1
-							if chosenShelf ~= shelf then
+							if chosen ~= current then
 								view.model:Destroy()
-								view = Bench.create(desk, chosenShelf)
+								view = Bench.create(desk, chosen)
 							end
 						end
 					end
@@ -181,7 +195,8 @@ function Service.start(profiles: Profiles.API): ()
 						if not offer and key == wrong
 							then (if key == "kitHammer"
 								then "kitNeedHex"
-								elseif shelf then "shelfNeedPart"
+								elseif key == "cabinetReversed" then "cabinetRailHint"
+								elseif current ~= "stool" then "shelfNeedPart"
 								else "kitNeedLeg")
 							else nil
 					)

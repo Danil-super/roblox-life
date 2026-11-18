@@ -88,7 +88,10 @@ end
 
 -- The per-profile sequence survives receipt eviction and a lost acknowledgement.
 function Economy.assemblyCount(profile: ProfileData, kit: string): number
-	return if kit == "shelf" then profile.shelvesBuilt or 0 else profile.stoolsBuilt or 0
+	return if kit == "cabinet"
+		then profile.cabinetsBuilt or 0
+		elseif kit == "shelf" then profile.shelvesBuilt or 0
+		else profile.stoolsBuilt or 0
 end
 function Economy.deliverAssembly(
 	profile: ProfileData,
@@ -104,14 +107,14 @@ function Economy.deliverAssembly(
 	then
 		return false
 	end
-	if kit ~= "shelf" and kit ~= "stool" then
+	local pay = Config.assemblyPay[kit]
+	if not pay then
 		return false
 	end
 	local count = Economy.assemblyCount(profile, kit)
 	if sequence ~= count + 1 then
 		return false
 	end
-	local pay = if kit == "shelf" then Config.shelf else Config.stool
 	local dollars = pay.dollars + (if mistakes == 0 then pay.cleanBonus else 0)
 	if
 		profile.wallet.dollars + dollars > Config.maxDollars
@@ -120,8 +123,10 @@ function Economy.deliverAssembly(
 	then
 		return false
 	end
-	if kit == "shelf" then
-		profile.schemaVersion, profile.shelvesBuilt = 5, sequence
+	if kit == "cabinet" then
+		profile.schemaVersion, profile.cabinetsBuilt = 6, sequence
+	elseif kit == "shelf" then
+		profile.schemaVersion, profile.shelvesBuilt = math.max(5, profile.schemaVersion), sequence
 	else
 		profile.schemaVersion, profile.stoolsBuilt = math.max(4, profile.schemaVersion), sequence
 	end

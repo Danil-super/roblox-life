@@ -1,15 +1,45 @@
 --!strict
 local Assembly = {}
-export type Kit = "stool" | "shelf"
+export type Kit = "stool" | "shelf" | "cabinet"
 export type State = { step: number, mistakes: number, kit: Kit? }
+local offers: { [string]: Kit } =
+	{ kitAccept = "stool", shelfAccept = "shelf", cabinetAccept = "cabinet" }
+Assembly.offers = table.freeze(offers)
+-- The drawer must run both ways before it can be handed over.
+local cabinetSteps = {
+	"kitUnpack",
+	"cabinetPlan",
+	"cabinetSides",
+	"cabinetCase",
+	"kitHex",
+	"cabinetRails",
+	"cabinetAlign",
+	"kitHex",
+	"cabinetTray",
+	"cabinetInsert",
+	"cabinetHandle",
+	"cabinetOpen",
+	"cabinetClose",
+	"cabinetHandover",
+}
 function Assembly.checkStep(kit: Kit?): number
-	return if kit == "shelf" then 12 else 15
+	return if kit == "cabinet" then #cabinetSteps - 1 elseif kit == "shelf" then 12 else 15
 end
 -- Four legs, each picked, fitted into its socket and fastened.
 function Assembly.action(step: number, kit: Kit?): (string, string?)
 	local check = Assembly.checkStep(kit)
 	if step == 0 or step == check + 2 then
-		return "kitAccept", "shelfAccept"
+		return "kitAccept", nil
+	end
+	if kit == "cabinet" then
+		local action = cabinetSteps[step]
+		assert(action, "Invalid cabinet assembly step")
+		return action,
+			if step == 6
+				then "cabinetReversed"
+				elseif action == "kitHex" then "kitHammer"
+				elseif step == 3 or step == 9 then "kitOffcut"
+				else nil
 	end
 	if step == 1 then
 		return "kitUnpack", nil
@@ -48,8 +78,8 @@ function Assembly.action(step: number, kit: Kit?): (string, string?)
 end
 function Assembly.advance(work: State, action: string): boolean
 	local expected, wrong = Assembly.action(work.step, work.kit)
-	if expected == "kitAccept" and (action == expected or action == "shelfAccept") then
-		work.kit = if action == "shelfAccept" then "shelf" else "stool"
+	if expected == "kitAccept" and offers[action] then
+		work.kit = offers[action]
 		work.step, work.mistakes = 1, 0
 		return true
 	end

@@ -22,7 +22,7 @@ mt.__sub=function(a,b)return point(a.X-b.X,a.Y-b.Y,a.Z-b.Z) end
 mt.__add=function(a,b)return point(a.X+b.X,a.Y+b.Y,a.Z+b.Z) end
 local Vector3={new=point}
 local Vector2={new=function()end}
-local Enum={KeyCode={E="E",F="F"},RaycastFilterType={Exclude=1}}
+local Enum={KeyCode={E="E",F="F",R="R"},RaycastFilterType={Exclude=1}}
 local RaycastParams={new=function()return {} end}
 local shown={}
 local Instance={new=function()
@@ -99,6 +99,16 @@ local handover=shown.shelfHandover
 use("shelfHandover");assert(not available and model.Step==13 and data.wallet.dollars==115)
 available=true;use("shelfHandover");now+=1;handover.trigger(actor)
 assert(model.Step==14 and calls==2 and data.stoolsBuilt==1 and data.shelvesBuilt==1)
+assert(shown.cabinetAccept.KeyboardKeyCode=="R" and shown.cabinetAccept.attrs.Number==70)
+use("cabinetAccept");use("kitUnpack");use("cabinetPlan")
+use("cabinetSides");use("cabinetCase");use("kitHex");use("cabinetReversed")
+assert(model.Step==6 and model.Mistakes==1 and shown.cabinetRails.attrs.CaptionKey=="cabinetRailHint")
+for _,key in {"cabinetRails","cabinetAlign","kitHex","cabinetTray","cabinetInsert","cabinetHandle"}do use(key)end
+assert(model.Step==12 and not shown.cabinetHandover and data.wallet.dollars==115)
+use("cabinetOpen");assert(model.Step==13 and not shown.cabinetHandover)
+use("cabinetClose");assert(model.Step==14 and data.wallet.dollars==115)
+use("cabinetHandover");assert(model.Step==14 and not available and data.wallet.dollars==185)
+available=true;use("cabinetHandover");assert(model.Step==15 and calls==3 and data.cabinetsBuilt==1)
 use("kitAccept");assert(model.Kit=="stool" and model.Step==1 and model.Mistakes==0)
 
 """

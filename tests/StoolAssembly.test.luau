@@ -113,3 +113,63 @@ assert(
 	"Evicted shelf receipt allowed replay"
 )
 print("PASS shelf payment, quality, schema 3/4/5, per-kit replay and receipt eviction")
+
+-- Cabinet-only profiles and previously furnished workshops take different upgrade paths.
+for _, previous in { "none", "stool", "shelf" } do
+	local workshop = Profile.new(85)
+	if previous ~= "none" then
+		assert(Economy.deliverAssembly(workshop, previous, 1, 0, 2), "Previous kit failed")
+	end
+	assert(Economy.deliverAssembly(workshop, "cabinet", 1, 0, 3), "Cabinet settlement failed")
+	local after = Profile.copy(workshop)
+	local proof = after.recentOperations[#after.recentOperations]
+	assert(
+		after.schemaVersion == 6
+			and after.cabinetsBuilt == 1
+			and proof.subjectId == "assembly-cabinet-v1"
+			and proof.dollarsDelta == 85
+			and proof.xpDelta == 16,
+		"Clean cabinet reward changed on reload"
+	)
+	assert(not Economy.deliverAssembly(after, "cabinet", 1, 0, 4), "Cabinet paid twice")
+	for _, other in { "stool", "shelf" } do
+		assert(
+			Economy.deliverAssembly(after, other, Economy.assemblyCount(after, other) + 1, 0, 5),
+			"Unable to switch kits after cabinet"
+		)
+	end
+	assert(
+		Profile.copy(after).cabinetsBuilt == 1 and after.schemaVersion == 6,
+		"Earlier kit downgraded cabinet profile"
+	)
+	for _, bad in { "missing", "older", "crossed" } do
+		local damaged = Profile.copy(after)
+		if bad == "missing" then
+			damaged.cabinetsBuilt = nil
+		elseif bad == "older" then
+			damaged.schemaVersion = 5
+		else
+			damaged.recentOperations[#workshop.recentOperations].subjectId = "assembly-shelf-v1"
+		end
+		assert(Profile.decode(damaged, 85) == nil, "Accepted damaged cabinet snapshot: " .. bad)
+	end
+end
+print("PASS cabinet migration and receipts across all three kits")
+
+local cabinetWork: Assembly.State = { step = 12, mistakes = 0, kit = "cabinet" }
+assert(
+	not Assembly.advance(cabinetWork, "cabinetHandover")
+		and not Assembly.advance(cabinetWork, "cabinetClose"),
+	"Unchecked drawer accepted closing or delivery"
+)
+assert(
+	Assembly.advance(cabinetWork, "cabinetOpen")
+		and not Assembly.advance(cabinetWork, "cabinetHandover"),
+	"An open drawer was ready for handover"
+)
+assert(
+	Assembly.advance(cabinetWork, "cabinetClose")
+		and Assembly.action(cabinetWork.step, cabinetWork.kit) == "cabinetHandover",
+	"Closing did not unlock delivery"
+)
+assert(not Assembly.advance(cabinetWork, "cabinetHandover"), "Cabinet bypassed payment transaction")

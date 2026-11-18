@@ -17,6 +17,7 @@ export type State = {
 	xp: number,
 	stools: number,
 	shelves: number,
+	cabinets: number,
 	step: string,
 	job: Job?,
 	items: { [string]: Item },
@@ -75,6 +76,7 @@ function Changes.capture(p: Profile.Profile): State
 		xp = p.progression.xp,
 		stools = p.stoolsBuilt or 0,
 		shelves = p.shelvesBuilt or 0,
+		cabinets = p.cabinetsBuilt or 0,
 		step = subject(p.onboarding.step, steps),
 		job = job,
 		items = items,
@@ -130,6 +132,9 @@ function Changes.diff(before: State?, after: State): Batch?
 	end
 	if after.stools > before.stools then
 		assembled("stool")
+	end
+	if after.cabinets > before.cabinets then
+		assembled("cabinet")
 	end
 	if after.shelves > before.shelves then
 		assembled("shelf")

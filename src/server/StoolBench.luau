@@ -1,8 +1,9 @@
 --!strict
+local Cabinet = require("./CabinetBench")
 local Shelf = require("./ShelfBench")
 local Bench = {}
 export type View = { model: Model, draw: (number) -> Attachment }
-function Bench.create(desk: BasePart, shelf: boolean?): View
+function Bench.create(desk: BasePart, kit: string?): View
 	local model = Instance.new("Model")
 	model.Name = "StoolBench"
 	local top = desk.CFrame * CFrame.new(0, desk.Size.Y / 2, 0)
@@ -102,7 +103,10 @@ function Bench.create(desk: BasePart, shelf: boolean?): View
 		model.Parent = desk.Parent
 		return { model = model, draw = draw }
 	end
-	if shelf then
+	if kit == "cabinet" then
+		return view(Cabinet.create(top, part), 12)
+	end
+	if kit == "shelf" then
 		return view(Shelf.create(top, part), 13)
 	end
 	local sockets: { Part } = {}

@@ -129,10 +129,17 @@ end
 for _, item in catalog do
 	table.freeze(item)
 end
+local assemblyPay: { [string]: { dollars: number, cleanBonus: number, xp: number } } = {
+	stool = { dollars = 60, cleanBonus = 15, xp = 15 },
+	shelf = { dollars = 55, cleanBonus = 15, xp = 12 },
+	cabinet = { dollars = 70, cleanBonus = 15, xp = 16 },
+}
+for _, pay in assemblyPay do
+	table.freeze(pay)
+end
 return table.freeze({
 	perfectTipPercent = 20,
-	shelf = table.freeze({ dollars = 55, cleanBonus = 15, xp = 12 }),
-	stool = table.freeze({ dollars = 60, cleanBonus = 15, xp = 15 }),
+	assemblyPay = table.freeze(assemblyPay),
 	maxDollars = 1000000000,
 	maxItems = 256,
 	maxRecentOperations = 64,

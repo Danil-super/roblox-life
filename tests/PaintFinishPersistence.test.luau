@@ -183,7 +183,31 @@ assert(
 	not Economy.deliverAssembly(shelf, "shelf", 1, 0, 126),
 	"Old shelf payment succeeded on rejoin"
 )
-assert(shelfSession.close(), "Shelf session release failed")
+uncertain = true
+assert(not shelfSession.transact(function(candidate)
+	return Economy.deliverAssembly(candidate, "cabinet", 1, 0, 128)
+end), "Unknown cabinet payment was acknowledged")
+assert(shelfSession.retry() and shelfSession.close(), "Cabinet retry/release failed")
+local cabinetSession = Store.new(adapter, 1, "cabinet-rejoin", function()
+	return clock
+end, 60)
+assert(cabinetSession.load(), "Cabinet reload failed")
+local cabinet = cabinetSession.read()
+assert(
+	cabinet
+		and cabinet.cabinetsBuilt == 1
+		and cabinet.shelvesBuilt == 1
+		and cabinet.wallet.dollars == 390,
+	"Cabinet retry lost or doubled a payment"
+)
+local previous = Result.read(cabinet)
+assert(
+	previous
+		and previous.finish
+		and previous.finish.masks[1] == string.rep("1", 77) .. string.rep("0", 19),
+	"Cabinet migration changed prior wall"
+)
+assert(cabinetSession.close(), "Cabinet release failed")
 print(
 	"PaintFinishPersistence: uncertain atomic write/retry/release/reload preserved reward and original mask"
 )
