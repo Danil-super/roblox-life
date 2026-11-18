@@ -99,14 +99,6 @@ function Controller.start(
 		local d = if s then Dialogue.describe(s.clientKey or "residentNina", s.phase) else nil
 		heading.Text = t(if d then d.speakerKey else "clientResident")
 		line.Text = t(if d then d.lineKey else "offerWaiting")
-		details.Text = if s
-			then (if s.phase == "SurfaceReady"
-				then t("jobSurfaceReady")
-				else string.format(
-					t("contractMaterial"),
-					t(Config.colorKeys[s.requiredColorId or Config.colorId] or "warmWhite")
-				)) .. "\n" .. string.format(t("residentReward"), s.reward)
-			else ""
 		back.Text, action.Text =
 			t("closeClient"), t(if d and d.actionKey then d.actionKey else "roomGoalComplete")
 		action.Visible = d ~= nil and d.action ~= nil
@@ -115,9 +107,31 @@ function Controller.start(
 		touchUp.Visible = s ~= nil
 			and (s.phase == "Ready" or s.phase == "SurfaceReady")
 			and s.count < Config.columns * Config.rows
+		local rewardText = if s then string.format(t("residentReward"), s.reward) else ""
 		if touchUp.Visible and s then
 			line.Text = string.format(t("touchUpGaps"), Config.columns * Config.rows - s.count)
+			local offers: { Types.Offer } = s.offers or {}
+			for _, offer in offers do
+				local tip = offer.perfectBonus or 0
+				if offer.id == s.contractId and offer.reward == s.reward and tip > 0 then
+					if s.surfaceTotal == 1 then
+						rewardText =
+							string.format(t("touchUpRewardChoice"), s.reward, s.reward + tip)
+					else
+						rewardText ..= "\n" .. string.format(t("perfectTipOffer"), tip)
+					end
+					break
+				end
+			end
 		end
+		details.Text = if s
+			then (if s.phase == "SurfaceReady"
+				then t("jobSurfaceReady")
+				else string.format(
+					t("contractMaterial"),
+					t(Config.colorKeys[s.requiredColorId or Config.colorId] or "warmWhite")
+				)) .. "\n" .. rewardText
+			else ""
 		touchUp.Active = touchUp.Visible and action.Active and s ~= nil and s.near
 		touchUp.AutoButtonColor = touchUp.Active
 		local share = if touchUp.Visible then 1 / 3 elseif action.Visible then 0.5 else 1

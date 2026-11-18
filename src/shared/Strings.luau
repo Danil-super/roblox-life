@@ -103,6 +103,9 @@ ru["useRoller"] = "Взять валик"
 en["touchUpGaps"] = "This wall passes inspection. Unpainted areas: %d. Want to touch them up?"
 ru["touchUpGaps"] =
 	"Стена прошла проверку. Осталось непрокрашенных участков: %d. Хочешь их докрасить?"
+en["touchUpRewardChoice"] = "Hand it in for $%d now, or paint every gap for $%d."
+ru["touchUpRewardChoice"] =
+	"Можно сдать за $%d сейчас или докрасить все пропуски и получить $%d."
 en["touchUpPaint"] = "Touch up"
 ru["touchUpPaint"] = "Докрасить"
 en["submitJob"] = "Hand over the work"

@@ -29,7 +29,8 @@ local requests={}
 local function act(a)table.insert(requests,a)end
 local function open()opens+=1 end
 local function hide()panel.Visible=false;token=nil end
-local function t(k)return Strings.text("en",k)end
+local lang="en"
+local function t(k)return Strings.text(lang,k)end
 '''
 checks='''
 local s={available=true,canTalk=true,jobId="a",workId="1",phase="Inspect",clientKey="residentNina",requiredColorId="mint",reward=300,conversation=Dialogue.describe("residentNina","Inspect")}
@@ -50,6 +51,16 @@ s=table.clone(s);s.phase="SurfaceReady";s.count=84;s.near=true;s.conversation=Di
 assert(details.Text:find("1 / 2",1,true) and not details.Text:find("Requested colour",1,true),"Intermediate dialogue advertised old colour as next task")
 clicked();clicked();assert(#requests==2 and requests[2]=="nextSurface" and not panel.Visible,"Intermediate dialogue duplicated transition or paid reward")
 s=table.clone(s);s.phase="Ready";render(s);assert(touchUp.Visible and touchUp.Active and action.Active and line.Text:find("12",1,true))
+s.reward=350;s.contractId="rose";s.surfaceTotal=1
+s.offers={{id="other",reward=350,perfectBonus=900},{id="rose",reward=350,perfectBonus=70}}
+for _,language in {"ru","en"} do
+ lang=language;render(s)
+ assert(details.Text:find("$350",1,true) and details.Text:find("$420",1,true) and not details.Text:find("$1250",1,true))
+end
+lang="en";s.surfaceTotal=2;s.phase="SurfaceReady";render(s)
+assert(details.Text:find("every wall",1,true) and details.Text:find("$70",1,true) and not details.Text:find("$420",1,true))
+s.phase="Ready";s.contractId="unknown";render(s);assert(not details.Text:find("$70",1,true))
+s.contractId="rose";s.offers[2].perfectBonus=0;render(s);assert(not details.Text:find("tip",1,true))
 repairClick();repairClick();assert(#requests==3 and requests[3]=="touchUp")
 s=table.clone(s);s.count=96;render(s);assert(not touchUp.Visible);repairClick();assert(#requests==3)
 '''
