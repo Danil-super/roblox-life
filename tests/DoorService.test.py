@@ -1,0 +1,85 @@
+"""Run actual repair prompts through ownership, hold timing and uncertain settlement."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+source = (root / "src/server/DoorService.luau").read_text()
+body = source[source.index("local Service = {}"):].removesuffix("return Service\n")
+fixture = """
+local Profile=require("../src/server/Domain/Profile")
+local Repair=require("../src/server/Domain/DoorRepair")
+local Economy=require("../src/server/Domain/Economy")
+local Config=require("../src/server/Domain/EconomyConfig")
+local now,blocked,ready=0,false,true
+local os={clock=function()return now end,time=function()return 100 end}
+local mt={__sub=function(a,b)return {Magnitude=math.abs(a.x-b.x)} end}
+local function point(x)return setmetatable({x=x},mt)end
+local root={Position=point(2),IsA=function()return true end}
+local hum={Health=100}
+local char={IsDescendantOf=function()return true end,FindFirstChild=function()return root end,FindFirstChildOfClass=function()return hum end}
+local owner={UserId=18,Character=char,GetAttribute=function()return if ready then "Ready" else "Saving" end}
+local Players={GetPlayers=function()return {owner} end}
+owner.Parent=Players
+local Enum={KeyCode={},RaycastFilterType={Exclude=1}}
+local Vector2={new=function()end}
+local RaycastParams={new=function()return {} end}
+local workspace={Raycast=function()return if blocked then {} else nil end}
+local shown={}
+local Instance={new=function()
+ local prompt={SetAttribute=function()end}
+ prompt.PromptButtonHoldBegan={Connect=function(_,cb)prompt.begin=cb end}
+ prompt.Triggered={Connect=function(_,cb)prompt.fire=cb;shown[prompt.ActionText]=prompt end}
+ return prompt
+end}
+local model,phase,attach
+local home={model={FindFirstChild=function()return model end}}
+local aim={Position=point(2),ClearAllChildren=function()
+ for _,prompt in shown do prompt.Parent=nil end
+ table.clear(shown)
+end}
+local Scene={create=function()
+ model={Parent=home.model}
+ return model,aim,function(s)phase=s.phase end
+end}
+local data=Profile.new(18)
+local uncertain,calls=false,0
+local profiles={changed={Connect=function(_,cb)attach=cb end},home=function()return home end,
+ read=function()return if uncertain then nil else data end,
+ change=function(_,mutate,guard)
+  ready=false
+  assert(guard() and mutate(data),"Saving blocked valid repair payout")
+  calls+=1;ready=true;uncertain=true
+ end}
+"""
+checks = """
+Service.start(profiles)
+assert(not model,"Door appeared before tutorial completion")
+data.onboarding={completed=true,step="DONE"}
+attach(owner)
+local function use(key)
+ local input=shown[key];input.begin(owner);now+=.3;input.fire(owner)
+end
+local accept=shown.doorAccept
+accept.begin(owner);now+=.01;accept.fire(owner)
+local other={Character=char};accept.begin(other);now+=4;accept.fire(other)
+blocked=true;use("doorAccept");blocked=false
+hum.Health=0;use("doorAccept");hum.Health=100
+root.Position=point(24);use("doorAccept");root.Position=point(2)
+ready=false;use("doorAccept");ready=true
+assert(phase=="Offer" and calls==0,"Unauthorized hold advanced order")
+accept.begin(owner);owner.Character=table.clone(char);now+=.4;accept.fire(owner)
+assert(phase=="Offer","Replaced character kept the hold")
+use("doorAccept");accept.fire(owner)
+for _,key in {"doorInspect","doorHinge","doorPin","doorAdjust","doorAdjust","doorFasten","doorOpen","doorClose"} do use(key)end
+assert(phase=="Submit" and calls==0,"Functional test paid early")
+use("doorSubmit")
+assert(phase=="Submit" and uncertain and data.wallet.dollars==65,"Uncertain response lost the order")
+uncertain=false;use("doorSubmit")
+assert(phase=="Paid" and calls==1 and data.doorsRepaired==1,"Retry paid twice")
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
+    script.write(fixture + body + checks)
+    script.flush()
+    subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
+print("PASS door service: access, character change, hold, functional check and uncertain handover")

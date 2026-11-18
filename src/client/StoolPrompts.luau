@@ -32,7 +32,11 @@ function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 	local function track(instance: Instance): ()
 		if
 			instance:IsA("ProximityPrompt")
-			and (instance.Name == "StoolAction" or instance.Name == "CourierAction")
+			and (
+				instance.Name == "StoolAction"
+				or instance.Name == "CourierAction"
+				or instance.Name == "DoorAction"
+			)
 		then
 			prompts[instance] = true
 			paint(instance)

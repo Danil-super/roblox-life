@@ -1,0 +1,149 @@
+--!strict
+local Players = game:GetService("Players")
+local Profiles = require("./ProfileService")
+local Repair = require("./Domain/DoorRepair")
+local Economy = require("./Domain/Economy")
+local Config = require("./Domain/EconomyConfig")
+local Scene = require("./DoorScene")
+local Service = {}
+function Service.start(profiles: Profiles.API)
+	local function attach(owner: Player)
+		local home, p = profiles.home(owner), profiles.read(owner)
+		if
+			not home
+			or not p
+			or not p.onboarding.completed
+			or home.model:FindFirstChild("RepairDoor")
+		then
+			return
+		end
+		local model, aim, render = Scene.create(home.model, home.origin)
+		local sequence = (p.doorsRepaired or 0) + 1
+		local work = Repair.new(sequence)
+		local busy = false
+		local function near(actor: Player): boolean
+			local char = actor.Character
+			if
+				actor ~= owner
+				or owner.Parent ~= Players
+				or profiles.home(owner) ~= home
+				or model.Parent ~= home.model
+				or not char
+				or not char:IsDescendantOf(workspace)
+			then
+				return false
+			end
+			local root, hum =
+				char:FindFirstChild("HumanoidRootPart"), char:FindFirstChildOfClass("Humanoid")
+			if not root or not root:IsA("BasePart") or not hum or hum.Health <= 0 then
+				return false
+			end
+			local delta = aim.Position - root.Position
+			if not (delta.Magnitude <= 8) then
+				return false
+			end
+			local ray = RaycastParams.new()
+			ray.FilterType, ray.FilterDescendantsInstances =
+				Enum.RaycastFilterType.Exclude, { char, model }
+			return workspace:Raycast(root.Position, delta, ray) == nil
+		end
+		local function draw(feedback: string?)
+			aim:ClearAllChildren()
+			render(work)
+			local phase = work.phase
+			local hint = feedback
+				or (
+					if phase == "Diagnose"
+						then (if work.hinge then "doorDroops" else "doorSticks")
+						elseif phase == "Parts" then (if work.hinge
+							then "doorWornPin"
+							else "doorBentPlate")
+						else "doorHint" .. phase
+				)
+			for i, key in Repair.choices[phase] do
+				local action = Instance.new("ProximityPrompt")
+				action.Name, action.ActionText, action.ObjectText = "DoorAction", key, hint
+				action:SetAttribute("Owner", owner.UserId)
+				action:SetAttribute("ActionKey", key)
+				action:SetAttribute("CaptionKey", hint)
+				action:SetAttribute(
+					"Number",
+					if phase == "Align" then work.position else Config.doorPay.dollars
+				)
+				action:SetAttribute("Extra", work.target)
+				action.KeyboardKeyCode = if i == 1 then Enum.KeyCode.E else Enum.KeyCode.F
+				action.GamepadKeyCode = if i == 1
+					then Enum.KeyCode.ButtonX
+					else Enum.KeyCode.ButtonY
+				action.UIOffset = Vector2.new(0, (i - 1) * 76)
+				action.HoldDuration, action.MaxActivationDistance, action.RequiresLineOfSight, action.AutoLocalize =
+					0.28, 7.5, false, false
+				local held: Model? = nil
+				local since = 0
+				action.PromptButtonHoldBegan:Connect(function(actor)
+					if
+						not busy
+						and near(actor)
+						and actor:GetAttribute("ProfileStatus") == "Ready"
+					then
+						held, since = actor.Character, os.clock()
+					end
+				end)
+				action.Triggered:Connect(function(actor)
+					if
+						busy
+						or action.Parent ~= aim
+						or actor ~= owner
+						or not held
+						or held ~= actor.Character
+						or os.clock() - since < 0.20
+						or os.clock() - since > 3
+					then
+						return
+					end
+					local character = held
+					held = nil
+					local profile = profiles.read(actor)
+					if not profile or not near(actor) then
+						return
+					end
+					local message: string? = nil
+					if key == "doorSubmit" then
+						busy = true
+						if (profile.doorsRepaired or 0) < sequence then
+							profiles.change(actor, function(candidate)
+								return Economy.repairDoor(candidate, sequence, os.time())
+							end, function()
+								return actor.Character == character and near(actor)
+							end)
+						end
+						busy = false
+						if model.Parent ~= home.model then
+							return
+						end
+						local confirmed = profiles.read(actor)
+						if confirmed and confirmed.doorsRepaired == sequence then
+							work.phase = "Paid"
+						else
+							message = "kitRetry"
+						end
+					else
+						if key == "doorAccept" then
+							sequence = (profile.doorsRepaired or 0) + 1
+							work = Repair.new(sequence)
+						end
+						message = Repair.advance(work, key)
+					end
+					draw(message)
+				end)
+				action.Parent = aim
+			end
+		end
+		draw(nil)
+	end
+	profiles.changed:Connect(attach)
+	for _, p in Players:GetPlayers() do
+		attach(p)
+	end
+end
+return Service

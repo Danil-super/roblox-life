@@ -230,7 +230,27 @@ assert(
 	wall and wall.finish and wall.finish.masks[1] == string.rep("1", 77) .. string.rep("0", 19),
 	"Parcel settlement changed the previous wall"
 )
-assert(courierSession.close(), "Parcel release failed")
+uncertain = true
+assert(not courierSession.transact(function(candidate)
+	return Economy.repairDoor(candidate, 1, 132)
+end), "Unconfirmed repair was acknowledged")
+assert(courierSession.retry() and courierSession.close(), "Door retry/release failed")
+local repairSession = Store.new(adapter, 1, "repair-rejoin", function()
+	return clock
+end, 60)
+assert(repairSession.load(), "Door repair reload failed")
+local repair = repairSession.read()
+assert(
+	repair
+		and repair.schemaVersion == 8
+		and repair.doorsRepaired == 1
+		and repair.parcelsDelivered == 1
+		and repair.wallet.dollars == 500
+		and repair.progression.paintingXP == parcel.progression.paintingXP,
+	"Repair retry duplicated or lost prior progress"
+)
+assert(not Economy.repairDoor(repair, 1, 135), "Old door payment succeeded on rejoin")
+assert(repairSession.close(), "Repair release failed")
 print(
 	"PaintFinishPersistence: uncertain atomic write/retry/release/reload preserved reward and original mask"
 )

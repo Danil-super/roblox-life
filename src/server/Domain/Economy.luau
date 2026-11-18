@@ -143,11 +143,18 @@ function Economy.deliverAssembly(
 	return true
 end
 
-function Economy.deliverParcel(profile: ProfileData, sequence: number, now: number): boolean
-	local pay = Config.parcelPay
+local function settleService(
+	profile: ProfileData,
+	sequence: number,
+	now: number,
+	kind: "parcel" | "door"
+): boolean
+	local door = kind == "door"
+	local pay = if door then Config.doorPay else Config.parcelPay
+	local previous = if door then profile.doorsRepaired else profile.parcelsDelivered
 	if
 		not Profile.integer(sequence, 1, LIMIT)
-		or sequence ~= (profile.parcelsDelivered or 0) + 1
+		or sequence ~= (previous or 0) + 1
 		or not Profile.integer(now, 0, 9007199254740991)
 		or profile.revision >= 9007199254740991
 		or profile.wallet.dollars + pay.dollars > Config.maxDollars
@@ -155,18 +162,31 @@ function Economy.deliverParcel(profile: ProfileData, sequence: number, now: numb
 	then
 		return false
 	end
-	profile.schemaVersion, profile.parcelsDelivered = 7, sequence
+	if door then
+		profile.schemaVersion, profile.doorsRepaired = 8, sequence
+	else
+		profile.schemaVersion, profile.parcelsDelivered =
+			math.max(7, profile.schemaVersion), sequence
+	end
 	profile.wallet.dollars += pay.dollars
 	profile.progression.xp += pay.xp
 	record(profile, {
-		operationId = "parcel:" .. tostring(sequence),
+		operationId = kind .. ":" .. tostring(sequence),
 		kind = "Reward",
-		subjectId = "bike-parcel-v1",
+		subjectId = if door then "door-repair-v1" else "bike-parcel-v1",
 		dollarsDelta = pay.dollars,
 		xpDelta = pay.xp,
 		at = now,
 	})
 	return true
+end
+
+function Economy.deliverParcel(profile: ProfileData, sequence: number, now: number): boolean
+	return settleService(profile, sequence, now, "parcel")
+end
+
+function Economy.repairDoor(profile: ProfileData, sequence: number, now: number): boolean
+	return settleService(profile, sequence, now, "door")
 end
 
 function Economy.purchase(

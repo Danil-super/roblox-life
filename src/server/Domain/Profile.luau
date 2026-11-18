@@ -39,6 +39,7 @@ export type Profile = {
 	shelvesBuilt: number?,
 	cabinetsBuilt: number?,
 	parcelsDelivered: number?,
+	doorsRepaired: number?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -212,8 +213,13 @@ function Profile.new(userId: number): Profile
 	}
 end
 
-local counterVersions: { [string]: number } =
-	{ stoolsBuilt = 4, shelvesBuilt = 5, cabinetsBuilt = 6, parcelsDelivered = 7 }
+local counterVersions: { [string]: number } = {
+	stoolsBuilt = 4,
+	shelvesBuilt = 5,
+	cabinetsBuilt = 6,
+	parcelsDelivered = 7,
+	doorsRepaired = 8,
+}
 function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	if raw == nil then
 		return nil, "Missing"
@@ -224,6 +230,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"shelvesBuilt",
 		"cabinetsBuilt",
 		"parcelsDelivered",
+		"doorsRepaired",
 		"userId",
 		"revision",
 		"wallet",
@@ -238,7 +245,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 7) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 8) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -277,6 +284,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			return nil, "Corrupt"
 		end
 	end
+	profile.doorsRepaired = root.doorsRepaired :: number?
 	profile.schemaVersion = math.max(3, version)
 	profile.stoolsBuilt, profile.shelvesBuilt =
 		root.stoolsBuilt :: number?, root.shelvesBuilt :: number?
@@ -493,15 +501,23 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			end
 		elseif r.operationId ~= "job:" .. r.subjectId then
 			local kit, serial = string.match(r.operationId, "^(%a+):([1-9]%d*)$")
-			local built = if kit == "parcel"
-				then profile.parcelsDelivered
+			local built = if kit == "door"
+				then profile.doorsRepaired
+				elseif kit == "parcel" then profile.parcelsDelivered
 				elseif kit == "cabinet" then profile.cabinetsBuilt
 				elseif kit == "shelf" then profile.shelvesBuilt
 				else profile.stoolsBuilt
 			if
-				(kit ~= "stool" and kit ~= "shelf" and kit ~= "cabinet" and kit ~= "parcel")
-				or r.subjectId ~= (if kit == "parcel"
-					then "bike-parcel-v1"
+				(
+					kit ~= "stool"
+					and kit ~= "shelf"
+					and kit ~= "cabinet"
+					and kit ~= "parcel"
+					and kit ~= "door"
+				)
+				or r.subjectId ~= (if kit == "door"
+					then "door-repair-v1"
+					elseif kit == "parcel" then "bike-parcel-v1"
 					else "assembly-" .. kit .. "-v1")
 				or not Profile.integer(tonumber(serial), 1, built or 0)
 			then
