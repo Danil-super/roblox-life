@@ -1,0 +1,159 @@
+--!strict
+local Bench = {}
+export type View = { model: Model, draw: (number) -> Attachment }
+function Bench.create(desk: BasePart): View
+	local model = Instance.new("Model")
+	model.Name = "StoolBench"
+	local top = desk.CFrame * CFrame.new(0, desk.Size.Y / 2, 0)
+	local wood = Color3.fromRGB(208, 158, 100)
+	local teal = Color3.fromRGB(44, 112, 103)
+	local gold = Color3.fromRGB(251, 193, 77)
+	local metal = Color3.fromRGB(71, 76, 72)
+	local function part(
+		name: string,
+		size: Vector3,
+		color: Color3,
+		at: Vector3,
+		material: Enum.Material
+	): Part
+		local p = Instance.new("Part")
+		p.Name, p.Size, p.Color, p.Material = name, size, color, material
+		p.CFrame = top * CFrame.new(at)
+		p.Anchored, p.CanCollide, p.CanTouch, p.CanQuery = true, false, false, false
+		p.TopSurface, p.BottomSurface = Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
+		p.Parent = model
+		return p
+	end
+	local box = part(
+		"KitBox",
+		Vector3.new(2.4, 0.85, 1.8),
+		wood,
+		Vector3.new(0, 0.43, 0),
+		Enum.Material.Wood
+	)
+	local band = part(
+		"KitBand",
+		Vector3.new(0.36, 0.87, 1.82),
+		teal,
+		Vector3.new(0, 0.43, 0),
+		Enum.Material.Fabric
+	)
+	local plan = part(
+		"Blueprint",
+		Vector3.new(1.18, 0.05, 1.5),
+		teal,
+		Vector3.new(-2, 0.03, 0),
+		Enum.Material.SmoothPlastic
+	)
+	local offcut = part(
+		"Offcut",
+		Vector3.new(0.36, 0.18, 0.65),
+		wood,
+		Vector3.new(2.48, 0.09, 0.85),
+		Enum.Material.Wood
+	)
+	local keyArm = part(
+		"HexKey",
+		Vector3.new(0.1, 0.10, 0.72),
+		metal,
+		Vector3.new(-1.5, 0.09, 0.85),
+		Enum.Material.Metal
+	)
+	local keyEnd = part(
+		"KeyHandle",
+		Vector3.new(0.30, 0.10, 0.10),
+		metal,
+		Vector3.new(-1.4, 0.09, 1.16),
+		Enum.Material.Metal
+	)
+	local hammer = part(
+		"HammerGrip",
+		Vector3.new(0.13, 0.13, 0.8),
+		wood,
+		Vector3.new(-2.37, 0.1, 1),
+		Enum.Material.Wood
+	)
+	local head = part(
+		"HammerHead",
+		Vector3.new(0.47, 0.24, 0.2),
+		metal,
+		Vector3.new(-2.37, 0.14, 0.64),
+		Enum.Material.Metal
+	)
+	local sockets: { Part } = {}
+	local legs: { Part } = {}
+	local bolts: { Part } = {}
+	local marks: { Part } = {}
+	local seat = part("Seat", Vector3.new(1.9, 0.22, 1.9), wood, Vector3.zero, Enum.Material.Wood)
+	-- An upside-down seat exposes its four sockets. Turn the whole piece upright at inspection.
+	local base = top * CFrame.new(0.36, 0.13, 0)
+	local feet = {
+		Vector3.new(-0.67, 0, 0.67),
+		Vector3.new(0.67, 0, 0.67),
+		Vector3.new(0.67, 0, -0.67),
+		Vector3.new(-0.67, 0, -0.67),
+	}
+	for i, foot in feet do
+		sockets[i] =
+			part("Socket" .. i, Vector3.new(0.38, 0.05, 0.38), gold, foot, Enum.Material.Metal)
+		legs[i] = part("Leg" .. i, Vector3.new(0.25, 1.45, 0.25), teal, foot, Enum.Material.Wood)
+		bolts[i] =
+			part("Fastener" .. i, Vector3.new(0.35, 0.12, 0.35), metal, foot, Enum.Material.Metal)
+		marks[i] = part(
+			"PlanMark" .. i,
+			Vector3.new(0.17, 0.025, 0.17),
+			gold,
+			Vector3.new(-2 + foot.X * 0.52, 0.07, foot.Z * 0.72),
+			Enum.Material.SmoothPlastic
+		)
+	end
+	local aim = Instance.new("Attachment")
+	aim.Name, aim.Parent = "WorkPoint", desk
+	model.Destroying:Once(function()
+		aim:Destroy()
+	end)
+	model.Parent = desk.Parent
+	local function draw(step: number): Attachment
+		local packed, openedPlan, upright = step <= 1, step >= 3, step >= 16
+		box.Transparency = if packed then 0 else 1
+		band.Transparency = box.Transparency
+		plan.Transparency = if openedPlan then 0 else 1
+		for _, tool in { keyArm, keyEnd, hammer, head, offcut } do
+			tool.Transparency = if packed or upright then 1 else 0
+		end
+		local frame = if upright
+			then top * CFrame.new(0.36, 1.68, 0) * CFrame.Angles(math.pi, 0, 0)
+			else base
+		seat.CFrame, seat.Transparency = frame, if packed then 1 else 0
+		local target = Vector3.new(0, 0.95, 0)
+		for i, foot in feet do
+			local start = 3 + (i - 1) * 3
+			local inserted, fastened = step >= start + 2, step >= start + 3
+			legs[i].CFrame = if inserted
+				then frame * CFrame.new(foot + Vector3.new(0, 0.835, 0))
+				elseif step == start + 1 then frame * CFrame.new(
+					foot + Vector3.new(0, 1.22, 0)
+				)
+				else top * CFrame.new(1.62 + (i - 1) * 0.3, 0.13, -0.35) * CFrame.Angles(
+					math.pi / 2,
+					0,
+					0
+				)
+			bolts[i].CFrame = frame * CFrame.new(foot + Vector3.new(0, 0.18, 0))
+			sockets[i].CFrame = frame * CFrame.new(foot + Vector3.new(0, 0.13, 0))
+			legs[i].Transparency = if packed then 1 else 0
+			bolts[i].Transparency = if fastened then 0 else 1
+			sockets[i].Transparency = if openedPlan and not inserted then 0 else 1
+			sockets[i].Color = if step >= start and step < start + 3 then gold else metal
+			marks[i].Transparency = plan.Transparency
+			marks[i].Color = if fastened then wood else gold
+			if step >= start and step < start + 3 then
+				target = Vector3.new(0.36, 0.45, 0) + foot
+			end
+		end
+		aim.WorldPosition = top:PointToWorldSpace(target)
+		return aim
+	end
+	return { model = model, draw = draw }
+end
+return Bench

@@ -58,6 +58,17 @@ assert(
 local oldResult = Result.read(migrated)
 assert(oldResult and oldResult.finish == nil, "Legacy receipt invented coverage")
 local Economy = require("../src/server/Domain/Economy")
+local workshop = Profile.copy(p)
+assert(Economy.deliverStool(workshop, 1, 0, 23), "First stool settlement failed")
+local priorPaint = Result.read(Profile.copy(workshop))
+assert(
+	priorPaint
+		and priorPaint.finish
+		and priorPaint.finish.masks[1] == string.rep("1", 77) .. string.rep("0", 19)
+		and priorPaint.dollars == 250
+		and workshop.wallet.dollars == 325,
+	"Schema 4 lost a previous wall or receipt"
+)
 local Furniture = require("../src/server/Domain/Furniture")
 assert(
 	Economy.purchase(legacy, "buy-legacy", "floor-plant-v1", "legacy-plant", 22),

@@ -1,0 +1,97 @@
+"""Exercise the real workshop callbacks with controlled player, room and save lifecycles."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+source = (root / "src/server/StoolService.luau").read_text()
+body = source[source.index("local Service = {}"):].removesuffix("return Service\n")
+fixture = """
+local Assembly=require("../src/server/Domain/StoolAssembly")
+local Profile=require("../src/server/Domain/Profile")
+local Economy=require("../src/server/Domain/Economy")
+local Config=require("../src/server/Domain/EconomyConfig")
+local Rules=require("../src/server/Domain/RoomRules")
+local now=0
+local os={clock=function() return now end,time=function()return 100 end}
+local mt={}
+local function point(x,y,z)
+ return setmetatable({X=x,Y=y,Z=z,Magnitude=math.sqrt(x*x+y*y+z*z)},mt)
+end
+mt.__sub=function(a,b)return point(a.X-b.X,a.Y-b.Y,a.Z-b.Z) end
+mt.__add=function(a,b)return point(a.X+b.X,a.Y+b.Y,a.Z+b.Z) end
+local Vector3={new=point}
+local Vector2={new=function()end}
+local Enum={KeyCode={E="E",F="F"},RaycastFilterType={Exclude=1}}
+local RaycastParams={new=function()return {} end}
+local shown={}
+local Instance={new=function()
+ local prompt={attrs={}}
+ function prompt:SetAttribute(k,v)self.attrs[k]=v end
+ function prompt:Destroy()shown[self.attrs.ActionKey]=nil end
+ prompt.Triggered={Connect=function(_,cb)prompt.trigger=cb;shown[prompt.attrs.ActionKey]=prompt end}
+ return prompt
+end}
+local desk={Position=point(10,3,-8),IsA=function()return true end}
+local model
+local room={FindFirstChild=function(_,n)return if n=="Desk" then desk else model end}
+local home={origin=point(0,0,0),model=room}
+local Bench={create=function()model={Parent=room,SetAttribute=function(self,k,v)self[k]=v end};return{model=model,draw=function()return{}end}end}
+local root={Position=point(8,3,-6),IsA=function()return true end}
+local hum={Health=100}
+local char={IsDescendantOf=function()return true end,FindFirstChild=function()return root end,FindFirstChildOfClass=function()return hum end}
+local actor={UserId=5,Character=char}
+local Players={GetPlayers=function()return{actor}end}
+actor.Parent=Players
+local status="Ready"
+function actor:GetAttribute()return status end
+local blocked=false
+local workspace={Raycast=function()return if blocked then {Instance={}} else nil end}
+local data=Profile.new(5)
+local available=true
+local attachment
+local calls=0
+local loseReply=false
+local profiles={changed={Connect=function(_,cb)attachment=cb end},home=function()return home end,
+ read=function()return if available then data else nil end,change=function(_,mutate,guard)
+ calls+=1
+ assert(guard() and mutate(data),"Payout failed authorized commit guard")
+ if loseReply then available=false;return false,"Uncertain" end
+ return true
+ end}
+"""
+checks = """
+Service.start(profiles)
+assert(not model,"Kit opened before first furniture installation")
+data.onboarding={completed=true,step="DONE"}
+attachment(actor)
+local function use(key)now+=1;shown[key].trigger(actor) end
+local old=shown.kitAccept
+old.trigger({}); assert(model.Step==0,"Another player activated the bench")
+hum.Health=0;use("kitAccept");hum.Health=100
+blocked=true;use("kitAccept");blocked=false
+root.Position=point(0,3,8);use("kitAccept");root.Position=point(8,3,-6)
+status="Saving";use("kitAccept");status="Ready"
+assert(model.Step==0 and calls==0,"Unavailable or unreachable bench accepted work")
+use("kitAccept");now+=1;old.trigger(actor)
+assert(model.Step==1,"Stale prompt advanced a new step")
+use("kitUnpack");shown.kitPlan.trigger(actor)
+assert(model.Step==2,"Two inputs bypassed the timing guard")
+now+=0.19;shown.kitPlan.trigger(actor)
+assert(model.Step==3,"A full short hold was dropped while a new prompt was visible")
+for leg=1,4 do
+ if leg==2 then use("kitOffcut") end
+ use("kitLeg");use("kitFit");use("kitHex")
+end
+assert(data.wallet.dollars==0 and model.Step==15,"Checking parts paid early")
+use("kitCheck");loseReply=true;use("kitHandover")
+assert(calls==1 and data.wallet.dollars==60 and model.Step==16,"Lost receipt was treated as confirmed")
+available=true;use("kitHandover")
+assert(calls==1 and data.wallet.dollars==60 and model.Step==17,"Retry wrote a second payment")
+use("kitAccept");assert(model.Step==1 and model.Mistakes==0,"Next kit reused quality mistakes")
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as f:
+    f.write(fixture + body + checks)
+    f.flush()
+    subprocess.run([str(root / ".tools/bin/luau"), f.name], check=True)
+print("PASS stool workbench: owner, living character, visibility, ordered actions, stale prompts and uncertain payment")

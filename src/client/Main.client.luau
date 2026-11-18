@@ -6,6 +6,7 @@ local JobController = require("./JobController")
 local HomeController = require("./HomeController")
 local ModalControls = require("./ModalControls")
 local ProfileRecovery = require("./ProfileRecoveryController")
+local StoolPrompts = require("./StoolPrompts")
 local HomeLights = require("./HomeLightsController")
 local WorldSigns = require("./WorldSignsController")
 local PreparationPrompts = require("./PreparationPrompts")
@@ -188,6 +189,9 @@ end, function()
 	toggleLanguage()
 end)
 ModalControls.start(screen)
+local renderStool = StoolPrompts.start(screen, function(): string
+	return language
+end)
 local homeLights = HomeLights.start(screen, function(): string
 	return language
 end)
@@ -245,7 +249,9 @@ local function render(): ()
 	languageButton.Text = if language == "ru" then "EN" else "RU"
 	homeButton.Text, returnButton.Text = phoneCaption(), t("returnHome")
 	description.Text = if ready
-		then t("roomInfo")
+		then t(
+			if player:GetAttribute("OnboardingStep") == "DONE" then "kitLocation" else "roomInfo"
+		)
 		elseif state == "Error" then t("error")
 		else t("loading")
 	status.Text =
@@ -273,6 +279,7 @@ local function render(): ()
 	housing.render()
 	recovery.render()
 	homeLights.render()
+	renderStool()
 	worldSigns.render()
 	preparationPrompts.render()
 end

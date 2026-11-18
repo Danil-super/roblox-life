@@ -35,6 +35,7 @@ export type Job = {
 }
 export type Profile = {
 	schemaVersion: number,
+	stoolsBuilt: number?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -214,6 +215,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	end
 	local root = asMap(raw, {
 		"schemaVersion",
+		"stoolsBuilt",
 		"userId",
 		"revision",
 		"wallet",
@@ -227,7 +229,12 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	if root == nil then
 		return nil, "Corrupt"
 	end
-	if root.schemaVersion ~= 1 and root.schemaVersion ~= 2 and root.schemaVersion ~= 3 then
+	if
+		root.schemaVersion ~= 1
+		and root.schemaVersion ~= 2
+		and root.schemaVersion ~= 3
+		and root.schemaVersion ~= 4
+	then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -255,6 +262,14 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local profile = Profile.new(userId)
+	if root.schemaVersion == 4 then
+		if not Profile.integer(root.stoolsBuilt, 1, 1000000000) then
+			return nil, "Corrupt"
+		end
+		profile.schemaVersion, profile.stoolsBuilt = 4, root.stoolsBuilt :: number
+	elseif root.stoolsBuilt ~= nil then
+		return nil, "Corrupt"
+	end
 	profile.revision, profile.wallet.dollars = root.revision :: number, wallet.dollars :: number
 	for _, name in { "xp", "paintingXP", "reputation" } do
 		if not Profile.integer(progression[name], 0, 1000000000) then
@@ -384,7 +399,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		if job.finish ~= nil then
 			local contract = Config.contracts[job.templateId :: string]
 			if
-				root.schemaVersion ~= 3
+				(root.schemaVersion ~= 3 and root.schemaVersion ~= 4)
 				or job.status ~= "Completed"
 				or finish == nil
 				or (contract and #finish.masks ~= (if contract.secondaryColorId then 2 else 1))
@@ -465,10 +480,20 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 				return nil, "Corrupt"
 			end
 		elseif r.operationId ~= "job:" .. r.subjectId then
-			return nil, "Corrupt"
+			local serial = tonumber(string.match(r.operationId, "^stool:([1-9]%d*)$") or "")
+			if
+				r.subjectId ~= "assembly-stool-v1"
+				or not Profile.integer(serial, 1, profile.stoolsBuilt or 0)
+			then
+				return nil, "Corrupt"
+			end
 		end
 		local currentJob = profile.jobs.active
-		if r.kind == "Reward" and currentJob ~= nil and currentJob.id == r.subjectId then
+		if
+			r.kind == "Reward"
+			and currentJob ~= nil
+			and r.operationId == "job:" .. currentJob.id
+		then
 			local proof = currentJob.receipt
 			if
 				currentJob.status ~= "Completed"

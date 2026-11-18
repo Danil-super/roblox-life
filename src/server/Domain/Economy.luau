@@ -86,6 +86,47 @@ function Economy.completeJob(
 	return record(profile, receipt), nil
 end
 
+-- The per-profile sequence survives receipt eviction and a lost acknowledgement.
+function Economy.deliverStool(
+	profile: ProfileData,
+	sequence: number,
+	mistakes: number,
+	now: number
+): boolean
+	if
+		not Profile.integer(sequence, 1, LIMIT)
+		or not Profile.integer(mistakes, 0, 999)
+		or not Profile.integer(now, 0, 9007199254740991)
+	then
+		return false
+	end
+	local count = profile.stoolsBuilt or 0
+	if sequence ~= count + 1 then
+		return false
+	end
+	local pay = Config.stool
+	local dollars = pay.dollars + (if mistakes == 0 then pay.cleanBonus else 0)
+	if
+		profile.wallet.dollars + dollars > Config.maxDollars
+		or profile.progression.xp + pay.xp > LIMIT
+		or profile.revision >= 9007199254740991
+	then
+		return false
+	end
+	profile.schemaVersion, profile.stoolsBuilt = 4, sequence
+	profile.wallet.dollars += dollars
+	profile.progression.xp += pay.xp
+	record(profile, {
+		operationId = "stool:" .. tostring(sequence),
+		kind = "Reward",
+		subjectId = "assembly-stool-v1",
+		dollarsDelta = dollars,
+		xpDelta = pay.xp,
+		at = now,
+	})
+	return true
+end
+
 function Economy.purchase(
 	profile: ProfileData,
 	requestId: string,
