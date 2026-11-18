@@ -93,6 +93,41 @@ assert(hint.Text=="arrived"and follow.Active)
 state.available=false;draw();assert(hint.Text=="mapUnavailable"and not follow.Active)
 state.available=true;status="Lost";draw();assert(hint.Text=="mapUnavailable"and not follow.Active)
 status="Ready";state.kind="Shop";draw();assert(target.Visible and clientIcon.Visible and clientLabel.Text=="mapShop"and outline.Color=="blue")
+state.kind="Workshop";state.areaKey="workshopDesk";draw();assert(target.Visible and clientLabel.Visible and clientLabel.Text=="workshopDesk")
 state=nil;draw();assert(house.Visible and not target.Visible and homeLabel.Text=="home"and hint.Text=="mapNoJob")
 assert(#lines==128,"Route renderer changed object pool")
+''')
+
+# Exercise the same room lookup, approach and server-step transition as the HUD.
+start = home.index('\tlocal function updateWorkshop(')
+resolver = home[start:home.index('\n\tlocal function render()', start)]
+run('assembly desk ownership, arrival and route retirement', r'''
+local routeTarget, workshopStep, workshopGoal
+local distance, owner, step = 9, 7, 0
+local Vector3 = {new = function(x,y,z) return {X=x,Y=y,Z=z} end}
+local root = {IsA=function(_,kind) return kind=="BasePart" end,
+ Position=setmetatable({}, {__sub=function() return {Magnitude=distance} end})}
+local player = {UserId=7, Character={FindFirstChild=function() return root end}}
+local desk = {IsA=root.IsA,CFrame={PointToWorldSpace=function(_,p) return p end}}
+local bench = {GetAttribute=function(_,k) assert(k=="Step"); return step end}
+local room = {GetAttribute=function() return owner end,FindFirstChild=function(_,name)
+ return if name=="Desk" then desk elseif name=="StoolBench" then bench else nil end}
+local homes = {FindFirstChild=function(_,name) return if name=="Home_7" then room else nil end}
+local workspace = {FindFirstChild=function() return homes end}
+local s = {homeName="Home_7",available=true,nearHome=true}
+''' + resolver + r'''
+routeTarget="Workshop";updateWorkshop(s)
+assert(workshopGoal.kind=="Workshop" and not workshopGoal.near and workshopStep==0)
+distance=3;updateWorkshop(s);assert(workshopGoal.near and step==0)
+s.nearHome=false;updateWorkshop(s);assert(not workshopGoal.near)
+step=1;updateWorkshop(s);assert(not routeTarget and not workshopGoal)
+for _,reason in {"other owner","missing bench","unknown home","unavailable"} do
+ routeTarget,workshopStep="Workshop",nil
+ owner=if reason=="other owner" then 8 else 7
+ step=if reason=="missing bench" then nil else 0
+ s.homeName=if reason=="unknown home" then "" else "Home_7"
+ s.available=reason~="unavailable"
+ updateWorkshop(s);assert(not workshopGoal and not routeTarget,reason)
+end
+routeTarget="Shop";updateWorkshop(s);assert(routeTarget=="Shop" and not workshopGoal)
 ''')

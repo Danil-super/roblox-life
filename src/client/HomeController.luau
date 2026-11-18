@@ -35,7 +35,9 @@ function Controller.start(
 	local purchase: PurchaseFlow.Pending? = nil
 	local storing: StoreFlow.Pending? = nil
 	local purchasedItem: string? = nil
-	local routeTarget: ("Home" | "Shop")? = nil
+	local routeTarget: ("Home" | "Shop" | "Workshop")? = nil
+	local workshopStep: number? = nil
+	local workshopGoal: Goals.Goal? = nil
 	local syncAt = 0
 	local listKey = ""
 	local focus: { tab: string, id: string }? = nil
@@ -314,14 +316,64 @@ function Controller.start(
 		send("store", packet)
 	end
 
+	local function updateWorkshop(s: Types.Snapshot?): ()
+		workshopGoal = nil
+		if routeTarget ~= "Workshop" then
+			return
+		end
+		local homes = workspace:FindFirstChild("Homes")
+		local room = if homes and s then homes:FindFirstChild(s.homeName) else nil
+		local desk = if room then room:FindFirstChild("Desk") else nil
+		local bench = if room then room:FindFirstChild("StoolBench") else nil
+		local step = if bench then bench:GetAttribute("Step") else nil
+		if
+			not s
+			or not s.available
+			or not room
+			or room:GetAttribute("OwnerUserId") ~= player.UserId
+			or not desk
+			or not desk:IsA("BasePart")
+			or type(step) ~= "number"
+			or (workshopStep ~= nil and step ~= workshopStep)
+		then
+			routeTarget = nil
+			return
+		end
+		workshopStep = step
+		-- Approach the open side of the desk, clear of the chair.
+		local point = desk.CFrame:PointToWorldSpace(Vector3.new(-2.7, 0, 2.4))
+		local root = if player.Character
+			then player.Character:FindFirstChild("HumanoidRootPart")
+			else nil
+		local goal: Goals.Goal = {
+			key = "desk:" .. s.homeName,
+			kind = "Workshop",
+			roomName = s.homeName,
+			destination = { point.X, point.Y, point.Z },
+			labelKey = "workshopDesk",
+			areaKey = "workshopDesk",
+			actionKey = "workshopPrompt",
+			available = true,
+			near = s.nearHome
+				and root ~= nil
+				and root:IsA("BasePart")
+				and (root.Position - point).Magnitude <= 3.5,
+		}
+		workshopGoal = goal
+	end
 	local function render(): ()
 		local s = state
+		updateWorkshop(s)
 		local selected = routeTarget
 		screen:SetAttribute(
 			"TravelState",
 			if selected
 				then selected .. ":" .. tostring(s ~= nil and s.available) .. ":" .. tostring(
-					s ~= nil and (if selected == "Home" then s.nearHome else s.nearShop)
+					if selected == "Workshop"
+						then workshopGoal ~= nil and workshopGoal.near
+						else s ~= nil and (if selected == "Home"
+							then s.nearHome
+							else s.nearShop)
 				)
 				else ""
 		)
@@ -695,6 +747,9 @@ function Controller.start(
 	return {
 		objective = homeObjective,
 		travel = function(): Goals.Goal?
+			if routeTarget == "Workshop" then
+				return workshopGoal
+			end
 			if routeTarget == "Home" then
 				return Goals.home(true, state)
 			end
@@ -715,6 +770,17 @@ function Controller.start(
 		end,
 		render = render,
 		show = function(tab: string): ()
+			if tab == "Workshop" then
+				if planBlocked() or player:GetAttribute("OnboardingStep") ~= "DONE" then
+					return
+				end
+				routeTarget, workshopStep = "Workshop", nil
+				exclusive()
+				hidePanels()
+				homePanel.Visible = false
+				render()
+				return
+			end
 			builder.stop()
 			show(tab)
 			render()

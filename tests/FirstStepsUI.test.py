@@ -61,7 +61,28 @@ assert(targets[4]=="Room","Completed cycle did not lead to room plan")
 panel.Visible=true;selected="paint";clicked();assert(targets[5]=="Current" and data.completed==7,"Replay reset guide")
 panel.Visible=true;data=nil;clicked();assert(#targets==5,"Unavailable guide navigated")
 '''
-for name,body in [('completion',header+observe+step+checks),('actions',header2+selection+callback+checks2)]:
+start=source.index('\t\tif p and p.status == "Done" then',source.index('list:ClearAllChildren()'))
+choices=source[start:source.index('\n\t\tif p then',start)]
+choice_test=header2+"""
+local list={Visible=true}
+local buttons={}
+local function button(_,name)
+ local b={Activated={Connect=function(_,fn)buttons[name]=fn end}}
+ return b
+end
+local UDim2={new=function(...)return {...}end}
+local function t(k)return k end
+local p=data
+"""+choices+"""
+assert(not buttons.Workshop and not buttons.NewJob)
+p={status="Done"};data=p
+"""+choices+"""
+list.Visible=false;buttons.Workshop();assert(#targets==0)
+list.Visible=true;data=nil;buttons.Workshop();assert(#targets==0)
+data=p;buttons.Workshop();buttons.Workshop();assert(#targets==1 and targets[1]=="Workshop")
+panel.Visible=true;buttons.NewJob();assert(#targets==2 and targets[2]=="Jobs")
+"""
+for name,body in [('completion',header+observe+step+checks),('actions',header2+selection+callback+checks2),('activity choices',choice_test)]:
  with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as f:
   f.write(body);f.flush();subprocess.run([str(ROOT/'.tools/bin/luau'),f.name],cwd=ROOT,check=True)
  print('PASS FirstStepsUI:',name)

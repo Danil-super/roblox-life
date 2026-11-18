@@ -1,7 +1,7 @@
 --!strict
 export type Goal = {
 	key: string,
-	kind: "Job" | "Shop" | "Home",
+	kind: "Job" | "Shop" | "Home" | "Workshop",
 	roomName: string?,
 	destination: { number },
 	labelKey: string,

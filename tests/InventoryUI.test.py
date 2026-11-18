@@ -8,7 +8,7 @@ ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / "src/client/HomeController.luau").read_text()
 a = source.index("\tinventoryTitle.Visible = false")
 construction = source[a:source.index("\n\tlocal returnButton", a)]
-a = source.index("\tlocal function render(): ()")
+a = source.index("\tlocal function updateWorkshop(")
 helper = source[source.index('\tlocal function homeObjective('):source.index('\tlocal function thumbnail(')]
 render = source[a:source.index("\n\tfor _, entry in sections do", a)]
 a = source.index("\tfor _, entry in sections do", a + len(render))

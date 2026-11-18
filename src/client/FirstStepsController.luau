@@ -166,12 +166,24 @@ function Controller.start(
 		list:ClearAllChildren()
 		local y = 0
 		if p and p.status == "Done" then
-			local jobs = button(list, "NewJob", 0)
-			jobs.Text = t("openJobs")
-			jobs.Activated:Connect(function()
-				dismiss()
-				navigate("Jobs")
-			end)
+			for i, choice in
+				{
+					{ "NewJob", "guidePainting", "Jobs" },
+					{ "Workshop", "guideWorkshop", "Workshop" },
+				}
+			do
+				local b = button(list, choice[1], 0)
+				b.Position = UDim2.new((i - 1) * 0.5, if i == 1 then 16 else 4, 0, 0)
+				b.Size = UDim2.new(0.5, -20, 0, 48)
+				b.Text = t(choice[2])
+				b.Activated:Connect(function()
+					local current = progress()
+					if panel.Visible and list.Visible and current and current.status == "Done" then
+						dismiss()
+						navigate(choice[3])
+					end
+				end)
+			end
 			y = 56
 		end
 		if p then

@@ -319,7 +319,11 @@ function Controller.start(
 		if travel then
 			if travel.available and player:GetAttribute("ProfileStatus") == "Ready" then
 				if travel.near then
-					homeAction(if travel.kind == "Home" then "Room" else "Shop")
+					if travel.kind == "Workshop" then
+						stopTravel()
+					else
+						homeAction(if travel.kind == "Home" then "Room" else "Shop")
+					end
 				else
 					jobs.Visible = false
 					map.show()
@@ -567,6 +571,7 @@ function Controller.start(
 				if travel
 					then (if not travel.near
 						then "openMap"
+						elseif travel.kind == "Workshop" then "stopWorkshopRoute"
 						elseif travel.kind == "Home" then "roomPlan"
 						else "openShop")
 					elseif homeCue then "roomPlan"
@@ -685,8 +690,11 @@ function Controller.start(
 						))
 					else t(
 						if travel
-							then (if travel.kind == "Home"
-								then (if travel.near then "arrivedHome" else "goToHome")
+							then (if travel.kind == "Workshop"
+								then "workshopDesk"
+								elseif travel.kind == "Home" then (if travel.near
+									then "arrivedHome"
+									else "goToHome")
 								else (if travel.near then "arrivedShop" else "goToShop"))
 							elseif s and s.destination and not nearWall then "goToClient"
 							else phaseTitleKey(phase)
@@ -696,8 +704,11 @@ function Controller.start(
 				detail.Text = if homeCue
 					then t("homeHudHint")
 					elseif travel then t(
-						if travel.kind == "Home"
-							then (if travel.near then "homeArrivalHint" else "homeRouteHint")
+						if travel.kind == "Workshop"
+							then (if travel.near then "workshopPrompt" else "workshopWalk")
+							elseif travel.kind == "Home" then (if travel.near
+								then "homeArrivalHint"
+								else "homeRouteHint")
 							else (if travel.near then "shopArrivalHint" else "shopRouteHint")
 					)
 					else stepHint(phase)
@@ -883,8 +894,11 @@ function Controller.start(
 				then homes:FindFirstChild(travel.roomName)
 				else nil
 			local shop = workspace:FindFirstChild("NeighborhoodShop")
-			local destination = if travel.kind == "Home"
-				then (if room then room:FindFirstChild("HomeSpawn") else nil)
+			local destination = if travel.kind == "Workshop"
+				then (if room then room:FindFirstChild("Desk") else nil)
+				elseif travel.kind == "Home" then (if room
+					then room:FindFirstChild("HomeSpawn")
+					else nil)
 				else (if shop then shop:FindFirstChild("Counter") else nil)
 			target = if destination and destination:IsA("BasePart") then destination else nil
 		elseif preparation then
