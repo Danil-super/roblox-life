@@ -37,6 +37,15 @@ function Service.start(profiles: ProfileService.API): ()
 	local command = ReplicatedStorage:WaitForChild("JobCommand")
 	local stateEvent = ReplicatedStorage:WaitForChild("JobState")
 	assert(command:IsA("RemoteEvent") and stateEvent:IsA("RemoteEvent"), "Job remotes missing")
+	local minPay, maxPay = math.huge, 0
+	for _, pay in EconomyConfig.assemblyPay do
+		minPay, maxPay =
+			math.min(minPay, pay.dollars), math.max(maxPay, pay.dollars + pay.cleanBonus)
+	end
+	stateEvent:SetAttribute("WorkshopMin", minPay)
+	stateEvent:SetAttribute("WorkshopMax", maxPay)
+	stateEvent:SetAttribute("CourierPay", EconomyConfig.parcelPay.dollars)
+	stateEvent:SetAttribute("RepairPay", EconomyConfig.doorPay.dollars)
 	local contexts: { [Player]: Context } = {}
 	local talk: (Player, Context) -> ()
 	local preparationChanged: (Player, Context) -> ()

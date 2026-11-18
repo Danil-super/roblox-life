@@ -13,6 +13,7 @@ local Goals = require(RS.Shared.NavigationGoal)
 local Build = require("./BuildController")
 local RoomPlanner = require("./HomePlannerController")
 local Objective = require(RS.Shared.HomeObjective)
+local Sites = require("./DistrictSites")
 local Controller = {}
 function Controller.start(
 	screen: ScreenGui,
@@ -35,8 +36,8 @@ function Controller.start(
 	local purchase: PurchaseFlow.Pending? = nil
 	local storing: StoreFlow.Pending? = nil
 	local purchasedItem: string? = nil
-	local routeTarget: ("Home" | "Shop" | "Workshop")? = nil
-	local workshopStep: number? = nil
+	local routeTarget: ("Home" | "Shop" | Sites.Kind)? = nil
+	local workshopStep: (number | string)? = nil
 	local workshopGoal: Goals.Goal? = nil
 	local syncAt = 0
 	local listKey = ""
@@ -318,43 +319,50 @@ function Controller.start(
 
 	local function updateWorkshop(s: Types.Snapshot?): ()
 		workshopGoal = nil
-		if routeTarget ~= "Workshop" then
+		local kind = routeTarget
+		if kind ~= "Workshop" and kind ~= "Courier" and kind ~= "Repair" then
 			return
 		end
 		local homes = workspace:FindFirstChild("Homes")
 		local room = if homes and s then homes:FindFirstChild(s.homeName) else nil
-		local desk = if room then room:FindFirstChild("Desk") else nil
-		local bench = if room then room:FindFirstChild("StoolBench") else nil
-		local step = if bench then bench:GetAttribute("Step") else nil
 		if
 			not s
 			or not s.available
 			or not room
 			or room:GetAttribute("OwnerUserId") ~= player.UserId
-			or not desk
-			or not desk:IsA("BasePart")
-			or type(step) ~= "number"
+		then
+			routeTarget = nil
+			return
+		end
+		local station, step, offset = Sites.station(room, kind)
+		if
+			not station
+			or not step
+			or not offset
 			or (workshopStep ~= nil and step ~= workshopStep)
 		then
 			routeTarget = nil
 			return
 		end
 		workshopStep = step
-		-- Approach the open side of the desk, clear of the chair.
-		local point = desk.CFrame:PointToWorldSpace(Vector3.new(-2.7, 0, 2.4))
+		local point = station.CFrame:PointToWorldSpace(offset)
+		local labelKey = if kind == "Workshop"
+			then "workshopDesk"
+			elseif kind == "Courier" then "districtCourier"
+			else "districtRepair"
 		local root = if player.Character
 			then player.Character:FindFirstChild("HumanoidRootPart")
 			else nil
 		local goal: Goals.Goal = {
-			key = "desk:" .. s.homeName,
-			kind = "Workshop",
+			key = kind .. ":" .. s.homeName,
+			kind = kind,
 			roomName = s.homeName,
 			destination = { point.X, point.Y, point.Z },
-			labelKey = "workshopDesk",
-			areaKey = "workshopDesk",
-			actionKey = "workshopPrompt",
+			labelKey = labelKey,
+			areaKey = labelKey,
+			actionKey = if kind == "Workshop" then "workshopPrompt" else "districtPrompt",
 			available = true,
-			near = s.nearHome
+			near = (kind ~= "Workshop" or s.nearHome)
 				and root ~= nil
 				and root:IsA("BasePart")
 				and (root.Position - point).Magnitude <= 3.5,
@@ -369,7 +377,7 @@ function Controller.start(
 			"TravelState",
 			if selected
 				then selected .. ":" .. tostring(s ~= nil and s.available) .. ":" .. tostring(
-					if selected == "Workshop"
+					if Goals.isDistrict(selected)
 						then workshopGoal ~= nil and workshopGoal.near
 						else s ~= nil and (if selected == "Home"
 							then s.nearHome
@@ -747,7 +755,7 @@ function Controller.start(
 	return {
 		objective = homeObjective,
 		travel = function(): Goals.Goal?
-			if routeTarget == "Workshop" then
+			if Goals.isDistrict(routeTarget) then
 				return workshopGoal
 			end
 			if routeTarget == "Home" then
@@ -770,11 +778,11 @@ function Controller.start(
 		end,
 		render = render,
 		show = function(tab: string): ()
-			if tab == "Workshop" then
+			if tab == "Workshop" or tab == "Courier" or tab == "Repair" then
 				if planBlocked() or player:GetAttribute("OnboardingStep") ~= "DONE" then
 					return
 				end
-				routeTarget, workshopStep = "Workshop", nil
+				routeTarget, workshopStep = tab, nil
 				exclusive()
 				hidePanels()
 				homePanel.Visible = false

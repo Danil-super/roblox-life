@@ -16,6 +16,7 @@ callbacks = source[a:source.index("\n\tplanner = RoomPlanner.start", a)]
 a = source.index("\tfor _, back in { shopBack, inventoryBack } do", source.index("\tplanner = RoomPlanner.start"))
 back = source[a:source.index("\n\treturnButton.Activated", a)]
 header = r'''
+local Goals=require("../src/shared/NavigationGoal")
 local Objective=require("../src/shared/HomeObjective")
 local screen={SetAttribute=function()end}
 local Inventory=require("../src/shared/FurnitureInventory")

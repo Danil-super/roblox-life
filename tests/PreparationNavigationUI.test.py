@@ -9,7 +9,7 @@ local state={phase="Prepare"};local wall,root,prepPart,homeSpawn,counter={},{},{
 local base={kind="Job",key="base"};local prepGoal={kind="Job",key="patch"}
 local enabled=true;local calls=0;local observed
 local function preparationGoal(s,r)calls+=1;observed=s;assert(r==root);if s and enabled then return prepGoal,prepPart end;return nil,nil end
-local Goals={job=function(s,near)assert(s==state);return base end}
+local Goals={isDistrict=require("../src/shared/NavigationGoal").isDistrict,job=function(s,near)assert(s==state);return base end}
 local room={FindFirstChild=function(_,name)assert(name=="HomeSpawn");return homeSpawn end}
 local homes={FindFirstChild=function()return room end}
 local shop={FindFirstChild=function(_,name)assert(name=="Counter");return counter end}

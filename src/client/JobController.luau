@@ -18,6 +18,7 @@ local WorkPlan = require("./JobWorkPlanController")
 local Finish = require(ReplicatedStorage.Shared.PaintFinish)
 local ResultScene = require("./PaintResultScene")
 local HomeObjective = require(ReplicatedStorage.Shared.HomeObjective)
+local Sites = require("./DistrictSites")
 local Controller = {}
 function Controller.start(
 	screen: ScreenGui,
@@ -257,6 +258,22 @@ function Controller.start(
 		end
 	)
 	acceptancePending = offers.pending
+	local renderDistrict = require("./DistrictJobsController").start(
+		jobs,
+		heading,
+		player,
+		stateEvent,
+		t,
+		function()
+			return state ~= nil
+				and state.available
+				and player:GetAttribute("OnboardingStep") == "DONE"
+				and player:GetAttribute("ProfileStatus") == "Ready"
+				and not acceptancePending()
+				and not (abandon and abandon.pending())
+		end,
+		homeAction
+	)
 	local painter = PaintController.start(screen, send, language)
 	local interaction: ClientInteraction.API
 	local guide: FirstSteps.API
@@ -319,7 +336,7 @@ function Controller.start(
 		if travel then
 			if travel.available and player:GetAttribute("ProfileStatus") == "Ready" then
 				if travel.near then
-					if travel.kind == "Workshop" then
+					if Goals.isDistrict(travel.kind) then
 						stopTravel()
 					else
 						homeAction(if travel.kind == "Home" then "Room" else "Shop")
@@ -484,6 +501,7 @@ function Controller.start(
 			abandon.render(s)
 		end
 		offers.render(s)
+		renderDistrict()
 		interaction.render(s)
 		guide.render(s)
 		local phase = if s then s.phase else "Offer"
@@ -571,7 +589,7 @@ function Controller.start(
 				if travel
 					then (if not travel.near
 						then "openMap"
-						elseif travel.kind == "Workshop" then "stopWorkshopRoute"
+						elseif Goals.isDistrict(travel.kind) then "stopWorkshopRoute"
 						elseif travel.kind == "Home" then "roomPlan"
 						else "openShop")
 					elseif homeCue then "roomPlan"
@@ -690,8 +708,8 @@ function Controller.start(
 						))
 					else t(
 						if travel
-							then (if travel.kind == "Workshop"
-								then "workshopDesk"
+							then (if Goals.isDistrict(travel.kind)
+								then travel.labelKey
 								elseif travel.kind == "Home" then (if travel.near
 									then "arrivedHome"
 									else "goToHome")
@@ -704,8 +722,11 @@ function Controller.start(
 				detail.Text = if homeCue
 					then t("homeHudHint")
 					elseif travel then t(
-						if travel.kind == "Workshop"
-							then (if travel.near then "workshopPrompt" else "workshopWalk")
+						if Goals.isDistrict(travel.kind)
+							then (if travel.near
+								then travel.actionKey or "districtPrompt"
+								elseif travel.kind == "Workshop" then "workshopWalk"
+								else "districtWalk")
 							elseif travel.kind == "Home" then (if travel.near
 								then "homeArrivalHint"
 								else "homeRouteHint")
@@ -894,8 +915,8 @@ function Controller.start(
 				then homes:FindFirstChild(travel.roomName)
 				else nil
 			local shop = workspace:FindFirstChild("NeighborhoodShop")
-			local destination = if travel.kind == "Workshop"
-				then (if room then room:FindFirstChild("Desk") else nil)
+			local destination = if Goals.isDistrict(travel.kind)
+				then (if room then Sites.station(room, travel.kind) else nil)
 				elseif travel.kind == "Home" then (if room
 					then room:FindFirstChild("HomeSpawn")
 					else nil)

@@ -1,0 +1,78 @@
+"""Exercise the local Jobs directory with replicated stations, offers and changing rates."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+sites = (root / "src/client/DistrictSites.luau").read_text().split("\nreturn Sites")[0]
+ui = (root / "src/client/DistrictJobsController.luau").read_text()
+ui = ui[ui.index("local District ="):ui.rindex("\nreturn District")]
+fixture = """
+local Strings=require("../src/shared/Strings")
+local Config=require("../src/server/Domain/EconomyConfig")
+local nodes={}
+local Instance={new=function(kind)
+ local node={ClassName=kind,Visible=true,Active=true,attrs={}}
+ table.insert(nodes,node)
+ function node:IsA(k)return k==kind end
+ function node:GetChildren()local children={};for _,item in nodes do if item.Parent==self then table.insert(children,item) end end;return children end
+ function node:FindFirstChild(n)for _,item in self:GetChildren() do if item.Name==n then return item end end end
+ function node:GetAttribute(k)return self.attrs[k] end
+ function node:SetAttribute(k,v)self.attrs[k]=v end
+ function node:GetPropertyChangedSignal()return {Connect=function(_,cb)self.changed=cb end}end
+ node.Activated={Connect=function(_,cb)node.click=cb end}
+ return node
+end}
+local function child(parent,kind,name)local node=Instance.new(kind);node.Parent,node.Name=parent,name;return node end
+local UDim2={new=function()return {} end,fromScale=function()return {} end,fromOffset=function()return {} end}
+local Vector2={new=function()return {} end,zero={}}
+local Vector3={new=function()return {} end}
+local Color3={fromRGB=function()return {} end}
+local Enum={Font={}}
+local workspace=Instance.new("Workspace")
+"""
+checks = """
+local homes=child(workspace,"Folder","Homes")
+local room=child(homes,"Model","Home_1");room.attrs.OwnerUserId=1
+local desk=child(room,"BasePart","Desk")
+local point=child(desk,"Attachment","WorkPoint")
+local bench=child(room,"Model","StoolBench");bench.attrs.Step=0
+local courier=child(room,"Folder","Courier");courier.attrs.Phase="Offer"
+child(child(courier,"Part","Pickup"),"BasePart","Plate")
+local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";child(door,"BasePart","WorkPoint")
+local jobs=Instance.new("Frame");local heading=child(jobs,"TextLabel","Heading")
+local rates=Instance.new("RemoteEvent");local stateEvent=rates
+"""
+server = (root / "src/server/JobService.luau").read_text()
+rates = server[server.index("\tlocal minPay, maxPay"):server.index("\n\tlocal contexts:")]
+checks += "\nlocal EconomyConfig=Config\n" + rates + """
+local player=Instance.new("Player");player.UserId=1;player.attrs.OnboardingStep="PLACE"
+local lang,ready,selected="en",true,{}
+local function t(k)return Strings.text(lang,k) end
+local render=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end)
+local open=jobs:FindFirstChild("District");local page=jobs:FindFirstChild("DistrictPage")
+local list=page:FindFirstChild("List");local function card(k)return list:FindFirstChild(k)end
+render();open.click();assert(not open.Visible and not page.Visible,"Directory opened before DONE")
+player.attrs.OnboardingStep="DONE";render();open.click();assert(page.Visible)
+for _,locale in {"ru","en"} do
+ lang=locale;render()
+ for k,price in {Workshop="$55–$85",Repair="$65",Courier="$45"} do
+  local b=card(k);assert(b.Active and string.find(b.Text,price,1,true) and string.find(b.Text,t("districtCard"..k),1,true))
+  b.click();assert(selected[#selected]==k)
+ end
+end
+local count=#selected
+courier.attrs.Phase="Loaded";card("Courier").click();render();assert(not card("Courier").Active)
+room.attrs.OwnerUserId=9;card("Repair").click();render();assert(not card("Repair").Active)
+room.attrs.OwnerUserId=1;rates.attrs.RepairPay=nil;card("Repair").click();assert(#selected==count)
+bench.attrs.Step=1;render();assert(not card("Workshop").Active)
+local prompt=child(point,"ProximityPrompt","StoolAction");prompt.attrs.ActionKey="kitAccept";render();assert(card("Workshop").Active)
+ready=false;card("Workshop").click();render();assert(not page.Visible and #selected==count)
+ready=true;render();open.click();page:FindFirstChild("Back").click();card("Workshop").click();assert(#selected==count)
+open.click();jobs.Visible=false;jobs.changed();assert(not page.Visible)
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
+    script.write(fixture + sites + "\n" + ui + "\n" + checks)
+    script.flush()
+    subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
+print("PASS district Jobs: native station availability, configured pay, local routes, EN/RU and stale clicks")
