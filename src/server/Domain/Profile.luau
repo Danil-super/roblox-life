@@ -1,5 +1,6 @@
 --!strict
 local Assembly = require("./StoolAssembly")
+local Finishes = require("./RoomFinishes")
 local Config = require("./EconomyConfig")
 
 export type Receipt = {
@@ -52,6 +53,8 @@ export type Profile = {
 	progression: { xp: number, paintingXP: number, reputation: number },
 	inventory: { [string]: Item },
 	housing: {
+		wallFinish: string?,
+		floorFinish: string?,
 		roomTemplateId: string,
 		roomTemplateVersion: number,
 		revision: number,
@@ -257,7 +260,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 14) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 15) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -270,8 +273,14 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	local wallet = asMap(root.wallet, { "dollars" })
 	local progression = asMap(root.progression, { "xp", "paintingXP", "reputation" })
 	local inventory = asMap(root.inventory, nil)
-	local housing =
-		asMap(root.housing, { "roomTemplateId", "roomTemplateVersion", "revision", "placements" })
+	local housing = asMap(root.housing, {
+		"roomTemplateId",
+		"roomTemplateVersion",
+		"revision",
+		"placements",
+		"wallFinish",
+		"floorFinish",
+	})
 	local jobs =
 		asMap(root.jobs, { "issuedSequence", "settledSequence", "completedCount", "active" })
 	if
@@ -296,7 +305,19 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			return nil, "Corrupt"
 		end
 	end
-	if version == 14 then
+	-- From v15 the finish upgrade and the renovation advance independently.
+	local nookVersion = version
+	if version == 15 then
+		local stage = root.renovationStage
+		nookVersion = if stage == nil
+			then 0
+			elseif stage == "Materials" or stage == "Delivered" then 11
+			elseif stage == "Painted" then 12
+			elseif stage == "Furnished" then 13
+			elseif stage == "Completed" then 14
+			else -1
+	end
+	if nookVersion == 14 then
 		local proof = receipt(root.renovationReceipt)
 		if
 			not proof
@@ -312,10 +333,10 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	elseif root.renovationReceipt ~= nil then
 		return nil, "Corrupt"
 	end
-	if version >= 12 then
-		local stage: "Painted" | "Furnished" | "Completed" = if version == 12
+	if nookVersion >= 12 then
+		local stage: "Painted" | "Furnished" | "Completed" = if nookVersion == 12
 			then "Painted"
-			elseif version == 13 then "Furnished"
+			elseif nookVersion == 13 then "Furnished"
 			else "Completed"
 		local mask = root.renovationMask
 		if
@@ -330,7 +351,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		profile.renovationStage, profile.renovationMask = stage, mask
 	elseif root.renovationMask ~= nil then
 		return nil, "Corrupt"
-	elseif version == 11 then
+	elseif nookVersion == 11 then
 		if root.renovationStage ~= "Materials" and root.renovationStage ~= "Delivered" then
 			return nil, "Corrupt"
 		end
@@ -544,6 +565,28 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	then
 		return nil, "Corrupt"
 	end
+	if version == 15 then
+		local wall = if type(housing.wallFinish) == "string"
+			then Finishes.byId[housing.wallFinish]
+			else nil
+		local floor = if type(housing.floorFinish) == "string"
+			then Finishes.byId[housing.floorFinish]
+			else nil
+		if
+			not profile.onboarding.completed
+			or not wall
+			or wall.surface ~= "wall"
+			or not floor
+			or floor.surface ~= "floor"
+			or not Finishes.unlocked(wall, profile.renovationStage, profile.shelvesBuilt)
+			or not Finishes.unlocked(floor, profile.renovationStage, profile.shelvesBuilt)
+		then
+			return nil, "Corrupt"
+		end
+		profile.housing.wallFinish, profile.housing.floorFinish = wall.id, floor.id
+	elseif housing.wallFinish ~= nil or housing.floorFinish ~= nil then
+		return nil, "Corrupt"
+	end
 	local recent = root.recentOperations :: { [number]: unknown }
 	local count = 0
 	local operations: { [string]: boolean } = {}
@@ -648,7 +691,7 @@ function Profile.advanceRenovation(profile: Profile, nextStage: "Materials" | "D
 		or (nextStage == "Delivered" and profile.renovationStage == "Materials")
 	then
 		profile.renovationStage = nextStage
-		profile.schemaVersion = 11
+		profile.schemaVersion = math.max(11, profile.schemaVersion)
 		return true
 	end
 	return false
@@ -662,8 +705,40 @@ function Profile.installNookShelf(profile: Profile, work: Assembly.State): boole
 	then
 		return false
 	end
-	profile.schemaVersion, profile.renovationStage = 13, "Furnished"
+	profile.schemaVersion, profile.renovationStage =
+		math.max(13, profile.schemaVersion), "Furnished"
 	return true
+end
+
+function Profile.setRoomFinish(profile: Profile, id: string, revision: number): (boolean, string?)
+	local sample = Finishes.byId[id]
+	if
+		not profile.onboarding.completed
+		or not sample
+		or not Finishes.unlocked(sample, profile.renovationStage, profile.shelvesBuilt)
+	then
+		return false, "FinishLocked"
+	end
+	local room = profile.housing
+	if not Profile.integer(revision, 0, 9007199254740991) then
+		return false, "StaleRevision"
+	end
+	local wall, floor = room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
+	if id == wall or id == floor then
+		return true, nil
+	end
+	if room.revision ~= revision then
+		return false, "StaleRevision"
+	end
+	if room.revision >= 9007199254740991 or profile.revision >= 9007199254740991 then
+		return false, "LimitReached"
+	end
+	room.wallFinish = if sample.surface == "wall" then id else wall
+	room.floorFinish = if sample.surface == "floor" then id else floor
+	profile.schemaVersion = 15
+	room.revision += 1
+	profile.revision += 1
+	return true, nil
 end
 
 function Profile.chooseVehicle(profile: Profile, kind: string): boolean

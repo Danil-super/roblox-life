@@ -19,10 +19,12 @@ function Planner.start(
 	screen: ScreenGui,
 	language: () -> string,
 	navigate: (string, string?) -> (),
-	earn: () -> ()
+	earn: () -> (),
+	chooseFinish: (string) -> ()
 ): API
 	local state: Types.Snapshot? = nil
 	local stateBlocked = true
+	local expanded = false
 	local key = ""
 	local function color(rgb: { number }): Color3
 		return Color3.fromRGB(rgb[1], rgb[2], rgb[3])
@@ -95,7 +97,11 @@ function Planner.start(
 		state, stateBlocked = s, blocked
 		title.Text, back.Text = t("roomPlan"), t("backHome")
 		local plan = if s and s.available then s.plan else nil
-		local complete = Plan.isComplete(plan)
+		local finishes = if s and s.available then s.finishes else nil
+		if s and s.available and not finishes then
+			expanded = false
+		end
+		local complete = Plan.isComplete(plan) and not expanded
 		work.Text, work.Visible, work.Active = t("openJobs"), complete, complete and not blocked
 		work.AutoButtonColor, work.BackgroundTransparency =
 			work.Active, if work.Active then 0 else 0.6
@@ -106,6 +112,17 @@ function Planner.start(
 			)
 			else t("offerWaiting")
 		local nextKey = language() .. tostring(s ~= nil and s.available) .. tostring(blocked)
+		if expanded then
+			title.Text = t("roomFinishes")
+			summary.Text = t(if s and s.nearHome then "finishChoose" else "homeErrorGoHome")
+		end
+		nextKey ..= tostring(expanded)
+		if finishes and s then
+			nextKey ..= tostring(s.nearHome)
+			for _, sample in finishes do
+				nextKey ..= sample.id .. tostring(sample.selected) .. tostring(sample.locked)
+			end
+		end
 		if s then
 			nextKey ..= s.dollars
 			for _, product in s.catalog do
@@ -125,7 +142,64 @@ function Planner.start(
 		key = nextKey
 		body:ClearAllChildren()
 		local y = 0
-		if plan and s then
+		if finishes then
+			local toggle = button(body, "Finishes", y)
+			toggle.Text = t(if expanded then "roomPlan" else "roomFinishes")
+			toggle.Activated:Connect(function()
+				if panel.Visible then
+					expanded = not expanded
+					render(state, stateBlocked)
+					body.CanvasPosition = Vector2.new(0, 0)
+				end
+			end)
+			y += 56
+		end
+		if expanded and finishes and s then
+			local surface = ""
+			for _, sample in finishes do
+				if sample.surface ~= surface then
+					surface = sample.surface
+					label(body, surface, y, 32, 16).Text =
+						t(if surface == "wall" then "finishWalls" else "finishFloor")
+					y += 36
+				end
+				local b = button(body, sample.id, y)
+				b.Position, b.Size = UDim2.fromOffset(60, y), UDim2.new(1, -76, 0, 48)
+				local swatch = Instance.new("Frame")
+				swatch.Name, swatch.BackgroundColor3 = "Swatch", color(sample.rgb)
+				swatch.Position, swatch.Size = UDim2.fromOffset(16, y + 6), UDim2.fromOffset(36, 36)
+				swatch.BorderSizePixel, swatch.ZIndex, swatch.Parent = 0, 11, body
+				b.Text = t(sample.id)
+				if sample.selected then
+					b.Text ..= " · " .. t("finishSelected")
+				elseif sample.locked then
+					b.Text ..= "\n" .. t(
+						if sample.id == "wallNina" then "finishUnlockNina" else "finishUnlockShelf"
+					)
+				end
+				b.Active = s.nearHome and not blocked and not sample.selected and not sample.locked
+				b.AutoButtonColor = b.Active
+				if not b.Active then
+					b.BackgroundColor3 = color(Theme.colors.surface)
+				end
+				b.Activated:Connect(function()
+					local current = state
+					if
+						panel.Visible
+						and expanded
+						and b.Parent == body
+						and b.Active
+						and current
+						and current.available
+						and current.nearHome
+						and not stateBlocked
+					then
+						chooseFinish(sample.id)
+					end
+				end)
+				y += 56
+			end
+		elseif plan and s then
 			for _, goal in goals(s) do
 				local budget = Budget.evaluate(goal, s.catalog, s.dollars, not blocked)
 				local needsWork = budget.ready and budget.action == "Earn"

@@ -47,6 +47,17 @@ local function packet(id,rev,x)
 end
 '''
 cases={
+    "finish_checks_owner_location_revision_and_repeat": r'''
+p.onboarding={completed=true,step="DONE"}
+local d={action="finish",finishId="wallClay",revision=0,editorId="editor"}
+home=false;handler(player,d);assert(replies[#replies].error=="GoHome" and writes==0)
+home=true;d.editorId="expired";handler(player,d);assert(replies[#replies].error=="StaleRevision" and writes==0)
+d.editorId="editor";handler(player,d);handler(player,d)
+assert(writes==1 and reconciles==1 and p.housing.wallFinish=="wallClay" and p.housing.revision==1)
+d.finishId="wallNina";handler(player,d);assert(replies[#replies].error=="FinishLocked" and writes==1)
+d.finishId="floorSlate";handler(player,d);assert(replies[#replies].error=="StaleRevision" and writes==1)
+d.revision=1;handler(player,d);assert(writes==2 and p.housing.floorFinish=="floorSlate" and p.wallet.dollars==70)
+''',
     "store_retry_no_write_and_stale_after_replacement": r'''
 handler(player,packet("place-one",0,5))
 local d={action="store",requestId="store-one",editorId="editor",itemId="plant",revision=1}

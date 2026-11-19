@@ -350,3 +350,77 @@ assert(Profile.decode(archived, 3) == nil, "Completed project lacked permanent r
 print(
 	"Reading nook: three joints and load test, wall installation, capped payout, unknown write/reload and receipt eviction"
 )
+
+local decorated = Profile.new(5)
+assert(not Profile.setRoomFinish(decorated, "wallClay", 0), "Finish available before training")
+decorated.onboarding = { completed = true, step = "DONE" }
+assert(
+	Profile.setRoomFinish(decorated, "floorOak", 0) and decorated.schemaVersion == 3,
+	"Default finish upgraded legacy profile"
+)
+for _, id in { "wallNina", "floorBirch", "unknown" } do
+	assert(not Profile.setRoomFinish(decorated, id, 0), "Unearned finish selected")
+end
+assert(Profile.setRoomFinish(decorated, "wallClay", 0), "First color refused")
+assert(not Profile.setRoomFinish(decorated, "floorSlate", 0), "Stale change applied")
+assert(
+	Profile.setRoomFinish(decorated, "wallClay", 0) and decorated.revision == 1,
+	"Replay advanced revision"
+)
+assert(Profile.setRoomFinish(decorated, "floorSlate", 1), "Floor selection refused")
+assert(
+	decorated.wallet.dollars == 0 and decorated.progression.xp == 0,
+	"Finish changed money or XP"
+)
+decorated = Profile.copy(decorated)
+for _, stage in { "Materials" :: "Materials", "Delivered" :: "Delivered" } do
+	assert(Profile.advanceRenovation(decorated, stage), "Project checkpoint refused")
+	decorated = Profile.copy(decorated)
+	assert(
+		decorated.schemaVersion == 15 and decorated.renovationStage == stage,
+		"Checkpoint lost finish schema"
+	)
+end
+assert(
+	Jobs.startNook(decorated, "fresh") and Jobs.submit(decorated, coat, 60, true),
+	"Could not paint in a decorated profile"
+)
+decorated = Profile.copy(decorated)
+assert(decorated.schemaVersion == 15 and mount(decorated), "Could not mount project shelf")
+decorated = Profile.copy(decorated)
+assert(
+	decorated.schemaVersion == 15 and not Profile.setRoomFinish(decorated, "wallNina", 2),
+	"Mint unlocked before handover"
+)
+assert(
+	handover(decorated) and Profile.setRoomFinish(decorated, "wallNina", 2),
+	"Paid project did not unlock mint"
+)
+assert(
+	not handover(decorated) and not Profile.setRoomFinish(decorated, "floorBirch", 3),
+	"Project shelf counted as a workshop order"
+)
+assert(Economy.deliverAssembly(decorated, "shelf", 1, 0, 1011), "Workshop settlement refused")
+assert(
+	Profile.setRoomFinish(decorated, "floorBirch", 3),
+	"Birch remained locked after shelf payment"
+)
+decorated = Profile.copy(decorated)
+assert(
+	decorated.schemaVersion == 15
+		and decorated.housing.wallFinish == "wallNina"
+		and decorated.housing.floorFinish == "floorBirch",
+	"Reload lost earned finishes"
+)
+local bad = Profile.copy(decorated)
+bad.housing.floorFinish = "wallLinen"
+assert(not Profile.decode(bad, 5), "Wrong surface loaded")
+bad = Profile.copy(decorated)
+bad.schemaVersion = 14
+assert(not Profile.decode(bad, 5), "Legacy version silently discarded finishes")
+bad = Profile.copy(decorated)
+bad.renovationReceipt = nil
+assert(not Profile.decode(bad, 5), "Earned paint lost project proof")
+print(
+	"Room finishes: stale and repeated choices, legacy rooms, independent project stages, earned materials and reload"
+)

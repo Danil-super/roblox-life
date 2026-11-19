@@ -34,7 +34,8 @@ local function child(p,name)local n=p:FindFirstChild(name);assert(n,"Missing "..
 '''
 checks = r'''
 local screen=Instance.new("ScreenGui");local lang="en";local navigated,earned={},0
-local api=Planner.start(screen,function()return lang end,function(id,item)table.insert(navigated,{id=id,item=item})end,function()earned+=1 end)
+local chosen={}
+local api=Planner.start(screen,function()return lang end,function(id,item)table.insert(navigated,{id=id,item=item})end,function()earned+=1 end,function(id)table.insert(chosen,id)end)
 local panel=child(screen,"RoomPlanPanel");local body=child(panel,"Body")
 local items={};local catalog={}
 for id,spec in Config.catalog do table.insert(catalog,{id=id,dollars=spec.dollars})end
@@ -63,6 +64,16 @@ assert(not body:FindFirstChild("creativeCorner")and not child(panel,"Jobs").Visi
 items[1].placed={x=5,z=3,rotationY=0};state.plan=Plan.evaluate(items);api.render(state,false)
 assert(child(child(body,"creativeCorner"),"Heading").Text:find(Strings.text(lang,"roomGoalComplete"),1,true),"Restored base room lost confirmed optional progress")
 state.available=false;api.render(state,false);selectSofa();assert(#navigated==1 and #body:GetChildren()==0,"Unavailable state retained actionable collection")
+state.available=true;state.nearHome=true
+state.finishes={{id="wallClay",surface="wall",rgb={204,150,127},locked=false,selected=false},{id="wallNina",surface="wall",rgb={143,186,163},locked=true,selected=false}}
+api.render(state,false);child(body,"Finishes").activate()
+assert(not child(panel,"Jobs").Visible and not body:FindFirstChild("creativeCorner"))
+local clay=child(body,"wallClay");clay.activate();child(body,"wallNina").activate()
+assert(#chosen==1 and chosen[1]=="wallClay" and child(body,"wallNina").Text:find(Strings.text(lang,"finishUnlockNina"),1,true))
+state.available=false;api.render(state,true);state.available=true;api.render(state,false);assert(child(body,"wallClay").Active,"Saving closed the swatch list")
+state.nearHome=false;api.render(state,false);child(body,"wallClay").activate();assert(#chosen==1)
+state.nearHome=true;state.finishes[1].selected=true;api.render(state,false);assert(not child(body,"wallClay").Active)
+child(body,"Finishes").activate();assert(body:FindFirstChild("creativeCorner") and child(panel,"Jobs").Visible)
 print("PASS CreativePlannerUI: real full render, base5/optional3, cache, budget/owned focus, pending/hidden/unavailable, store/restore and EN/RU")
 '''
 with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / '.tools') as script:

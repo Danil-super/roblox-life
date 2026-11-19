@@ -11,6 +11,8 @@ local RoomRules = require("./Domain/RoomRules")
 local Models = require(RS.Assets.FurnitureModels)
 local Types = require(RS.Shared.HomeTypes)
 local HomePlan = require(RS.Shared.HomePlan)
+local Finishes = require("./Domain/RoomFinishes")
+local FinishScene = require("./HomeFinishScene")
 local HomeLights = require("./HomeLights")
 local Service = {}
 type Context = {
@@ -113,6 +115,8 @@ function Service.start(profiles: ProfileService.API): ()
 		if home == nil then
 			return
 		end
+		FinishScene.apply(home.model, "wall", p.housing.wallFinish)
+		FinishScene.apply(home.model, "floor", p.housing.floorFinish)
 		local folder = home.model:FindFirstChild("Furniture")
 		if folder == nil then
 			local created = Instance.new("Folder")
@@ -211,7 +215,23 @@ function Service.start(profiles: ProfileService.API): ()
 			end)
 		end
 		local o = if home then home.origin else Vector3.zero
+		local finishes: { Types.Finish }? = nil
+		if p and p.onboarding.completed then
+			local options: { Types.Finish } = {}
+			for _, sample in Finishes.samples do
+				table.insert(options, {
+					id = sample.id,
+					surface = sample.surface,
+					rgb = sample.rgb,
+					locked = not Finishes.unlocked(sample, p.renovationStage, p.shelvesBuilt),
+					selected = sample.id == (p.housing.wallFinish or "wallLinen")
+						or sample.id == (p.housing.floorFinish or "floorOak"),
+				})
+			end
+			finishes = options
+		end
 		local snapshot: Types.Snapshot = {
+			finishes = finishes,
 			layout = Furniture.layout,
 			available = p ~= nil and not c.saving,
 			dollars = if p then p.wallet.dollars else 0,
@@ -289,6 +309,7 @@ function Service.start(profiles: ProfileService.API): ()
 			editorId = true,
 			requestId = true,
 			catalogId = true,
+			finishId = true,
 			itemId = true,
 			revision = true,
 			pose = true,
@@ -398,6 +419,28 @@ function Service.start(profiles: ProfileService.API): ()
 				return receipt ~= nil
 			end, guard)
 			ack = requestId
+		elseif action == "finish" then
+			if type(d.finishId) ~= "string" or #d.finishId > 32 or type(d.revision) ~= "number" then
+				return
+			end
+			local id, revision = d.finishId, d.revision
+			if
+				p.onboarding.completed
+				and Profile.integer(revision, 0, 9007199254740991)
+				and (
+					id == (p.housing.wallFinish or "wallLinen")
+					or id == (p.housing.floorFinish or "floorOak")
+				)
+			then
+				send(player, nil, nil, nil)
+				return
+			end
+			c.saving = true
+			ok = profiles.change(player, function(candidate)
+				local accepted, why = Profile.setRoomFinish(candidate, id, revision)
+				reason = why
+				return accepted
+			end, guard)
 		elseif action == "place" or action == "store" then
 			if type(d.itemId) ~= "string" or type(d.revision) ~= "number" then
 				return

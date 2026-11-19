@@ -11,7 +11,15 @@ export type Product = {
 	height: number,
 }
 export type Owned = HomePlan.Item
+export type Finish = {
+	id: string,
+	surface: string,
+	rgb: { number },
+	locked: boolean,
+	selected: boolean,
+}
 export type Snapshot = {
+	finishes: { Finish }?,
 	available: boolean,
 	dollars: number,
 	revision: number,

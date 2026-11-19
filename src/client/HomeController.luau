@@ -674,6 +674,12 @@ function Controller.start(
 		hidePanels()
 		homePanel.Visible = false
 		openJobs()
+	end, function(id: string)
+		local s = state
+		if s and s.available and s.nearHome and not planBlocked() then
+			local packet: { [string]: unknown } = { finishId = id, revision = s.revision }
+			send("finish", packet)
+		end
 	end)
 	for _, back in { shopBack, inventoryBack } do
 		back.Activated:Connect(function()

@@ -122,7 +122,8 @@ function Jobs.submit(
 		then
 			return false
 		end
-		p.renovationStage, p.renovationMask, p.schemaVersion = "Painted", finish.masks[1], 12
+		p.renovationStage, p.renovationMask, p.schemaVersion =
+			"Painted", finish.masks[1], math.max(12, p.schemaVersion)
 		p.jobs.settledSequence, p.jobs.active = job.sequence, nil
 		p.revision += 1
 		return true

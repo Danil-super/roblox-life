@@ -157,7 +157,8 @@ function Economy.completeNook(profile: ProfileData, now: number): boolean
 	end
 	profile.wallet.dollars += pay.dollars
 	profile.progression.xp += pay.xp
-	profile.renovationStage, profile.schemaVersion = "Completed", 14
+	profile.renovationStage, profile.schemaVersion =
+		"Completed", math.max(14, profile.schemaVersion)
 	profile.renovationReceipt = record(profile, {
 		operationId = "project:reading-nook-v1",
 		kind = "Reward",
