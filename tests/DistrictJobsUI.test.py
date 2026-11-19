@@ -45,7 +45,7 @@ local personal=child(child(room,"Folder","PersonalTransport"),"Model","PersonalR
 local moving=child(room,"Folder","Moving");moving.attrs.RouteStage="Offer";moving.attrs.Address=201
 child(child(moving,"Model","Pickup"),"BasePart","Plate");child(child(moving,"Model","Recipient"),"BasePart","Plate")
 local van=child(moving,"Model","CargoVan");child(van,"BasePart","Bay");child(van,"BasePart","Driver")
-local nook=child(room,"Folder","Renovation");local brief=child(nook,"BasePart","Brief");local kit=child(child(nook,"Part","Depot"),"BasePart","Plate");local mat=child(nook,"BasePart","Delivery");nook.attrs.Phase="Offer"
+local nook=child(room,"Folder","Renovation");local brief=child(nook,"BasePart","Brief");local kit=child(child(nook,"Part","Depot"),"BasePart","Plate");local mat=child(nook,"BasePart","Delivery");local shelfPoint=child(nook,"BasePart","ShelfPoint");shelfPoint.attrs.ActionKey="shelfLeft";nook.attrs.Phase="Offer"
 local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";child(door,"BasePart","WorkPoint")
 local jobs=Instance.new("Frame");local heading=child(jobs,"TextLabel","Heading")
 local rates=Instance.new("RemoteEvent");local stateEvent=rates
@@ -70,7 +70,7 @@ for _,locale in {"ru","en"} do
 end
 for _,locale in {"ru","en"} do
  lang=locale
- for phase,expected in {Offer={brief,"nookAccept"},Collect={kit,"nookLift"},Carry={mat,"nookDeliver"},Delivered={mat,"nookStartPaint"},Busy={mat,"nookBusy"},Painting={mat,"nookPainting"},Painted={mat,"nookPainted"}} do
+ for phase,expected in {Offer={brief,"nookAccept"},Collect={kit,"nookLift"},Carry={mat,"nookDeliver"},Delivered={mat,"nookStartPaint"},Busy={mat,"nookBusy"},Painting={mat,"nookPainting"},Painted={shelfPoint,"shelfLeft"},Furnished={brief,"nookSubmit"},Completed={brief,"nookReviewResult"}} do
   nook.attrs.Phase=phase;render();local b=card("Renovation")
   assert(Sites.station(room,"Renovation")==expected[1] and b.Active and b.Text:find(t(expected[2]),1,true),b.Text)
   b.click();assert(selected[#selected]=="Renovation")

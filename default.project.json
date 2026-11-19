@@ -21,6 +21,9 @@
       "JobCommand": {
         "$className": "RemoteEvent"
       },
+      "NookReview": {
+        "$className": "RemoteEvent"
+      },
       "JobState": {
         "$className": "RemoteEvent"
       },

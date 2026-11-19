@@ -3,7 +3,8 @@ local RS = game:GetService("ReplicatedStorage")
 local Types = require(RS.Shared.JobTypes)
 local Finish = require(RS.Shared.PaintFinish)
 local Config = require(RS.Shared.PaintConfig)
-export type API = { render: (Types.Result?, string) -> () }
+export type Piece = { name: string, position: Vector3, size: Vector3, color: Color3 }
+export type API = { render: (Types.Result?, string, { Piece }?) -> () }
 local Scene = {}
 function Scene.start(parent: GuiObject): API
 	local root = Instance.new("Frame")
@@ -63,7 +64,8 @@ function Scene.start(parent: GuiObject): API
 		view: ViewportFrame,
 		data: Finish.Data,
 		before: boolean,
-		receipt: Types.Result
+		receipt: Types.Result,
+		pieces: { Piece }?
 	): ()
 		local world = Instance.new("WorldModel")
 		world.Name, world.Parent = "Room", view
@@ -99,7 +101,9 @@ function Scene.start(parent: GuiObject): API
 				Vector3.new(width, height, 0.2),
 				Color3.fromRGB(145, 148, 140)
 			)
-			if before then
+			if before and pieces then
+				continue
+			elseif before then
 				for stain = 1, 4 do
 					part(
 						world,
@@ -155,13 +159,30 @@ function Scene.start(parent: GuiObject): API
 				end
 			end
 		end
+		if pieces then
+			local camera = view.CurrentCamera
+			if camera then
+				camera.CFrame = CFrame.lookAt(Vector3.new(2.6, 3.3, 6.7), Vector3.new(0, 1.8, 0.25))
+			end
+			if not before then
+				for _, piece in pieces do
+					part(
+						world,
+						piece.name,
+						CFrame.new(Vector3.new(0, 1.95, 0) + piece.position * 0.65),
+						piece.size * 0.65,
+						piece.color
+					)
+				end
+			end
+		end
 	end
 	root.Destroying:Once(function()
 		disposed = true
 		clear()
 	end)
 	return {
-		render = function(receipt: Types.Result?, emptyText: string): ()
+		render = function(receipt: Types.Result?, emptyText: string, pieces: { Piece }?): ()
 			if disposed then
 				return
 			end
@@ -194,8 +215,8 @@ function Scene.start(parent: GuiObject): API
 				return
 			end
 			clear()
-			build(views[1], data, true, receipt)
-			build(views[2], data, false, receipt)
+			build(views[1], data, true, receipt, pieces)
+			build(views[2], data, false, receipt, pieces)
 			key = nextKey
 		end,
 	}

@@ -46,7 +46,7 @@ function District.start(
 		end
 		if kind == "Courier" or kind == "Moving" or kind == "Renovation" then
 			local part, stage = Sites.station(room, kind)
-			local info = Sites.deliveryStep(kind, stage)
+			local info = Sites.deliveryStep(kind, stage, part)
 			if info and part then
 				if kind == "Renovation" then
 					return t("nookProject"), t(info.action)

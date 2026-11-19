@@ -143,6 +143,32 @@ function Economy.deliverAssembly(
 	return true
 end
 
+function Economy.completeNook(profile: ProfileData, now: number): boolean
+	local pay = Config.nookPay
+	if
+		profile.renovationStage ~= "Furnished"
+		or profile.renovationReceipt
+		or not Profile.integer(now, 0, 9007199254740991)
+		or profile.revision >= 9007199254740991
+		or profile.wallet.dollars + pay.dollars > Config.maxDollars
+		or profile.progression.xp + pay.xp > LIMIT
+	then
+		return false
+	end
+	profile.wallet.dollars += pay.dollars
+	profile.progression.xp += pay.xp
+	profile.renovationStage, profile.schemaVersion = "Completed", 14
+	profile.renovationReceipt = record(profile, {
+		operationId = "project:reading-nook-v1",
+		kind = "Reward",
+		subjectId = "reading-nook-v1",
+		dollarsDelta = pay.dollars,
+		xpDelta = pay.xp,
+		at = now,
+	})
+	return true
+end
+
 local function settleService(
 	profile: ProfileData,
 	sequence: number,

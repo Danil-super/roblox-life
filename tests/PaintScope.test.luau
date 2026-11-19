@@ -266,3 +266,87 @@ assert(
 	"Re-entering changed the accepted wall or its accounting"
 )
 print("Reading nook: ambiguous final write, retry, release and new server restore the same finish")
+
+local Assembly = require("../src/server/Domain/StoolAssembly")
+local Economy = require("../src/server/Domain/Economy")
+local work: Assembly.State = { step = 1, kit = "shelf", mistakes = 0 }
+local function mount(candidate: Profile.Profile): boolean
+	return Profile.installNookShelf(candidate, work)
+end
+local function handover(candidate: Profile.Profile): boolean
+	return Economy.completeNook(candidate, 1008)
+end
+assert(not returning.transact(handover), "Bare wall accepted as a furnished project")
+for step = 1, Assembly.checkStep("shelf") do
+	assert(not returning.transact(mount), "Shelf mounted before load test")
+	local key, wrong = Assembly.action(work.step, "shelf")
+	if wrong then
+		assert(Assembly.advance(work, wrong) and work.step == step, "Wrong tool assembled a joint")
+	end
+	assert(Assembly.advance(work, key), "Assembly failed")
+end
+assert(
+	returning.transact(mount) and not returning.transact(mount),
+	"Shelf installation must advance once"
+)
+local fitted = returning.read()
+assert(
+	fitted
+		and fitted.schemaVersion == 13
+		and fitted.renovationMask == restored.renovationMask
+		and fitted.renovationStage == "Furnished"
+		and fitted.wallet.dollars == restored.wallet.dollars
+		and fitted.shelvesBuilt == restored.shelvesBuilt,
+	"Workshop and project accounting crossed"
+)
+assert(
+	returning.transact(function(candidate)
+		return Jobs.accept(candidate, "other-work")
+	end),
+	"A second job should be independent of project handover"
+)
+local capped = Profile.copy(fitted)
+capped.wallet.dollars = 1000000000
+assert(
+	not handover(capped)
+		and capped.renovationReceipt == nil
+		and capped.renovationStage == "Furnished",
+	"Wallet limit partially settled"
+)
+failAfter = true
+assert(
+	not returning.transact(handover) and returning.read() == nil,
+	"Uncertain payout exposed a result"
+)
+failAfter = false
+assert(returning.retry() and returning.close(), "Could not reconcile final project payout")
+local later = Store.new(adapter, 3, "nook-paid", function()
+	return 1009
+end, 60)
+assert(later.load(), "Could not reload paid project")
+local final = later.read()
+assert(
+	final
+		and final.renovationStage == "Completed"
+		and final.renovationReceipt
+		and final.renovationMask == restored.renovationMask
+		and final.schemaVersion == 14
+		and final.wallet.dollars == restored.wallet.dollars + 360
+		and final.progression.xp == restored.progression.xp + 90
+		and final.progression.paintingXP == restored.progression.paintingXP
+		and final.jobs.active
+		and final.jobs.active.id == "other-work",
+	"Final handover lost funds, changed other work or lost accepted finish"
+)
+assert(not later.transact(handover), "Paid project reopened for payout")
+table.clear(final.recentOperations)
+local archived = Profile.copy(final)
+assert(
+	archived.renovationReceipt and not handover(archived),
+	"Evicting recent receipts reopened payment"
+)
+archived.renovationReceipt = nil
+assert(Profile.decode(archived, 3) == nil, "Completed project lacked permanent receipt")
+print(
+	"Reading nook: three joints and load test, wall installation, capped payout, unknown write/reload and receipt eviction"
+)

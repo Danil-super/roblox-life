@@ -178,12 +178,27 @@ end
 hideHousing = function(): ()
 	housing.hide()
 end
+local nookPanel = card("NookResultPanel", UDim2.fromScale(0.5, 0.5), UDim2.fromScale(1, 1))
+local nookResult = require("./NookResultController").start(
+	nookPanel,
+	function(key: string): string
+		return Strings.text(language, key)
+	end,
+	text,
+	button,
+	function()
+		jobs.suspend()
+		housing.hide()
+		panel.Visible = false
+	end
+)
 local toggleLanguage: () -> () = function(): () end
 local recovery = ProfileRecovery.start(screen, function(): string
 	return language
 end, function()
 	jobs.suspend()
 	housing.hide()
+	nookResult.hide()
 	panel.Visible = false
 end, function()
 	toggleLanguage()
@@ -280,11 +295,16 @@ local function render(): ()
 	housing.render()
 	recovery.render()
 	homeLights.render()
+	nookResult.render()
 	renderStool()
 	worldSigns.render()
 	preparationPrompts.render()
 end
 local function togglePhone(): ()
+	if nookPanel.Visible then
+		nookResult.hide()
+		return
+	end
 	if
 		player:GetAttribute("ProfileStatus") ~= "Ready"
 		or recovery.isBlocking()

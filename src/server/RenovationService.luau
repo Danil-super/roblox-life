@@ -1,11 +1,14 @@
 --!strict
 local Profiles = require("./ProfileService")
+local Economy = require("./Domain/Economy")
+local Config = require("./Domain/EconomyConfig")
 local Profile = require("./Domain/Profile")
 local Jobs = require("./Domain/Jobs")
 local HttpService = game:GetService("HttpService")
 local World = require("./World")
 local Scene = require("./CourierScene")
 local OwnerPrompt = require("./OwnerPrompt")
+local NookShelf = require("./NookShelf")
 local Service = {}
 
 function Service.attach(
@@ -69,10 +72,44 @@ function Service.attach(
 		teal,
 		Enum.Material.Fabric
 	)
+	local review = game:GetService("ReplicatedStorage"):WaitForChild("NookReview")
+	assert(review:IsA("RemoteEvent"), "Nook review event missing")
+	local function showResult(saved: Profile.Profile)
+		local proof = saved.renovationReceipt
+		if proof and saved.renovationMask then
+			local model, wall =
+				site:FindFirstChild("MountedShelf"), room.model:FindFirstChild("ReadingNookWall")
+			if not model or not wall or not wall:IsA("BasePart") then
+				return
+			end
+			local pieces = {}
+			for _, piece in model:GetChildren() do
+				if piece:IsA("BasePart") then
+					table.insert(pieces, {
+						name = piece.Name,
+						position = wall.CFrame:PointToObjectSpace(piece.Position),
+						size = piece.Size,
+						color = piece.Color,
+					})
+				end
+			end
+			local result = {
+				jobId = proof.subjectId,
+				operationId = proof.operationId,
+				dollars = proof.dollarsDelta,
+				xp = proof.xpDelta,
+				primaryColorId = "mint",
+				sizes = { { width = 6, height = 6 } },
+				finish = { columns = 12, rows = 8, masks = { saved.renovationMask } },
+			}
+			review:FireClient(owner, result, pieces)
+		end
+	end
 	local carry: Model? = nil
 	local box: Model? = nil
 	local action: ProximityPrompt? = nil
 	local phase = ""
+	local installShelf: (() -> ())? = nil
 	local function cargo(frame: CFrame?, weld: BasePart?)
 		if box then
 			box:Destroy()
@@ -110,8 +147,10 @@ function Service.attach(
 	sync = function(saved)
 		local job = saved.jobs.active
 		local busy = job ~= nil and job.status ~= "Completed" and job.status ~= "Abandoned"
-		local nextPhase = if saved.renovationStage == "Painted"
-			then "Painted"
+		local nextPhase = if saved.renovationStage == "Completed"
+			then "Completed"
+			elseif saved.renovationStage == "Furnished" then "Furnished"
+			elseif saved.renovationStage == "Painted" then "Painted"
 			elseif saved.renovationStage == "Delivered" then (if busy and job
 				then (if job.templateId == "paint-nook-v1" then "Painting" else "Busy")
 				else "Delivered")
@@ -121,6 +160,7 @@ function Service.attach(
 		if phase == nextPhase or not site.Parent then
 			return
 		end
+		local previous = phase
 		phase = nextPhase
 		site:SetAttribute("Phase", phase)
 		if action then
@@ -130,7 +170,7 @@ function Service.attach(
 		if phase == "Offer" then
 			action = prompt(order, "nookAccept", "nookBrief", false, function(hum)
 				advance("Materials", hum, order)
-			end)
+			end, Config.nookPay.dollars, Config.nookPay.xp)
 		elseif phase == "Collect" then
 			carry = nil
 			cargo(pickup.CFrame * CFrame.new(1.5, -2.55, 0), nil)
@@ -174,7 +214,36 @@ function Service.attach(
 					tin.Orientation = Vector3.new(0, 0, 90)
 				end
 			end
-			if phase == "Delivered" then
+			if phase == "Painted" or phase == "Furnished" or phase == "Completed" then
+				if not installShelf and not site:FindFirstChild("MountedShelf") then
+					local wall = room.model:FindFirstChild("ReadingNookWall")
+					assert(wall and wall:IsA("BasePart"), "Missing painted nook wall")
+					installShelf =
+						NookShelf.attach(owner, profiles, home, site, wall, phase ~= "Painted")
+				elseif installShelf and phase ~= "Painted" then
+					installShelf()
+					installShelf = nil
+				end
+				if phase == "Furnished" then
+					action = prompt(order, "nookSubmit", "nookPrice", false, function(hum)
+						profiles.change(owner, function(candidate)
+							return Economy.completeNook(candidate, os.time())
+						end, function()
+							return near(order) == hum and phase == "Furnished"
+						end)
+					end, Config.nookPay.dollars, Config.nookPay.xp)
+				elseif phase == "Completed" then
+					action = prompt(order, "nookReviewResult", "nookRoom", false, function()
+						local current = profiles.read(owner)
+						if current then
+							showResult(current)
+						end
+					end)
+					if previous == "Furnished" then
+						showResult(saved)
+					end
+				end
+			elseif phase == "Delivered" then
 				action = prompt(pad, "nookStartPaint", "nookRoom", false, function(hum)
 					local id = HttpService:GenerateGUID(false)
 					profiles.change(owner, function(candidate)

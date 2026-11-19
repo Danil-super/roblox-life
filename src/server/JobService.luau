@@ -150,15 +150,6 @@ function Service.start(profiles: ProfileService.API): ()
 				end
 			)
 		end
-		if p.onboarding.completed then
-			local home = profiles.home(player)
-			if not ctx.renovation and home and ctx.room then
-				ctx.renovation = Renovation.attach(profiles, player, home, ctx.room)
-			end
-			if ctx.renovation then
-				ctx.renovation(p)
-			end
-		end
 		local room = ctx.room
 		assert(room, "Workplace missing after creation")
 		if
@@ -177,6 +168,15 @@ function Service.start(profiles: ProfileService.API): ()
 			ctx.wallFinish.nook(panel, p.renovationMask)
 			if not job or job.status == "Abandoned" then
 				ClientScene.configureWalls(room.model, false, nil)
+			end
+		end
+		if p.onboarding.completed then
+			local home = profiles.home(player)
+			if not ctx.renovation and home and ctx.room then
+				ctx.renovation = Renovation.attach(profiles, player, home, ctx.room)
+			end
+			if ctx.renovation then
+				ctx.renovation(p)
 			end
 		end
 		if not job or job.status == "Abandoned" then

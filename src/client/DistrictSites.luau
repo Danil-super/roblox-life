@@ -1,7 +1,8 @@
 --!strict
 local Sites = {}
 export type Kind = "Workshop" | "Courier" | "Repair" | "Moving" | "Renovation"
-local courierSteps: { [string]: { group: string, part: string, label: string, action: string } } = {
+type Step = { group: string, part: string, label: string, action: string }
+local courierSteps: { [string]: Step } = {
 	Pickup = {
 		group = "Pickup",
 		part = "Plate",
@@ -55,15 +56,23 @@ local movingSteps = {
 local nookSteps = {
 	Busy = { group = "Delivery", part = "", label = "nookRoom", action = "nookBusy" },
 	Painting = { group = "Delivery", part = "", label = "nookRoom", action = "nookPainting" },
-	Painted = { group = "Delivery", part = "", label = "nookRoom", action = "nookPainted" },
+	Painted = { group = "ShelfPoint", part = "", label = "nookRoom", action = "kitUnpack" },
+	Furnished = { group = "Brief", part = "", label = "nookRoom", action = "nookSubmit" },
+	Completed = { group = "Brief", part = "", label = "nookRoom", action = "nookReviewResult" },
 	Offer = { group = "Brief", part = "", label = "nookRoom", action = "nookAccept" },
 	Collect = { group = "Depot", part = "Plate", label = "nookDepot", action = "nookLift" },
 	Carry = { group = "Delivery", part = "", label = "nookRoom", action = "nookDeliver" },
 	Delivered = { group = "Delivery", part = "", label = "nookRoom", action = "nookStartPaint" },
 }
-function Sites.deliveryStep(kind: string, stage: unknown)
+function Sites.deliveryStep(kind: string, stage: unknown, station: BasePart?): Step?
 	if type(stage) ~= "string" then
 		return nil
+	end
+	if kind == "Renovation" and stage == "Painted" and station then
+		local action = station:GetAttribute("ActionKey")
+		if type(action) == "string" then
+			return { group = "ShelfPoint", part = "", label = "nookRoom", action = action }
+		end
 	end
 	return if kind == "Moving"
 		then movingSteps[stage]

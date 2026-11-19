@@ -341,7 +341,7 @@ function Controller.start(
 			return
 		end
 		local station, step, offset = Sites.station(room, kind)
-		local courierStep = Sites.deliveryStep(kind, step)
+		local courierStep = Sites.deliveryStep(kind, step, station)
 		if
 			(kind == "Renovation" and step == "Painting")
 			or not station

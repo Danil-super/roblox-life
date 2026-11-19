@@ -40,14 +40,17 @@ function OwnerPrompt.bind(
 		action: string,
 		caption: string,
 		alternate: boolean,
-		perform: (Humanoid) -> ()
+		perform: (Humanoid) -> (),
+		number: number?,
+		extra: number?
 	)
 		local p = Instance.new("ProximityPrompt")
 		p.Name, p.ActionText, p.ObjectText = promptName, action, caption
 		p:SetAttribute("Owner", owner.UserId)
 		p:SetAttribute("ActionKey", action)
 		p:SetAttribute("CaptionKey", caption)
-		p:SetAttribute("Number", 0)
+		p:SetAttribute("Number", number or 0)
+		p:SetAttribute("Extra", extra)
 		p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight, p.AutoLocalize =
 			0.35, 7.5, false, false
 		if alternate then

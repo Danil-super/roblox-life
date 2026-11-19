@@ -8,6 +8,7 @@ function Controller.start(screen: ScreenGui): ()
 		JobsPanel = true,
 		MapPanel = true,
 		ResultsPanel = true,
+		NookResultPanel = true,
 		ShopPanel = true,
 		InventoryPanel = true,
 		PaintToolbar = true,

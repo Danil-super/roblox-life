@@ -1,4 +1,5 @@
 --!strict
+local Assembly = require("./StoolAssembly")
 local Config = require("./EconomyConfig")
 
 export type Receipt = {
@@ -42,7 +43,8 @@ export type Profile = {
 	doorsRepaired: number?,
 	movesCompleted: number?,
 	starterVehicle: ("Bike" | "Scooter")?,
-	renovationStage: ("Materials" | "Delivered" | "Painted")?,
+	renovationStage: ("Materials" | "Delivered" | "Painted" | "Furnished" | "Completed")?,
+	renovationReceipt: Receipt?,
 	renovationMask: string?,
 	userId: number,
 	revision: number,
@@ -240,6 +242,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"starterVehicle",
 		"renovationStage",
 		"renovationMask",
+		"renovationReceipt",
 		"userId",
 		"revision",
 		"wallet",
@@ -254,7 +257,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 12) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 14) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -293,10 +296,30 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			return nil, "Corrupt"
 		end
 	end
-	if version == 12 then
+	if version == 14 then
+		local proof = receipt(root.renovationReceipt)
+		if
+			not proof
+			or proof.kind ~= "Reward"
+			or proof.subjectId ~= "reading-nook-v1"
+			or proof.operationId ~= "project:reading-nook-v1"
+			or proof.dollarsDelta <= 0
+			or proof.xpDelta <= 0
+		then
+			return nil, "Corrupt"
+		end
+		profile.renovationReceipt = proof
+	elseif root.renovationReceipt ~= nil then
+		return nil, "Corrupt"
+	end
+	if version >= 12 then
+		local stage: "Painted" | "Furnished" | "Completed" = if version == 12
+			then "Painted"
+			elseif version == 13 then "Furnished"
+			else "Completed"
 		local mask = root.renovationMask
 		if
-			root.renovationStage ~= "Painted"
+			root.renovationStage ~= stage
 			or type(mask) ~= "string"
 			or #mask ~= 96
 			or not string.match(mask, "^[01]+$")
@@ -304,7 +327,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		then
 			return nil, "Corrupt"
 		end
-		profile.renovationStage, profile.renovationMask = "Painted", mask
+		profile.renovationStage, profile.renovationMask = stage, mask
 	elseif root.renovationMask ~= nil then
 		return nil, "Corrupt"
 	elseif version == 11 then
@@ -548,6 +571,17 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			then
 				return nil, "Corrupt"
 			end
+		elseif r.operationId == "project:reading-nook-v1" then
+			local proof = profile.renovationReceipt
+			if
+				not proof
+				or r.subjectId ~= proof.subjectId
+				or r.dollarsDelta ~= proof.dollarsDelta
+				or r.xpDelta ~= proof.xpDelta
+				or r.at ~= proof.at
+			then
+				return nil, "Corrupt"
+			end
 		elseif r.operationId ~= "job:" .. r.subjectId then
 			local kit, serial = string.match(r.operationId, "^(%a+):([1-9]%d*)$")
 			local built = if kit == "move"
@@ -618,6 +652,18 @@ function Profile.advanceRenovation(profile: Profile, nextStage: "Materials" | "D
 		return true
 	end
 	return false
+end
+
+function Profile.installNookShelf(profile: Profile, work: Assembly.State): boolean
+	if
+		profile.renovationStage ~= "Painted"
+		or work.kit ~= "shelf"
+		or work.step ~= Assembly.checkStep("shelf") + 1
+	then
+		return false
+	end
+	profile.schemaVersion, profile.renovationStage = 13, "Furnished"
+	return true
 end
 
 function Profile.chooseVehicle(profile: Profile, kind: string): boolean
