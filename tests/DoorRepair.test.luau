@@ -66,6 +66,29 @@ assert(
 	not Economy.repairDoor(full, 3, 83) and full.doorsRepaired == 2,
 	"Wallet cap advanced repair"
 )
+full.wallet.dollars = Config.maxDollars - Config.pairedDoorPay.dollars + 1
+assert(
+	not Economy.repairDoor(full, 3, 83) and full.doorsRepaired == 2,
+	"Paired price bypassed wallet cap"
+)
+local sixth = Repair.new(6)
+assert(
+	sixth.paired and sixth.hinge and sixth.target == 3,
+	"Even-numbered paired repair skipped the hinge"
+)
+local legacy = Profile.copy(p)
+assert(Economy.repairDoor(legacy, 3, 83), "Could not prepare historical third receipt")
+local receipt = legacy.recentOperations[#legacy.recentOperations]
+legacy.wallet.dollars -= receipt.dollarsDelta - Config.doorPay.dollars
+legacy.progression.xp -= receipt.xpDelta - Config.doorPay.xp
+receipt.dollarsDelta, receipt.xpDelta = Config.doorPay.dollars, Config.doorPay.xp
+legacy = Profile.copy(legacy)
+assert(
+	legacy.doorsRepaired == 3
+		and not Economy.repairDoor(legacy, 3, 84)
+		and Repair.pay(4).dollars == 65,
+	"Legacy repair repriced or reopened"
+)
 for _, fault in { "version", "serial", "counter", "receipt" } do
 	local invalid = Profile.copy(p)
 	if fault == "counter" then

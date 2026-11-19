@@ -2,6 +2,7 @@
 -- Pure server rules. Call only on an exclusively owned, validated profile.
 -- Persistence must commit the entire resulting profile atomically before acknowledging success.
 local Profile = require("./Profile")
+local Repair = require("./DoorRepair")
 local Config = require("./EconomyConfig")
 type ProfileData = Profile.Profile
 type Receipt = Profile.Receipt
@@ -179,7 +180,7 @@ local function settleService(
 	local door = kind == "door"
 	local pay = if kind == "move"
 		then Config.movingPay
-		elseif door then Config.doorPay
+		elseif door then Repair.pay(sequence)
 		else Config.parcelPay
 	local previous = if kind == "move"
 		then profile.movesCompleted

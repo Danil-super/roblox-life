@@ -62,6 +62,12 @@ function District.start(
 		if not Sites.canStart(room, kind) then
 			return nil, nil
 		end
+		if kind == "Repair" then
+			local door = room:FindFirstChild("RepairDoor")
+			local pay = if door then door:GetAttribute("OfferPay") else nil
+			return if type(pay) == "number" then "$" .. pay else nil,
+				if door and door:GetAttribute("Paired") then t("doorPairBrief") else nil
+		end
 		if kind == "Workshop" then
 			local lo, hi = rates:GetAttribute("WorkshopMin"), rates:GetAttribute("WorkshopMax")
 			return if type(lo) == "number" and type(hi) == "number"

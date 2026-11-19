@@ -46,7 +46,7 @@ local moving=child(room,"Folder","Moving");moving.attrs.RouteStage="Offer";movin
 child(child(moving,"Model","Pickup"),"BasePart","Plate");child(child(moving,"Model","Recipient"),"BasePart","Plate")
 local van=child(moving,"Model","CargoVan");child(van,"BasePart","Bay");child(van,"BasePart","Driver")
 local nook=child(room,"Folder","Renovation");local brief=child(nook,"BasePart","Brief");local kit=child(child(nook,"Part","Depot"),"BasePart","Plate");local mat=child(nook,"BasePart","Delivery");local shelfPoint=child(nook,"BasePart","ShelfPoint");shelfPoint.attrs.ActionKey="shelfLeft";nook.attrs.Phase="Offer"
-local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";child(door,"BasePart","WorkPoint")
+local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";door.attrs.OfferPay=65;child(door,"BasePart","WorkPoint")
 local jobs=Instance.new("Frame");local heading=child(jobs,"TextLabel","Heading")
 local rates=Instance.new("RemoteEvent");local stateEvent=rates
 """
@@ -76,6 +76,8 @@ for _,locale in {"ru","en"} do
   b.click();assert(selected[#selected]=="Renovation")
  end
 end
+door.attrs.Phase="Paid";door.attrs.OfferPay=100;door.attrs.Paired=true
+for _,locale in {"en","ru"} do lang=locale;render();assert(card("Repair").Text:find("$100",1,true) and card("Repair").Text:find(t("doorPairBrief"),1,true))end
 local count=#selected
 for _,locale in {"en","ru"} do
  lang=locale
@@ -94,7 +96,7 @@ end
 count=#selected
 courier.attrs.RouteStage="unknown";card("Courier").click();render();assert(not card("Courier").Active)
 room.attrs.OwnerUserId=9;card("Repair").click();render();assert(not card("Repair").Active)
-room.attrs.OwnerUserId=1;rates.attrs.RepairPay=nil;card("Repair").click();assert(#selected==count)
+room.attrs.OwnerUserId=1;door.attrs.OfferPay=nil;card("Repair").click();assert(#selected==count)
 bench.attrs.Step=1;render();assert(not card("Workshop").Active)
 local prompt=child(point,"ProximityPrompt","StoolAction");prompt.attrs.ActionKey="kitAccept";render();assert(card("Workshop").Active)
 ready=false;card("Workshop").click();render();assert(not page.Visible and #selected==count)

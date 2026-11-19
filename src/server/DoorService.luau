@@ -3,7 +3,6 @@ local Players = game:GetService("Players")
 local Profiles = require("./ProfileService")
 local Repair = require("./Domain/DoorRepair")
 local Economy = require("./Domain/Economy")
-local Config = require("./Domain/EconomyConfig")
 local Scene = require("./DoorScene")
 local Service = {}
 function Service.start(profiles: Profiles.API)
@@ -51,10 +50,18 @@ function Service.start(profiles: Profiles.API)
 			aim:ClearAllChildren()
 			render(work)
 			local phase = work.phase
+			local nextOrder = if phase == "Paid" then sequence + 1 else sequence
+			model:SetAttribute("OfferPay", Repair.pay(nextOrder).dollars)
+			model:SetAttribute("Paired", Repair.paired(nextOrder))
 			local hint = feedback
 				or (
-					if phase == "Diagnose"
-						then (if work.hinge then "doorDroops" else "doorSticks")
+					if phase == "Paid"
+						then "doorNextOffer"
+						elseif phase == "Offer" and work.paired then "doorPairedOffer"
+						elseif phase == "Inspect" and work.paired then "doorPairedInspect"
+						elseif phase == "Diagnose" then (if work.hinge
+							then "doorDroops"
+							else "doorSticks")
 						elseif phase == "Parts" then (if work.hinge
 							then "doorWornPin"
 							else "doorBentPlate")
@@ -68,9 +75,12 @@ function Service.start(profiles: Profiles.API)
 				action:SetAttribute("CaptionKey", hint)
 				action:SetAttribute(
 					"Number",
-					if phase == "Align" then work.position else Config.doorPay.dollars
+					if phase == "Align" then work.position else Repair.pay(sequence).dollars
 				)
-				action:SetAttribute("Extra", work.target)
+				action:SetAttribute(
+					"Extra",
+					if phase == "Paid" then Repair.pay(nextOrder).dollars else work.target
+				)
 				action.KeyboardKeyCode = if i == 1 then Enum.KeyCode.E else Enum.KeyCode.F
 				action.GamepadKeyCode = if i == 1
 					then Enum.KeyCode.ButtonX

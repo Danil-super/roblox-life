@@ -1,18 +1,29 @@
 --!strict
+local Config = require("./EconomyConfig")
 local Repair = {}
 export type State = {
 	phase: string,
 	hinge: boolean,
+	paired: boolean,
 	position: number,
 	target: number,
 	novice: boolean,
 }
+function Repair.paired(sequence: number): boolean
+	return sequence % 3 == 0
+end
+function Repair.pay(sequence: number): typeof(Config.doorPay)
+	return if Repair.paired(sequence) then Config.pairedDoorPay else Config.doorPay
+end
 function Repair.new(sequence: number): State
+	local paired = Repair.paired(sequence)
+	local hinge = paired or sequence % 2 == 1
 	return {
 		phase = "Offer",
-		hinge = sequence % 2 == 1,
+		hinge = hinge,
+		paired = paired,
 		position = 1,
-		target = if sequence % 2 == 1 then 3 else 2,
+		target = if hinge then 3 else 2,
 		novice = sequence == 1,
 	}
 end
@@ -54,6 +65,11 @@ function Repair.advance(s: State, action: string): string?
 		else
 			return "doorMiss"
 		end
+	elseif s.phase == "Close" and s.paired and s.hinge then
+		s.hinge = false
+		s.position, s.target = 1, 2
+		s.phase = "Diagnose"
+		return "doorStillSticks"
 	elseif nextPhase[s.phase] then
 		s.phase = nextPhase[s.phase]
 	end

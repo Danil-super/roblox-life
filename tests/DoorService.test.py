@@ -39,7 +39,7 @@ local aim={Position=point(2),ClearAllChildren=function()
  table.clear(shown)
 end}
 local Scene={create=function()
- model={Parent=home.model}
+ model={Parent=home.model,SetAttribute=function(self,key,value) self[key]=value end}
  return model,aim,function(s)phase=s.phase end
 end}
 local data=Profile.new(18)
@@ -77,6 +77,18 @@ use("doorSubmit")
 assert(phase=="Submit" and uncertain and data.wallet.dollars==65,"Uncertain response lost the order")
 uncertain=false;use("doorSubmit")
 assert(phase=="Paid" and calls==1 and data.doorsRepaired==1,"Retry paid twice")
+local function steps(keys)for _,k in keys do use(k)end end
+local latch={"doorLatch","doorPlate","doorAdjust","doorFasten","doorOpen","doorClose"}
+steps({"doorAccept","doorInspect"});steps(latch);use("doorSubmit");uncertain=false;use("doorSubmit")
+assert(model.OfferPay==100 and model.Paired and data.wallet.dollars==130,"Wrong terms for the third call")
+steps({"doorAccept","doorInspect","doorHinge","doorPin","doorAdjust","doorAdjust","doorFasten","doorOpen","doorClose"})
+assert(not shown.doorSubmit and phase=="Diagnose" and shown.doorLatch.ObjectText=="doorStillSticks","Early handover after hinge")
+use("doorHinge");assert(phase=="Diagnose" and calls==2 and data.wallet.dollars==130,"Fixed hinge diagnosed again")
+steps(latch);assert(phase=="Submit" and calls==2 and data.progression.xp==30)
+use("doorSubmit");uncertain=false;use("doorSubmit")
+local restored=Profile.copy(data)
+assert(calls==3 and restored.doorsRepaired==3 and restored.wallet.dollars==230 and restored.progression.xp==55 and restored.progression.paintingXP==0,"Dual repair lost or duplicated its payment")
+assert(model.OfferPay==65 and not model.Paired and shown.doorAccept.ObjectText=="doorNextOffer","Next offer kept the advanced price")
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
     script.write(fixture + body + checks)

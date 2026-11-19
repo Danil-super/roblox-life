@@ -60,7 +60,10 @@ function Scene.create(parent: Instance, origin: Vector3)
 		leaf:PivotTo(
 			base * CFrame.Angles(0, math.rad(swing), if broken and s.hinge then math.rad(-4) else 0)
 		)
-		hinge.Color = if s.phase == "Diagnose" and s.novice and s.hinge then brass else dark
+		hinge.Color = if s.paired and not s.hinge
+			then Color3.fromRGB(181, 190, 188)
+			elseif s.phase == "Diagnose" and s.novice and s.hinge then brass
+			else dark
 		latch.Color = if s.phase == "Diagnose" and s.novice and not s.hinge then brass else dark
 		local fitting = if s.hinge then hinge.CFrame else latch.CFrame
 		reference.CFrame = fitting * CFrame.new(0.20, (s.target - 2) * 0.24, 0.14)
