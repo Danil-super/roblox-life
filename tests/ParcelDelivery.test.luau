@@ -3,6 +3,21 @@ local Economy = require("../src/server/Domain/Economy")
 local Profile = require("../src/server/Domain/Profile")
 local Changes = require("../src/server/Domain/ProfileChanges")
 local Config = require("../src/server/Domain/EconomyConfig")
+for sequence = 1, 12 do
+	local labels = Config.parcelLabels(sequence, 104)
+	if sequence % 3 == 0 then
+		assert(
+			labels and #labels == 2 and labels[1] ~= labels[2],
+			"Missing distinct dispatch labels"
+		)
+		assert(
+			labels[if sequence % 2 == 0 then 1 else 2] == 104,
+			"Order address missing from dispatch"
+		)
+	else
+		assert(labels == nil, "Unexpected sorting step")
+	end
+end
 local p = Profile.new(814)
 local before = Changes.capture(p)
 assert(not Economy.deliverParcel(p, 2, 99), "Skipped parcel number paid")

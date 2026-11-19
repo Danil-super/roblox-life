@@ -30,7 +30,8 @@ function Scene.parcel(
 	frame: CFrame,
 	weld: BasePart?,
 	fragile: boolean?,
-	open: boolean?
+	open: boolean?,
+	address: number?
 ): Model
 	local m = Instance.new("Model")
 	m.Name = "Parcel"
@@ -81,7 +82,18 @@ function Scene.parcel(
 			end
 		end
 	end
-	m.Parent = parent
+	if address then
+		m:SetAttribute("Address", address)
+		local gui = Instance.new("SurfaceGui")
+		gui.Face, gui.CanvasSize, gui.Parent = Enum.NormalId.Top, Vector2.new(200, 140), box
+		local label = Instance.new("TextLabel")
+		label.Size, label.Position = UDim2.fromScale(0.8, 0.58), UDim2.fromScale(0.1, 0.21)
+		gui.ZOffset = 0.04
+		label.BackgroundColor3, label.TextColor3 = Color3.fromRGB(249, 240, 216), rubber
+		label.Font, label.TextScaled, label.Text = Enum.Font.GothamBold, true, "№" .. address
+		label.Parent = gui
+	end
+	m.PrimaryPart, m.Parent = box, parent
 	return m
 end
 function Scene.cabinet(parent: Instance, frame: CFrame, weld: BasePart?, load: Move.Order): Model

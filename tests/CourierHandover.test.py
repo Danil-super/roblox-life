@@ -78,6 +78,51 @@ with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as sc
     subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
 print("PASS courier handover: address, driver, distance, LOS, Saving guard and exact retry")
 
+# Run both address choices, including a fragile sixth delivery, through the server callbacks.
+sort = service.split('elseif phase == "Sort" then', 1)[1].split('elseif phase == "Pack" then', 1)[0]
+with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
+    script.write("""
+local Config=require("../src/server/Domain/EconomyConfig")
+for _,sequence in {3,6} do
+ local address=104
+ local labels=assert(Config.parcelLabels(sequence,address))
+ local terms=Config.parcelTerms(sequence)
+ local phase,sortHint,selectedLabel="Sort","courierMatchLabel",nil
+ local dispatchBoxes,actions={},{}
+ local free=false
+ local function handsFree()return free end
+ local folder,depot,root={},{CFrame=1},{CFrame=2}
+ local handOffset,groundOffset=1,1
+ local loads,destroyed=0,0
+ local function cargo(parent,_,weld)
+  assert(parent==folder and weld==(if terms.fragile then nil else root));loads+=1
+ end
+ local function draw()end
+ for _,number in labels do
+  table.insert(dispatchBoxes,{PrimaryPart={},GetAttribute=function()return number end,
+   Destroy=function()destroyed+=1 end})
+ end
+ local function prompt(carton,key,hint,cb,alternate,label)
+  local i=if alternate then 2 else 1
+  assert(carton==dispatchBoxes[i].PrimaryPart and key=="courierChooseBox" and hint==sortHint and label==labels[i])
+  actions[label]=cb
+ end
+""" + sort + """
+ actions[address+1](root)
+ assert(sortHint=="courierWrongLabel" and phase=="Sort" and selectedLabel==nil and loads==0 and destroyed==0)
+ if not terms.fragile then
+  actions[address](root)
+  assert(phase=="Sort" and #dispatchBoxes==2 and loads==0,"Hands already occupied")
+ end
+ free=true;actions[address](root)
+ assert(selectedLabel==address and phase==(if terms.fragile then "Pack" else "Carry"))
+ assert(loads==1 and destroyed==2 and #dispatchBoxes==0)
+end
+""")
+    script.flush()
+    subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
+print("PASS postal sorting: both labels, busy hands, wrong address, cleanup and fragile packing")
+
 # Both packing choices go through the same held, owner-only prompt as pickup.
 pack = service.split('elseif phase == "Pack" then', 1)[1].split('elseif phase == "Pickup" then', 1)[0]
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:

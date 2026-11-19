@@ -102,7 +102,7 @@ for _,locale in {"en","ru"} do
  for stage,target in {OwnCarry=privateRack,OwnMount=privateSeat} do
   courier.attrs.RouteStage=stage;render();assert(Sites.station(room,"Courier")==target and card("Courier").Active,"Route pointed to fleet vehicle")
  end
- for stage,action in {Pack="courierPack",Pickup="courierPickup",Carry="courierStrap",Mount="courierMount",Ride="courierPedal",Unload="courierUnload",Handover="courierSubmit"} do
+ for stage,action in {Sort="courierSort",Pack="courierPack",Pickup="courierPickup",Carry="courierStrap",Mount="courierMount",Ride="courierPedal",Unload="courierUnload",Handover="courierSubmit"} do
   courier.attrs.RouteStage=stage;render();local b=card("Courier")
   assert(b.Active and b.Text:find(t(action),1,true) and b.Text:find("№104",1,true));b.click();assert(selected[#selected]=="Courier")
  end

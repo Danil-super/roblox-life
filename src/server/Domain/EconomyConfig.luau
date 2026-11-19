@@ -173,6 +173,12 @@ return table.freeze({
 	careerXPPerLevel = 100,
 	pairedDoorPay = table.freeze({ dollars = 100, xp = 25 }),
 	doorPay = table.freeze({ dollars = 65, xp = 15 }),
+	parcelLabels = function(sequence: number, address: number): { number }?
+		if sequence % 3 ~= 0 then
+			return nil
+		end
+		return if sequence % 2 == 0 then { address, address + 1 } else { address + 1, address }
+	end,
 	parcelTerms = function(sequence: number)
 		return if sequence % 2 == 0 then ceramics else parcel
 	end,

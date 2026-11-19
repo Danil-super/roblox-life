@@ -63,6 +63,9 @@ function Service.start(profiles: Profiles.API)
 		local terms = Config.parcelTerms((profile.parcelsDelivered or 0) + 1)
 		local load = Move.order((profile.movesCompleted or 0) + 1)
 		local sideways, blocked = false, false
+		local dispatchBoxes: { Model } = {}
+		local selectedLabel: number? = nil
+		local sortHint = "courierMatchLabel"
 		local packingHint = "courierCeramicHint"
 		local handOffset = if moving then CFrame.new(0, -0.7, -2.1) else CFrame.new(0, -0.45, -1.35)
 		local rackOffset = if moving then CFrame.new(0, 1.6, 0) else CFrame.new(0, 0.47, 0)
@@ -97,7 +100,14 @@ function Service.start(profiles: Profiles.API)
 					end
 					parcel = Scene.cabinet(parent, pose, weld, load)
 				else
-					parcel = Scene.parcel(parent, frame, weld, terms.fragile, phase == "Pack")
+					parcel = Scene.parcel(
+						parent,
+						frame,
+						weld,
+						terms.fragile,
+						phase == "Pack",
+						selectedLabel
+					)
 				end
 			end
 		end
@@ -165,7 +175,8 @@ function Service.start(profiles: Profiles.API)
 			key: string,
 			hint: string,
 			callback: (BasePart) -> (),
-			alternate: boolean?
+			alternate: boolean?,
+			labelAddress: number?
 		)
 			local stamp = epoch
 			local heldAt, heldBy = -math.huge, nil :: Model?
@@ -179,7 +190,10 @@ function Service.start(profiles: Profiles.API)
 			p:SetAttribute("ActionKey", key)
 			p:SetAttribute("CaptionKey", hint)
 			p:SetAttribute("Number", address)
-			p:SetAttribute("Extra", if moving then load.dollars else terms.dollars)
+			p:SetAttribute(
+				"Extra",
+				labelAddress or (if moving then load.dollars else terms.dollars)
+			)
 			if moving then
 				p:SetAttribute("Gross", load.dollars + Move.rent)
 				p:SetAttribute("Rent", Move.rent)
@@ -292,11 +306,26 @@ function Service.start(profiles: Profiles.API)
 					end
 					sequence = count(current) + 1
 					sideways, blocked = false, false
+					selectedLabel = nil
 					packingHint = "courierCeramicHint"
 					folder:SetAttribute("TooSmall", nil)
 					phase, driven =
 						if moving then "Rent" elseif terms.fragile then "Pack" else "Pickup", false
-					cargo(folder, depot.CFrame * groundOffset, nil)
+					local labels = if moving then nil else Config.parcelLabels(sequence, address)
+					if labels then
+						cargo(nil, nil, nil)
+						phase, sortHint = "Sort", "courierMatchLabel"
+						for i, label in labels do
+							local frame = depot.CFrame
+								* groundOffset
+								* CFrame.new(if i == 1 then -1.4 else 1.4, 0, 0)
+							local box = Scene.parcel(folder, frame, nil, false, false, label)
+							box.Name = "DispatchParcel"
+							table.insert(dispatchBoxes, box)
+						end
+					else
+						cargo(folder, depot.CFrame * groundOffset, nil)
+					end
 					draw()
 				end
 				local hint = if not moving and terms.fragile
@@ -346,6 +375,32 @@ function Service.start(profiles: Profiles.API)
 				prompt(depot, "moveRent", "moveTerms", function()
 					choose("Van")
 				end, true)
+			elseif phase == "Sort" then
+				for i, box in dispatchBoxes do
+					local carton = box.PrimaryPart
+					local label = box:GetAttribute("Address")
+					if carton and type(label) == "number" then
+						prompt(carton, "courierChooseBox", sortHint, function(root)
+							if label ~= address then
+								sortHint = "courierWrongLabel"
+							elseif terms.fragile or handsFree() then
+								for _, choice in dispatchBoxes do
+									choice:Destroy()
+								end
+								table.clear(dispatchBoxes)
+								selectedLabel = label
+								if terms.fragile then
+									phase = "Pack"
+									cargo(folder, depot.CFrame * groundOffset, nil)
+								else
+									phase = "Carry"
+									cargo(folder, root.CFrame * handOffset, root)
+								end
+							end
+							draw()
+						end, i == 2, label)
+					end
+				end
 			elseif phase == "Pack" then
 				prompt(depot, "courierPaper", packingHint, function()
 					packingHint = "courierRattle"
