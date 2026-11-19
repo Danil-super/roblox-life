@@ -12,6 +12,7 @@ a = source.index("\tUIS.InputBegan:Connect")
 keyboard = source[a:source.index("\n\tUIS.InputChanged:Connect", a)]
 header = r'''
 local PlacementFlow=require("../src/shared/PlacementFlow")
+local bay=nil
 local now,serial=0,0
 local os={clock=function()return now end}
 local Http={GenerateGUID=function()serial+=1;return "request-"..serial end}
@@ -41,6 +42,10 @@ local function aim()return false end
 local function key(k,processed)inputBegan({KeyCode=k,UserInputType="Keyboard"},processed==true)end
 '''
 cases = {
+    "construction_controls": r'''
+bay={x=9,z=1};key("G");assert(mode=="Grid")
+key("R");assert(rotation==180);key("Q");assert(rotation==0 and #sent==0)
+''',
     "opposite_and_wrap": r'''
 buttons.RotateLeft.fire();assert(rotation==270 and changes==1,"Grid reverse did not wrap")
 buttons.Rotate.fire();assert(rotation==0 and changes==2,"Right did not undo left")

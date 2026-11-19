@@ -42,11 +42,15 @@ function Service.start(profiles: ProfileService.API): ()
 		{ id = "cozy-sofa-v1", x = 25.8, z = 5, yaw = 0 },
 		{ id = "floor-easel-v1", x = 39, z = 0, yaw = math.pi },
 		{ id = "floor-planter-v1", x = 38.5, z = 5, yaw = 0 },
+		{ id = "oak-divider-v1", x = 32.5, z = 5, yaw = 0 },
 	}
 	for index, display in displays do
 		local model = Models.create(display.id)
 		if model then
 			model.Name = "Display" .. index
+			if display.id == "oak-divider-v1" then
+				model:ScaleTo(0.35)
+			end
 			model:PivotTo(CFrame.new(display.x, 0, display.z) * CFrame.Angles(0, display.yaw, 0))
 			model.Parent = shop
 		end
@@ -132,12 +136,13 @@ function Service.start(profiles: ProfileService.API): ()
 		end
 		for id, placed in p.housing.placements do
 			local item = p.inventory[id]
-			local valid = Furniture.validate(
-				p,
-				id,
-				{ x = placed.x, z = placed.z, rotationY = placed.rotationY, mode = "Free" },
-				p.housing.revision
-			)
+			local product = if item then Config.catalog[item.catalogItemId] else nil
+			local valid = Furniture.validate(p, id, {
+				x = placed.x,
+				z = placed.z,
+				rotationY = placed.rotationY,
+				mode = if product and product.bay then "Grid" else "Free",
+			}, p.housing.revision)
 			local model = folder:FindFirstChild(id)
 			if item and valid then
 				if model == nil then
@@ -186,6 +191,7 @@ function Service.start(profiles: ProfileService.API): ()
 		for id, product in Config.catalog do
 			local entry: Types.Product = {
 				id = id,
+				bay = product.bay,
 				dollars = product.dollars,
 				modelVersion = product.modelVersion,
 				width = product.width,

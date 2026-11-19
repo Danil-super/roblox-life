@@ -99,9 +99,24 @@ local contracts: {
 		},
 	}
 local catalog: {
-	[string]: { dollars: number, modelVersion: number, width: number, depth: number, height: number },
+	[string]: {
+		dollars: number,
+		modelVersion: number,
+		width: number,
+		depth: number,
+		height: number,
+		bay: { x: number, z: number }?,
+	},
 } =
 	{
+		["oak-divider-v1"] = {
+			dollars = 220,
+			modelVersion = 1,
+			width = 10,
+			depth = 4,
+			height = 8,
+			bay = { x = 9, z = 1 },
+		},
 		["cozy-sofa-v1"] = { dollars = 480, modelVersion = 1, width = 6, depth = 3.8, height = 3.5 },
 		["floor-easel-v1"] = {
 			dollars = 360,
@@ -136,6 +151,9 @@ for _, contract in contracts do
 	table.freeze(contract)
 end
 for _, item in catalog do
+	if item.bay then
+		table.freeze(item.bay)
+	end
 	table.freeze(item)
 end
 local assemblyPay: { [string]: { dollars: number, cleanBonus: number, xp: number } } = {

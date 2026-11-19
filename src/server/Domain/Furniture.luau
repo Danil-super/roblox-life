@@ -108,6 +108,18 @@ function Furniture.validate(
 	if revision ~= p.housing.revision and not same then
 		return nil, "StaleRevision"
 	end
+	local bay = spec.bay
+	if
+		bay
+		and (
+			(raw :: { [string]: unknown }).mode ~= "Grid"
+			or math.abs(pose.x) ~= bay.x
+			or pose.z ~= bay.z
+			or pose.rotationY % 180 ~= 0
+		)
+	then
+		return nil, "ConstructionBay"
+	end
 	local box: Box =
 		{ x = pose.x, z = pose.z, w = spec.width, d = spec.depth, angle = pose.rotationY }
 	if

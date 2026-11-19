@@ -4,6 +4,7 @@ local FurnitureLayout = require("./FurnitureLayout")
 export type Pose = { x: number, z: number, rotationY: number }
 export type Product = {
 	id: string,
+	bay: { x: number, z: number }?,
 	dollars: number,
 	modelVersion: number,
 	width: number,

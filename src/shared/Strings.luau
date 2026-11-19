@@ -1320,6 +1320,20 @@ en["moveVan"] = "Hired van"
 ru["moveVan"] = "Арендованный фургон"
 en["moveBay"] = "Cargo bay"
 ru["moveBay"] = "Грузовой отсек"
+en["oak-divider-v1"] = "Oak passage divider"
+ru["oak-divider-v1"] = "Дубовая перегородка с проходом"
+en["oak-divider-v1Description"] = "Separate your desk or bed with an open doorway."
+ru["oak-divider-v1Description"] =
+	"Отдели рабочее или спальное место перегородкой с проёмом."
+en["chooseConstructionBay"] =
+	"Click the left or right half of the room. Rotate to move the doorway."
+ru["chooseConstructionBay"] =
+	"Выбери левую или правую половину комнаты. Поворот меняет сторону проёма."
+en["homeErrorConstructionBay"] = "Choose a marked construction bay"
+ru["homeErrorConstructionBay"] =
+	"Выбери отмеченную строительную зону"
+en["buildBays"] = "Two bays"
+ru["buildBays"] = "Две зоны"
 function Strings.text(language: string, key: string): string
 	return (if language == "ru" then ru[key] else en[key]) or en[key] or key
 end

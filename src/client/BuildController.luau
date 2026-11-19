@@ -29,6 +29,7 @@ function Controller.start(
 	local ghost: Model? = nil
 	local floor: BasePart? = nil
 	local x, z, rotation = 5, 3, 0
+	local bay: { x: number, z: number }? = nil
 	local mode = "Grid"
 	local sequence = 0
 	local sentSequence = 0
@@ -109,6 +110,7 @@ function Controller.start(
 				then (if retry then "placementDelayed" else "homeErrorSaving")
 				elseif valid and not pinned then (if mouseHeld or touch ~= nil
 					then "releaseFurniture"
+					elseif bay then "chooseConstructionBay"
 					elseif compact then "touchFloor"
 					else "clickFloor")
 				else "homeError" .. reason
@@ -118,7 +120,10 @@ function Controller.start(
 				then (if mode == "Grid" then "buildGridCompact" else "buildFreeCompact")
 				else (if mode == "Grid" then "gridMode" else "freeMode")
 		) .. (if compact then "" else " [G]")
-		local step = if mode == "Grid" then 90 else 15
+		if bay then
+			buttons.Mode.Text = t("buildBays")
+		end
+		local step = if bay then 180 elseif mode == "Grid" then 90 else 15
 		buttons.RotateLeft.Text = (if compact then "" else "Q · ") .. string.format("-%d°", step)
 		buttons.Rotate.Text = (if compact then "" else "R · ") .. string.format("+%d°", step)
 		local confirmKey = if waiting
@@ -145,7 +150,7 @@ function Controller.start(
 			button.TextSize = if compact then 12 else 13
 		end
 		for _, name in { "Mode", "RotateLeft", "Rotate", "Cancel" } do
-			buttons[name].Active = active and not waiting
+			buttons[name].Active = active and not waiting and (name ~= "Mode" or not bay)
 			buttons[name].AutoButtonColor = buttons[name].Active
 		end
 		buttons.Confirm.AutoButtonColor = buttons.Confirm.Active
@@ -221,6 +226,7 @@ function Controller.start(
 			guides = nil
 		end
 		item = nil
+		bay = nil
 		floor = nil
 		onExit(returnToInventory ~= false)
 	end
@@ -231,7 +237,7 @@ function Controller.start(
 		render()
 	end
 	local function toggleMode(): ()
-		if not active or waiting then
+		if not active or waiting or bay then
 			return
 		end
 		mode = if mode == "Grid" then "Free" else "Grid"
@@ -246,7 +252,8 @@ function Controller.start(
 		if not active or waiting then
 			return
 		end
-		rotation = (rotation + direction * (if mode == "Grid" then 90 else 15)) % 360
+		rotation = (rotation + direction * (if bay then 180 elseif mode == "Grid" then 90 else 15))
+			% 360
 		change()
 	end
 	local function confirmPlacement(): ()
@@ -349,12 +356,13 @@ function Controller.start(
 		mouseHeld = false
 		pinned = owned.placed ~= nil
 		screen:SetAttribute("Building", true)
-		mode = if owned.placed then "Free" else "Grid"
+		bay = spec.bay
+		mode = if owned.placed and not bay then "Free" else "Grid"
 		waiting = false
 		sequence = 0
 		sentSequence = 0
-		x = if owned.placed then owned.placed.x else 5
-		z = if owned.placed then owned.placed.z else 3
+		x = if owned.placed then owned.placed.x elseif bay then bay.x else 5
+		z = if owned.placed then owned.placed.z elseif bay then bay.z else 3
 		rotation = if owned.placed then owned.placed.rotationY else 0
 		oldType = camera.CameraType
 		oldSubject = camera.CameraSubject
@@ -464,6 +472,9 @@ function Controller.start(
 		local localPos = hit.Position - Vector3.new(s.origin[1], s.origin[2], s.origin[3])
 		local step = if mode == "Grid" then 1 else 0.1
 		local nx, nz = math.round(localPos.X / step) * step, math.round(localPos.Z / step) * step
+		if bay then
+			nx, nz = if localPos.X < 0 then -bay.x else bay.x, bay.z
+		end
 		if nx ~= x or nz ~= z then
 			x = nx
 			z = nz

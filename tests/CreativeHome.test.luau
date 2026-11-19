@@ -18,7 +18,7 @@ for id, spec in Config.catalog do
 		height = spec.height,
 	})
 end
-assert(#catalog == 8, "Creative furnishings missing from catalog")
+assert(#catalog == 9, "Creative furnishings missing from catalog")
 local items: { Plan.Item } = {}
 for i, id in
 	{ "floor-plant-v1", "reading-chair-v1", "side-table-v1", "floor-lamp-v1", "bookcase-v1" }
