@@ -61,6 +61,8 @@ function Service.start(profiles: Profiles.API)
 			seat, rack = fleetSeat, fleetRack
 		end
 		local terms = Config.parcelTerms((profile.parcelsDelivered or 0) + 1)
+		local load = Move.order((profile.movesCompleted or 0) + 1)
+		local sideways, blocked = false, false
 		local packingHint = "courierCeramicHint"
 		local handOffset = if moving then CFrame.new(0, -0.7, -2.1) else CFrame.new(0, -0.45, -1.35)
 		local rackOffset = if moving then CFrame.new(0, 1.6, 0) else CFrame.new(0, 0.47, 0)
@@ -86,9 +88,17 @@ function Service.start(profiles: Profiles.API)
 				parcel = nil
 			end
 			if parent and frame then
-				parcel = if moving
-					then Scene.cabinet(parent, frame, weld)
-					else Scene.parcel(parent, frame, weld, terms.fragile, phase == "Pack")
+				if moving then
+					local pose = frame
+					if sideways and (phase == "Carry" or weld == rack) then
+						pose *= CFrame.Angles(0, 0, math.pi / 2)
+					elseif load.tall and not weld then
+						pose *= CFrame.new(0, 0.5, 0)
+					end
+					parcel = Scene.cabinet(parent, pose, weld, load)
+				else
+					parcel = Scene.parcel(parent, frame, weld, terms.fragile, phase == "Pack")
+				end
 			end
 		end
 		local function canReach(actor: Player, target: BasePart): BasePart?
@@ -134,8 +144,12 @@ function Service.start(profiles: Profiles.API)
 		local draw: () -> ()
 		local lastStage: string? = nil
 		local function publishStage()
-			local stage = if phase == "Carry" and trip
-				then "OwnCarry"
+			local stage = if phase == "Carry"
+					and moving
+					and load.tall
+					and not sideways
+				then "Tilt"
+				elseif phase == "Carry" and trip then "OwnCarry"
 				elseif phase ~= "Loaded" then phase
 				elseif docked() then "Unload"
 				elseif rider() then "Ride"
@@ -165,9 +179,9 @@ function Service.start(profiles: Profiles.API)
 			p:SetAttribute("ActionKey", key)
 			p:SetAttribute("CaptionKey", hint)
 			p:SetAttribute("Number", address)
-			p:SetAttribute("Extra", if moving then Move.pay.dollars else terms.dollars)
+			p:SetAttribute("Extra", if moving then load.dollars else terms.dollars)
 			if moving then
-				p:SetAttribute("Gross", Move.gross)
+				p:SetAttribute("Gross", load.dollars + Move.rent)
 				p:SetAttribute("Rent", Move.rent)
 			end
 			p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight, p.AutoLocalize =
@@ -252,7 +266,11 @@ function Service.start(profiles: Profiles.API)
 			publishStage()
 			if phase == "Offer" or phase == "Paid" then
 				releaseRide()
-				if not moving then
+				if moving then
+					load = Move.order(sequence + 1)
+					folder:SetAttribute("OfferPay", load.dollars)
+					folder:SetAttribute("Tall", load.tall)
+				else
 					terms = Config.parcelTerms(sequence + 1)
 					folder:SetAttribute("OfferPay", terms.dollars)
 					folder:SetAttribute("Fragile", terms.fragile)
@@ -273,6 +291,7 @@ function Service.start(profiles: Profiles.API)
 						fleetSeat.CFrame = start
 					end
 					sequence = count(current) + 1
+					sideways, blocked = false, false
 					packingHint = "courierCeramicHint"
 					folder:SetAttribute("TooSmall", nil)
 					phase, driven =
@@ -280,14 +299,20 @@ function Service.start(profiles: Profiles.API)
 					cargo(folder, depot.CFrame * groundOffset, nil)
 					draw()
 				end
-				local hint = if moving and phase == "Paid"
-					then "movePaid"
-					elseif not moving and terms.fragile then "courierCeramicOffer"
+				local hint = if not moving and terms.fragile
+					then "courierCeramicOffer"
 					elseif moving then "moveOffer"
 					else "courierOffer"
-				prompt(depot, if moving then "moveAccept" else "courierAccept", hint, function()
-					accept(false)
-				end)
+				prompt(
+					depot,
+					if moving
+						then (if load.tall then "moveTallAccept" else "moveAccept")
+						else "courierAccept",
+					hint,
+					function()
+						accept(false)
+					end
+				)
 				if not moving and home.model:GetAttribute("PersonalRideReady") then
 					prompt(depot, "courierOwnAccept", hint, function()
 						accept(true)
@@ -295,7 +320,12 @@ function Service.start(profiles: Profiles.API)
 				end
 			elseif phase == "Rent" then
 				local function choose(vehicleKind: string)
-					if not Move.fits(vehicleKind) then
+					if
+						not (
+							Move.fits(vehicleKind, load, false)
+							or Move.fits(vehicleKind, load, true)
+						)
+					then
 						folder:SetAttribute("TooSmall", true)
 					else
 						phase = "Pickup"
@@ -305,7 +335,10 @@ function Service.start(profiles: Profiles.API)
 				prompt(
 					depot,
 					"moveBike",
-					if folder:GetAttribute("TooSmall") then "moveTooBig" else "moveDimensions",
+					if folder:GetAttribute("TooSmall")
+						then "moveTooBig"
+						elseif load.tall then "moveTallSize"
+						else "moveDimensions",
 					function()
 						choose("Bike")
 					end
@@ -328,7 +361,7 @@ function Service.start(profiles: Profiles.API)
 					depot,
 					if moving then "movePickup" else "courierPickup",
 					if moving
-						then "moveDimensions"
+						then (if load.tall then "moveTallSize" else "moveDimensions")
 						elseif trip then "courierToOwnRack"
 						else "courierToRack",
 					function(root)
@@ -341,15 +374,30 @@ function Service.start(profiles: Profiles.API)
 					end
 				)
 			elseif phase == "Carry" then
+				if moving and load.tall and not sideways then
+					prompt(
+						rack,
+						"moveTilt",
+						if blocked then "moveRoofBlocked" else "moveTallSize",
+						function(root)
+							sideways, blocked = true, false
+							cargo(folder, root.CFrame * handOffset, root)
+							draw()
+						end,
+						true
+					)
+				end
 				prompt(
 					rack,
 					if moving then "moveLoad" else "courierStrap",
 					if moving
-						then "moveBayHint"
+						then (if blocked then "moveRoofBlocked" else "moveBayHint")
 						elseif trip then "courierToOwnRack"
 						else "courierToRack",
 					function()
-						if moving and not Move.fits("Van") then
+						if moving and not Move.fits("Van", load, sideways) then
+							blocked = true
+							draw()
 							return
 						end
 						phase = "Loaded"
@@ -450,6 +498,7 @@ function Service.start(profiles: Profiles.API)
 		end)
 		local leaving = owner.CharacterRemoving:Connect(function()
 			if phase == "Carry" then
+				sideways, blocked = false, false
 				phase = "Pickup"
 				cargo(folder, depot.CFrame * groundOffset, nil)
 			elseif phase == "Handover" then

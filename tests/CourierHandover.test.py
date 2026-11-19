@@ -102,6 +102,29 @@ actions.courierPad();assert(phase=="Pickup" and boxes==1 and refreshes==2)
     subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
 print("PASS ceramics packing: two choices, corrective hint and padded pickup")
 
+leaving = service.split("local leaving = owner.CharacterRemoving:Connect(function()", 1)[1].split("\n\t\tend)", 1)[0]
+with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
+    script.write("""
+local phase,sideways,blocked="Carry",true,true
+local folder={Parent=true}
+local depot,rack={CFrame=5},{CFrame=7}
+local groundOffset,rackOffset=1,2
+local targetFrame,weld,draws=nil,nil,0
+local function cargo(parent,frame,target)
+ assert(parent==folder);targetFrame,weld=frame,target
+end
+local function draw()draws+=1 end
+local function respawn()
+""" + leaving + """
+end
+respawn();assert(phase=="Pickup" and not sideways and not blocked and targetFrame==5 and weld==nil)
+phase,sideways="Handover",true
+respawn();assert(phase=="Loaded" and sideways and targetFrame==14 and weld==rack and draws==2)
+""")
+    script.flush()
+    subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
+print("PASS moving wardrobe: reset hand rotation at depot, restore loaded rotation at handover")
+
 binding = service[service.index("local function usePersonal("):service.index("draw = function()")]
 release = service[service.index("local function releaseRide("):service.index("local terms =")]
 trip_fixture = """

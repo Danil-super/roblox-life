@@ -36,6 +36,7 @@ courierSteps.OwnCarry =
 courierSteps.OwnMount =
 	{ group = "PersonalRide", part = "Saddle", label = "personalRide", action = "courierOwnMount" }
 local movingSteps = {
+	Tilt = { group = "CargoVan", part = "Bay", label = "moveBay", action = "moveTilt" },
 	Rent = { group = "Pickup", part = "Plate", label = "districtMoving", action = "moveSelect" },
 	Pickup = { group = "Pickup", part = "Plate", label = "districtMoving", action = "movePickup" },
 	Carry = { group = "CargoVan", part = "Bay", label = "moveBay", action = "moveLoad" },

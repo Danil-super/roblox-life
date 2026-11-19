@@ -84,39 +84,62 @@ function Scene.parcel(
 	m.Parent = parent
 	return m
 end
-function Scene.cabinet(parent: Instance, frame: CFrame, weld: BasePart?): Model
+function Scene.cabinet(parent: Instance, frame: CFrame, weld: BasePart?, load: Move.Order): Model
 	local m = Instance.new("Model")
 	m.Name = "MovingCabinet"
 	local wood = Color3.fromRGB(172, 116, 75)
 	local body = part(
 		m,
 		"Case",
-		Vector3.new(Move.width, Move.height, Move.depth),
+		Vector3.new(load.width, load.height, load.depth),
 		frame,
 		wood,
 		Enum.Material.WoodPlanks,
 		weld
 	)
-	for row = 1, 3 do
-		local y = (row - 2) * 0.88
-		part(
-			m,
-			"Drawer",
-			Vector3.new(3.72, 0.78, 0.12),
-			frame * CFrame.new(0, y, -1.04),
-			green,
-			Enum.Material.Wood,
-			body
-		)
-		part(
-			m,
-			"Pull",
-			Vector3.new(0.72, 0.08, 0.12),
-			frame * CFrame.new(0, y, -1.14),
-			gold,
-			Enum.Material.Metal,
-			body
-		)
+	if load.tall then
+		for _, side in { -1, 1 } do
+			part(
+				m,
+				"Door",
+				Vector3.new(1.39, 3.82, 0.10),
+				frame * CFrame.new(side * 0.73, 0, -1.02),
+				Color3.fromRGB(92, 113, 145),
+				Enum.Material.Wood,
+				body
+			)
+			part(
+				m,
+				"Handle",
+				Vector3.new(0.09, 0.43, 0.14),
+				frame * CFrame.new(side * 0.18, 0, -1.13),
+				gold,
+				Enum.Material.Metal,
+				body
+			)
+		end
+	else
+		for row = 1, 3 do
+			local y = (row - 2) * 0.88
+			part(
+				m,
+				"Drawer",
+				Vector3.new(3.72, 0.78, 0.12),
+				frame * CFrame.new(0, y, -1.04),
+				green,
+				Enum.Material.Wood,
+				body
+			)
+			part(
+				m,
+				"Pull",
+				Vector3.new(0.72, 0.08, 0.12),
+				frame * CFrame.new(0, y, -1.14),
+				gold,
+				Enum.Material.Metal,
+				body
+			)
+		end
 	end
 	m.PrimaryPart, m.Parent = body, parent
 	return m

@@ -53,7 +53,7 @@ local rates=Instance.new("RemoteEvent");local stateEvent=rates
 server = (root / "src/server/JobService.luau").read_text()
 rates = server[server.index("\tlocal minPay, maxPay"):server.index("\n\tlocal contexts:")]
 checks += "\nlocal EconomyConfig=Config\n" + rates + """
-courier.attrs.OfferPay=45
+moving.attrs.OfferPay=120;courier.attrs.OfferPay=45
 local player=Instance.new("Player");player.UserId=1;player.attrs.OnboardingStep="PLACE"
 local lang,ready,selected="en",true,{}
 local function t(k)return Strings.text(lang,k) end
@@ -77,6 +77,8 @@ for _,locale in {"ru","en"} do
   b.click();assert(selected[#selected]=="Renovation")
  end
 end
+moving.attrs.Tall=true;moving.attrs.OfferPay=155
+for _,locale in {"en","ru"} do lang=locale;render();assert(card("Moving").Text:find("$155",1,true) and card("Moving").Text:find(t("moveWardrobe"),1,true)) end
 courier.attrs.Fragile=true;courier.attrs.OfferPay=65
 for _,locale in {"en","ru"} do lang=locale;render();assert(card("Courier").Text:find("$65",1,true) and card("Courier").Text:find(t("courierCeramics"),1,true)) end
 door.attrs.Phase="Paid";door.attrs.OfferPay=100;door.attrs.Paired=true
@@ -93,7 +95,7 @@ door.attrs.Phase="Paid";bench.attrs.Step=0;bench.attrs.RouteAction=nil;bench.att
 local count=#selected
 for _,locale in {"en","ru"} do
  lang=locale
- for stage,action in {Rent="moveSelect",Pickup="movePickup",Carry="moveLoad",Mount="moveDrive",Ride="moveRide",Unload="moveUnload",Handover="moveSubmit"} do
+ for stage,action in {Tilt="moveTilt",Rent="moveSelect",Pickup="movePickup",Carry="moveLoad",Mount="moveDrive",Ride="moveRide",Unload="moveUnload",Handover="moveSubmit"} do
   moving.attrs.RouteStage=stage;render();local b=card("Moving")
   assert(b.Active and b.Text:find(t(action),1,true) and b.Text:find("№201",1,true));b.click();assert(selected[#selected]=="Moving")
  end

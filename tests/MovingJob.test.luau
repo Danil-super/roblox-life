@@ -4,7 +4,20 @@ local Economy = require("../src/server/Domain/Economy")
 local Profile = require("../src/server/Domain/Profile")
 local Config = require("../src/server/Domain/EconomyConfig")
 local Changes = require("../src/server/Domain/ProfileChanges")
-assert(not Move.fits("Bike") and not Move.fits("invented") and Move.fits("Van"), "Wrong cargo fit")
+local cabinet, tall = Move.order(1), Move.order(2)
+assert(
+	Move.fits("Van", cabinet, false) and not Move.fits("Van", tall, false),
+	"Upright loading height"
+)
+assert(Move.fits("Van", tall, true) and Move.order(3) == cabinet, "Sideways wardrobe must fit")
+for _, load in { cabinet, tall } do
+	assert(
+		not Move.fits("Bike", load, false)
+			and not Move.fits("Bike", load, true)
+			and not Move.fits("invented", load, true),
+		"Rack capacity"
+	)
+end
 local p = Profile.new(911)
 local before = Changes.capture(p)
 assert(
@@ -15,7 +28,7 @@ local batch = Changes.diff(before, Changes.capture(p))
 assert(
 	batch
 		and batch.changes[1].subject == "furniture-move-v1"
-		and batch.dollarsDelta == Move.gross - Move.rent,
+		and batch.dollarsDelta == cabinet.dollars,
 	"Rent must settle once"
 )
 local saved = Profile.copy(p)
@@ -38,7 +51,19 @@ assert(Profile.decode(bad, 911) == nil, "Missing move proof accepted")
 bad = Profile.copy(saved)
 bad.recentOperations[1].subjectId = "bike-parcel-v1"
 assert(Profile.decode(bad, 911) == nil, "Wrong moving receipt accepted")
-saved.wallet.dollars = Config.maxDollars
+local second = Profile.copy(saved)
+local cash, xp = second.wallet.dollars, second.progression.xp
+assert(Economy.completeMove(second, 2, 109), "Wardrobe handover")
+assert(second.wallet.dollars == cash + 155 and second.progression.xp == xp + 25, "Wardrobe reward")
+assert(not Economy.completeMove(Profile.copy(second), 2, 110), "Wardrobe replay")
+local receipt = second.recentOperations[#second.recentOperations]
+receipt.dollarsDelta, receipt.xpDelta = 120, 20
+second.wallet.dollars, second.progression.xp = cash + 120, xp + 20
+assert(
+	Profile.decode(second, 911) and not Economy.completeMove(second, 2, 111),
+	"Legacy second move replay"
+)
+saved.wallet.dollars = Config.maxDollars - 154
 assert(
 	not Economy.completeMove(saved, 2, 110) and saved.movesCompleted == 1,
 	"Capped wallet advanced move"

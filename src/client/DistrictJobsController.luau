@@ -48,26 +48,20 @@ function District.start(
 			local part, stage = Sites.station(room, kind)
 			local info = Sites.deliveryStep(kind, stage, part)
 			local depot = room:FindFirstChild(kind)
-			if kind == "Courier" and depot and part then
+			if (kind == "Courier" or kind == "Moving") and depot and part then
 				local address, pay = depot:GetAttribute("Address"), depot:GetAttribute("OfferPay")
 				if type(address) == "number" and type(pay) == "number" then
 					return "$" .. pay .. " · №" .. address,
 						if info
 							then t(info.action)
+							elseif depot:GetAttribute("Tall") then t("moveWardrobe")
 							elseif depot:GetAttribute("Fragile") then t("courierCeramics")
 							else nil
 				end
 				return nil, nil
 			end
-			if info and part then
-				if kind == "Renovation" then
-					return t("nookProject"), t(info.action)
-				end
-				local address = if depot then depot:GetAttribute("Address") else nil
-				local pay = rates:GetAttribute(kind .. "Pay")
-				if type(address) == "number" and type(pay) == "number" then
-					return "$" .. pay .. " · №" .. address, t(info.action)
-				end
+			if kind == "Renovation" and info and part then
+				return t("nookProject"), t(info.action)
 			end
 		end
 		if kind == "Repair" or kind == "Workshop" then

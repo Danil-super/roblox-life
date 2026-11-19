@@ -151,7 +151,6 @@ local ceramics = table.freeze({ dollars = 65, xp = 15, fragile = true })
 return table.freeze({
 	perfectTipPercent = 20,
 	assemblyPay = table.freeze(assemblyPay),
-	movingPay = require("./MovingJob").pay,
 	nookPay = table.freeze({ dollars = 360, xp = 90 }),
 	careerXPPerLevel = 100,
 	pairedDoorPay = table.freeze({ dollars = 100, xp = 25 }),

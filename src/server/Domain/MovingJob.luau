@@ -1,14 +1,21 @@
 --!strict
 local Move = {}
-Move.width, Move.height, Move.depth = 4, 3, 2
-Move.gross, Move.rent = 150, 30
-Move.pay = table.freeze({ dollars = Move.gross - Move.rent, xp = 20 })
+Move.rent = 30
+local cabinet =
+	table.freeze({ width = 4, height = 3, depth = 2, dollars = 120, xp = 20, tall = false })
+local wardrobe =
+	table.freeze({ width = 3, height = 4, depth = 2, dollars = 155, xp = 25, tall = true })
+export type Order = typeof(cabinet)
 local slots = { Bike = { 1.22, 1.5, 1.26 }, Van = { 4.4, 3.6, 4.8 } }
-function Move.fits(vehicle: string): boolean
+
+function Move.order(sequence: number): Order
+	return if sequence % 2 == 0 then wardrobe else cabinet
+end
+
+function Move.fits(vehicle: string, load: Order, sideways: boolean): boolean
 	local slot = slots[vehicle]
-	return slot ~= nil
-		and Move.width <= slot[1]
-		and Move.height <= slot[2]
-		and Move.depth <= slot[3]
+	local width = if sideways then load.height else load.width
+	local height = if sideways then load.width else load.height
+	return slot ~= nil and width <= slot[1] and height <= slot[2] and load.depth <= slot[3]
 end
 return table.freeze(Move)
