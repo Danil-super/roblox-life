@@ -59,21 +59,37 @@ function District.start(
 				end
 			end
 		end
-		if not Sites.canStart(room, kind) then
-			return nil, nil
-		end
-		if kind == "Repair" then
-			local door = room:FindFirstChild("RepairDoor")
-			local pay = if door then door:GetAttribute("OfferPay") else nil
-			return if type(pay) == "number" then "$" .. pay else nil,
-				if door and door:GetAttribute("Paired") then t("doorPairBrief") else nil
-		end
-		if kind == "Workshop" then
+		if kind == "Repair" or kind == "Workshop" then
+			local station, stage = Sites.station(room, kind)
+			if not station then
+				return nil, nil
+			end
+			local nextAction = Sites.workAction(room, kind, stage)
+			if not nextAction and not Sites.canStart(room, kind) then
+				return nil, nil
+			end
+			if kind == "Repair" then
+				local door = room:FindFirstChild("RepairDoor")
+				local pay = if door then door:GetAttribute("OfferPay") else nil
+				return if type(pay) == "number" then "$" .. pay else nil,
+					if nextAction
+						then t(nextAction)
+						elseif door and door:GetAttribute("Paired") then t("doorPairBrief")
+						else nil
+			end
+			if nextAction then
+				local bench = room:FindFirstChild("StoolBench")
+				local quote = if bench then bench:GetAttribute("Quote") else nil
+				return if type(quote) == "number" then "$" .. quote else nil, t(nextAction)
+			end
 			local lo, hi = rates:GetAttribute("WorkshopMin"), rates:GetAttribute("WorkshopMax")
 			return if type(lo) == "number" and type(hi) == "number"
 				then "$" .. lo .. "–$" .. hi
 				else nil,
 				nil
+		end
+		if not Sites.canStart(room, kind) then
+			return nil, nil
 		end
 		local pay = rates:GetAttribute(kind .. "Pay")
 		return if type(pay) == "number" then "$" .. pay else nil, nil

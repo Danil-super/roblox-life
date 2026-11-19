@@ -342,12 +342,13 @@ function Controller.start(
 		end
 		local station, step, offset = Sites.station(room, kind)
 		local courierStep = Sites.deliveryStep(kind, step, station)
+		local workAction = Sites.workAction(room, kind, step)
 		if
 			(kind == "Renovation" and step == "Painting")
 			or not station
 			or not step
 			or not offset
-			or (workshopStep ~= nil and step ~= workshopStep and not courierStep)
+			or (workshopStep ~= nil and step ~= workshopStep and not courierStep and not workAction)
 		then
 			routeTarget = nil
 			return
@@ -377,6 +378,7 @@ function Controller.start(
 			areaKey = labelKey,
 			actionKey = if courierStep
 				then courierStep.action
+				elseif workAction then workAction
 				elseif kind == "Workshop" then "workshopPrompt"
 				else "districtPrompt",
 			available = true,

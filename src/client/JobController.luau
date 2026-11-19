@@ -726,12 +726,10 @@ function Controller.start(
 					then t("homeHudHint")
 					elseif travel then t(
 						if Goals.isDistrict(travel.kind)
-							then (if (
-									travel.kind == "Courier"
-									or travel.kind == "Moving"
-									or travel.kind == "Renovation"
-								) and travel.actionKey ~= "districtPrompt"
-								then travel.actionKey or "districtWalk"
+							then (if travel.actionKey
+									and travel.actionKey ~= "districtPrompt"
+									and travel.actionKey ~= "workshopPrompt"
+								then travel.actionKey
 								elseif travel.near then travel.actionKey or "districtPrompt"
 								elseif travel.kind == "Workshop" then "workshopWalk"
 								else "districtWalk")

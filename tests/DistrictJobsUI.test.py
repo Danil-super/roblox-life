@@ -78,6 +78,15 @@ for _,locale in {"ru","en"} do
 end
 door.attrs.Phase="Paid";door.attrs.OfferPay=100;door.attrs.Paired=true
 for _,locale in {"en","ru"} do lang=locale;render();assert(card("Repair").Text:find("$100",1,true) and card("Repair").Text:find(t("doorPairBrief"),1,true))end
+for _,locale in {"ru","en"} do
+ lang=locale
+ for phase,key in {Inspect="doorInspect",Diagnose="doorFindFault",Parts="doorSelectPart",Align="doorAlignMarks",Open="doorOpen",Close="doorClose",Submit="doorSubmit"}do
+  door.attrs.Phase=phase;render();local b=card("Repair");assert(b.Active and b.Text:find("$100",1,true) and b.Text:find(t(key),1,true));b.click();assert(selected[#selected]=="Repair")
+ end
+ bench.attrs.Step=3;bench.attrs.RouteAction="kitSelectPart";bench.attrs.Quote=70;render();assert(card("Workshop").Active and card("Workshop").Text:find(t("kitSelectPart"),1,true) and card("Workshop").Text:find("$70",1,true))
+ bench.attrs.Quote=55;render();assert(card("Workshop").Text:find("$55",1,true))
+end
+door.attrs.Phase="Paid";bench.attrs.Step=0;bench.attrs.RouteAction=nil;bench.attrs.Quote=nil
 local count=#selected
 for _,locale in {"en","ru"} do
  lang=locale

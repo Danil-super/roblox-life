@@ -124,6 +124,25 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 		if type(step) == "number" or type(step) == "string" then step else nil,
 		offset
 end
+local repairActions: { [string]: string } = {
+	Inspect = "doorInspect",
+	Diagnose = "doorFindFault",
+	Parts = "doorSelectPart",
+	Align = "doorAlignMarks",
+	Open = "doorOpen",
+	Close = "doorClose",
+	Submit = "doorSubmit",
+}
+function Sites.workAction(room: Instance, kind: string, stage: unknown): string?
+	if kind == "Repair" and type(stage) == "string" then
+		return repairActions[stage]
+	elseif kind == "Workshop" and type(stage) == "number" and stage > 0 then
+		local bench = room:FindFirstChild("StoolBench")
+		local action = if bench then bench:GetAttribute("RouteAction") else nil
+		return if type(action) == "string" then action else nil
+	end
+	return nil
+end
 function Sites.canStart(room: Instance, kind: string): boolean
 	local part, stage = Sites.station(room, kind)
 	if not part then

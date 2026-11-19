@@ -94,6 +94,10 @@ function Economy.assemblyCount(profile: ProfileData, kit: string): number
 		elseif kit == "shelf" then profile.shelvesBuilt or 0
 		else profile.stoolsBuilt or 0
 end
+function Economy.assemblyDollars(kit: string, mistakes: number): number
+	local pay = Config.assemblyPay[kit]
+	return pay.dollars + (if mistakes == 0 then pay.cleanBonus else 0)
+end
 function Economy.deliverAssembly(
 	profile: ProfileData,
 	kit: string,
@@ -116,7 +120,7 @@ function Economy.deliverAssembly(
 	if sequence ~= count + 1 then
 		return false
 	end
-	local dollars = pay.dollars + (if mistakes == 0 then pay.cleanBonus else 0)
+	local dollars = Economy.assemblyDollars(kit, mistakes)
 	if
 		profile.wallet.dollars + dollars > Config.maxDollars
 		or profile.progression.xp + pay.xp > LIMIT

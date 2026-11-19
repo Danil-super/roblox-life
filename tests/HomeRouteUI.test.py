@@ -109,7 +109,8 @@ local root = {IsA=function(_,kind) return kind=="BasePart" end,
  Position=setmetatable({}, {__sub=function() return {Magnitude=distance} end})}
 local player = {UserId=7, Character={FindFirstChild=function() return root end}}
 local desk = {IsA=root.IsA,CFrame={PointToWorldSpace=function(_,p) return p end}}
-local bench = {GetAttribute=function(_,k) assert(k=="Step"); return step end}
+local workAction
+local bench = {GetAttribute=function(_,k) return if k=="Step" then step else workAction end}
 local phase="Offer"
 local post={FindFirstChild=function(_,k)return if k=="Plate" then desk else nil end}
 local station={GetAttribute=function()return phase end,FindFirstChild=function(_,k)return if k=="Pickup" or k=="Recipient" then post elseif k=="CargoBike" then {FindFirstChild=function()return desk end} elseif k=="WorkPoint" then desk else nil end}
@@ -124,7 +125,9 @@ routeTarget="Workshop";updateWorkshop(s)
 assert(workshopGoal.kind=="Workshop" and not workshopGoal.near and workshopStep==0)
 distance=3;updateWorkshop(s);assert(workshopGoal.near and step==0)
 s.nearHome=false;updateWorkshop(s);assert(not workshopGoal.near)
-step=1;updateWorkshop(s);assert(not routeTarget and not workshopGoal)
+step=1;workAction="kitUnpack";updateWorkshop(s);assert(workshopGoal.actionKey=="kitUnpack" and workshopStep==1)
+step=2;workAction="kitPlan";updateWorkshop(s);assert(workshopGoal.actionKey=="kitPlan")
+step=17;workAction=nil;updateWorkshop(s);assert(not routeTarget and not workshopGoal)
 for _,reason in {"other owner","missing bench","unknown home","unavailable"} do
  routeTarget,workshopStep="Workshop",nil
  owner=if reason=="other owner" then 8 else 7
@@ -142,7 +145,12 @@ for _,kind in {"Courier","Repair"} do
    phase=st;updateWorkshop(s);assert(workshopGoal and workshopStep==st and workshopGoal.near==(st~="Ride"),st)
   end
   phase="Paid"
- else phase="Inspect" end
+ else
+  for _,st in {"Inspect","Diagnose","Parts","Align","Open","Close","Diagnose","Parts","Align","Open","Close","Submit"} do
+   phase=st;updateWorkshop(s);assert(workshopGoal and workshopStep==st and workshopGoal.actionKey==Sites.workAction(room,kind,st))
+  end
+  phase="Paid"
+ end
  updateWorkshop(s);assert(not routeTarget and not workshopGoal)
 end
 routeTarget="Shop";updateWorkshop(s);assert(routeTarget=="Shop" and not workshopGoal)

@@ -75,6 +75,17 @@ function Service.start(profiles: Profiles.API): ()
 			view.model:SetAttribute("Kit", current)
 			local action, wrong = Assembly.action(work.step, work.kit)
 			local offer = action == "kitAccept"
+			local quote = Economy.assemblyDollars(current, work.mistakes)
+			view.model:SetAttribute("Quote", if offer then nil else quote)
+			view.model:SetAttribute(
+				"RouteAction",
+				if offer
+					then nil
+					elseif wrong then (if action == "kitHex"
+						then "kitSelectTool"
+						else "kitSelectPart")
+					else action
+			)
 			local choices: { string } = if offer
 				then { "kitAccept", "shelfAccept", "cabinetAccept" }
 				else { action }
@@ -115,7 +126,7 @@ function Service.start(profiles: Profiles.API): ()
 				prompt:SetAttribute(
 					"Number",
 					if paid or work.step == check + 1
-						then pay.dollars + (if work.mistakes == 0 then pay.cleanBonus else 0)
+						then quote
 						elseif offer then pay.dollars
 						else math.clamp(math.floor((work.step - 3) / 3) + 1, 1, 4)
 				)
