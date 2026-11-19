@@ -5,6 +5,7 @@ local Controller = {}
 function Controller.start(screen: ScreenGui): ()
 	local names: { [string]: boolean } = {
 		HomePanel = true,
+		CareerPanel = true,
 		JobsPanel = true,
 		MapPanel = true,
 		ResultsPanel = true,

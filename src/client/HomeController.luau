@@ -133,6 +133,14 @@ function Controller.start(
 	local shop, shopTitle, shopInfo, shopBody, shopBack = panel("ShopPanel")
 	local inventory, inventoryTitle, inventoryInfo, inventoryBody, inventoryBack =
 		panel("InventoryPanel")
+	local career, careerTitle, careerInfo, careerBody, careerBack = panel("CareerPanel")
+	local paintRecord = text(careerBody, "Paint", 0, 48, 16)
+	local assemblyRecord = text(careerBody, "Assembly", 48, 44, 16)
+	local repairRecord = text(careerBody, "Repair", 92, 44, 16)
+	local transportRecord = text(careerBody, "Transport", 136, 54, 16)
+	local projectRecord = text(careerBody, "Project", 190, 44, 16)
+	local finishRecord = text(careerBody, "Finish", 238, 60, 14)
+	careerBody.CanvasSize = UDim2.fromOffset(0, 304)
 	inventoryTitle.Visible = false
 	inventoryInfo.Position, inventoryInfo.Size = UDim2.fromOffset(16, 52), UDim2.new(1, -32, 0, 54)
 	local filters = Instance.new("Frame")
@@ -173,14 +181,16 @@ function Controller.start(
 		shop.Visible = false
 		inventory.Visible = false
 		planner.hide()
+		career.Visible = false
 	end
 	local function show(tab: string): ()
-		if tab ~= "Shop" then
+		if tab ~= "Shop" and tab ~= "Career" then
 			routeTarget = nil
 		end
 		exclusive()
 		homePanel.Visible = false
 		hidePanels()
+		career.Visible = tab == "Career"
 		shop.Visible = tab == "Shop"
 		inventory.Visible = tab == "Furniture"
 		if tab == "Room" then
@@ -415,6 +425,30 @@ function Controller.start(
 		end
 		local inventoryView = Inventory.project(if s then s.items else {}, inventoryFilter)
 		local ready = s ~= nil and s.available and player:GetAttribute("ProfileStatus") == "Ready"
+		if career.Visible then
+			careerTitle.Text, careerBack.Text = t("careerTitle"), t("backHome")
+			local record = if ready and s then s.career else nil
+			careerBody.Visible = record ~= nil
+			if record then
+				careerInfo.Text = string.format(
+					t("careerLevel"),
+					record.level,
+					record.xp,
+					record.toNext,
+					record.reputation
+				)
+				paintRecord.Text = string.format(t("careerPaint"), record.paint, record.paintingXP)
+				assemblyRecord.Text = string.format(t("careerAssembly"), record.assembly)
+				repairRecord.Text = string.format(t("careerRepair"), record.door)
+				transportRecord.Text =
+					string.format(t("careerTransport"), record.parcel, record.move)
+				projectRecord.Text = t(if record.nook then "careerNookDone" else "careerNookOpen")
+				finishRecord.Text =
+					t(if record.level >= 2 then "careerFinishEarned" else "careerFinishGoal")
+			else
+				careerInfo.Text = t("offerWaiting")
+			end
+		end
 		for _, entry in sections do
 			local section: Inventory.Filter = entry.id
 			local b = filterButtons[section]
@@ -683,7 +717,7 @@ function Controller.start(
 			send("finish", packet)
 		end
 	end)
-	for _, back in { shopBack, inventoryBack } do
+	for _, back in { shopBack, inventoryBack, careerBack } do
 		back.Activated:Connect(function()
 			if back == shopBack and purchasedItem then
 				focus = { tab = "Furniture", id = purchasedItem }

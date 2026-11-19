@@ -174,7 +174,10 @@ function Planner.start(
 					b.Text ..= " · " .. t("finishSelected")
 				elseif sample.locked then
 					b.Text ..= "\n" .. t(
-						if sample.id == "wallNina" then "finishUnlockNina" else "finishUnlockShelf"
+						if sample.id == "wallIndigo"
+							then "finishUnlockLevel"
+							elseif sample.id == "wallNina" then "finishUnlockNina"
+							else "finishUnlockShelf"
 					)
 				end
 				b.Active = s.nearHome and not blocked and not sample.selected and not sample.locked

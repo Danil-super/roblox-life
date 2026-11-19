@@ -151,6 +151,7 @@ return table.freeze({
 	assemblyPay = table.freeze(assemblyPay),
 	movingPay = require("./MovingJob").pay,
 	nookPay = table.freeze({ dollars = 360, xp = 90 }),
+	careerXPPerLevel = 100,
 	pairedDoorPay = table.freeze({ dollars = 100, xp = 25 }),
 	doorPay = table.freeze({ dollars = 65, xp = 15 }),
 	parcelPay = table.freeze({ dollars = 45, xp = 10 }),

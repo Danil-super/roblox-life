@@ -129,7 +129,9 @@ local furnitureButton =
 	button(apps, "Furniture", UDim2.new(0.5, 4, 0, 52), UDim2.new(0.5, -24, 0, 44))
 local roomButton = button(apps, "RoomPlan", UDim2.fromOffset(20, 104), UDim2.new(0.5, -24, 0, 44))
 button(apps, "WalkHome", UDim2.new(0.5, 4, 0, 104), UDim2.new(0.5, -24, 0, 44))
-local guideButton = button(apps, "Guide", UDim2.fromOffset(20, 156), UDim2.new(1, -40, 0, 44))
+local guideButton = button(apps, "Guide", UDim2.fromOffset(20, 156), UDim2.new(0.5, -24, 0, 44))
+guideButton.TextWrapped = true
+local careerButton = button(apps, "Career", UDim2.new(0.5, 4, 0, 156), UDim2.new(0.5, -24, 0, 44))
 local hintsButton = button(apps, "Hints", UDim2.fromOffset(20, 208), UDim2.new(1, -40, 0, 44))
 local effectsButton =
 	button(apps, "PaintEffects", UDim2.fromOffset(20, 260), UDim2.new(1, -40, 0, 44))
@@ -234,6 +236,11 @@ end)
 roomButton.Activated:Connect(function()
 	housing.show("Room")
 end)
+careerButton.Activated:Connect(function()
+	if panel.Visible and player:GetAttribute("ProfileStatus") == "Ready" then
+		housing.show("Career")
+	end
+end)
 guideButton.Activated:Connect(function()
 	housing.hide()
 	jobs.show("Guide")
@@ -284,6 +291,7 @@ local function render(): ()
 	shopButton.Text, furnitureButton.Text = t("shopTitle"), t("furnitureApp")
 	roomButton.Text = t("roomPlan")
 	guideButton.Text = t("firstSteps")
+	careerButton.Text = t("careerTitle")
 	hintsButton.Text =
 		t(if screen:GetAttribute("ShowHints") == false then "showHints" else "hideHints")
 	effectsButton.Text = t(

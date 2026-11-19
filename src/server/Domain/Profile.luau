@@ -578,8 +578,18 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			or wall.surface ~= "wall"
 			or not floor
 			or floor.surface ~= "floor"
-			or not Finishes.unlocked(wall, profile.renovationStage, profile.shelvesBuilt)
-			or not Finishes.unlocked(floor, profile.renovationStage, profile.shelvesBuilt)
+			or not Finishes.unlocked(
+				wall,
+				profile.renovationStage,
+				profile.shelvesBuilt,
+				profile.progression.xp
+			)
+			or not Finishes.unlocked(
+				floor,
+				profile.renovationStage,
+				profile.shelvesBuilt,
+				profile.progression.xp
+			)
 		then
 			return nil, "Corrupt"
 		end
@@ -715,7 +725,12 @@ function Profile.setRoomFinish(profile: Profile, id: string, revision: number): 
 	if
 		not profile.onboarding.completed
 		or not sample
-		or not Finishes.unlocked(sample, profile.renovationStage, profile.shelvesBuilt)
+		or not Finishes.unlocked(
+			sample,
+			profile.renovationStage,
+			profile.shelvesBuilt,
+			profile.progression.xp
+		)
 	then
 		return false, "FinishLocked"
 	end

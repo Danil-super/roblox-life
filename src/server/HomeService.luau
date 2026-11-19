@@ -223,7 +223,12 @@ function Service.start(profiles: ProfileService.API): ()
 					id = sample.id,
 					surface = sample.surface,
 					rgb = sample.rgb,
-					locked = not Finishes.unlocked(sample, p.renovationStage, p.shelvesBuilt),
+					locked = not Finishes.unlocked(
+						sample,
+						p.renovationStage,
+						p.shelvesBuilt,
+						p.progression.xp
+					),
 					selected = sample.id == (p.housing.wallFinish or "wallLinen")
 						or sample.id == (p.housing.floorFinish or "floorOak"),
 				})
@@ -231,6 +236,23 @@ function Service.start(profiles: ProfileService.API): ()
 			finishes = options
 		end
 		local snapshot: Types.Snapshot = {
+			career = if p and not c.saving
+				then {
+					xp = p.progression.xp,
+					level = 1 + math.floor(p.progression.xp / Config.careerXPPerLevel),
+					toNext = Config.careerXPPerLevel - p.progression.xp % Config.careerXPPerLevel,
+					reputation = p.progression.reputation,
+					paintingXP = p.progression.paintingXP,
+					paint = p.jobs.completedCount,
+					assembly = (p.stoolsBuilt or 0)
+						+ (p.shelvesBuilt or 0)
+						+ (p.cabinetsBuilt or 0),
+					door = p.doorsRepaired or 0,
+					parcel = p.parcelsDelivered or 0,
+					move = p.movesCompleted or 0,
+					nook = p.renovationReceipt ~= nil,
+				}
+				else nil,
 			finishes = finishes,
 			layout = Furniture.layout,
 			available = p ~= nil and not c.saving,

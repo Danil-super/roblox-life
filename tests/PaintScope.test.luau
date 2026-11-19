@@ -351,6 +351,19 @@ print(
 	"Reading nook: three joints and load test, wall installation, capped payout, unknown write/reload and receipt eviction"
 )
 
+local apprentice = Profile.new(6)
+apprentice.onboarding = { step = "DONE", completed = true }
+apprentice.progression.xp = 99
+assert(not Profile.setRoomFinish(apprentice, "wallIndigo", 0), "Indigo unlocked before level two")
+apprentice.progression.xp = 100
+assert(
+	Profile.setRoomFinish(apprentice, "wallIndigo", 0)
+		and Profile.copy(apprentice).housing.wallFinish == "wallIndigo",
+	"Level-two finish unavailable after reload"
+)
+apprentice.progression.xp = 99
+assert(not Profile.decode(apprentice, 6), "Unearned indigo finish loaded")
+
 local decorated = Profile.new(5)
 assert(not Profile.setRoomFinish(decorated, "wallClay", 0), "Finish available before training")
 decorated.onboarding = { completed = true, step = "DONE" }

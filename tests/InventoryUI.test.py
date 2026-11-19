@@ -13,7 +13,7 @@ helper = source[source.index('\tlocal function homeObjective('):source.index('\t
 render = source[a:source.index("\n\tfor _, entry in sections do", a)]
 a = source.index("\tfor _, entry in sections do", a + len(render))
 callbacks = source[a:source.index("\n\tplanner = RoomPlanner.start", a)]
-a = source.index("\tfor _, back in { shopBack, inventoryBack } do", source.index("\tplanner = RoomPlanner.start"))
+a = source.index("\tfor _, back in { shopBack, inventoryBack, careerBack } do", source.index("\tplanner = RoomPlanner.start"))
 back = source[a:source.index("\n\treturnButton.Activated", a)]
 header = r'''
 local Goals=require("../src/shared/NavigationGoal")
@@ -48,6 +48,9 @@ end
 local shop,inventory=node("shop"),node("inventory")
 local shopTitle,shopInfo,shopBody,shopBack=node("title"),node("info"),node("body"),button(shop,"back")
 local inventoryTitle,inventoryInfo,inventoryBody,inventoryBack=node("title"),node("info"),node("body"),button(inventory,"back")
+local career,careerTitle,careerInfo,careerBody,careerBack=node("Career"),node("title"),node("info"),node("body"),button(shop,"careerBack")
+career.Visible=false
+local paintRecord,assemblyRecord,repairRecord,transportRecord,projectRecord,finishRecord={},{},{},{},{},{}
 local returnButton,routeButton,homePanel=node("return"),node("route"),node("home")
 local lang,status="en","Ready"
 local player={GetAttribute=function()return status end}
@@ -73,6 +76,14 @@ local function hidePanels()inventory.Visible=false;shop.Visible=false end
 local function show(tab)inventory.Visible=tab=="Furniture";shop.Visible=tab=="Shop";listKey=""end
 '''
 checks = r'''
+career.Visible=true;render();assert(not careerBody.Visible and careerInfo.Text==t("offerWaiting"))
+state.career={xp=105,level=2,toNext=95,reputation=1,paintingXP=50,paint=1,assembly=0,door=3,parcel=1,move=2,nook=true}
+for _,locale in {"ru","en"} do lang=locale;render()
+ assert(careerBody.Visible and careerInfo.Text==string.format(t("careerLevel"),2,105,95,1))
+ assert(paintRecord.Text==string.format(t("careerPaint"),1,50) and repairRecord.Text==string.format(t("careerRepair"),3))
+ assert(transportRecord.Text==string.format(t("careerTransport"),1,2) and projectRecord.Text==t("careerNookDone") and finishRecord.Text==t("careerFinishEarned"))
+end
+status="Saving";render();assert(not careerBody.Visible,"Unconfirmed career visible");status="Ready";career.Visible=false
 assert(not inventoryTitle.Visible and inventoryInfo.Position.Y.Offset==52 and inventoryInfo.Size.Y.Offset==54)
 for _,b in filterButtons do
  for _,width in {320,374,666,1161}do

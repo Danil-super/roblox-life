@@ -18,7 +18,21 @@ export type Finish = {
 	locked: boolean,
 	selected: boolean,
 }
+export type Career = {
+	xp: number,
+	level: number,
+	toNext: number,
+	reputation: number,
+	paintingXP: number,
+	paint: number,
+	assembly: number,
+	door: number,
+	parcel: number,
+	move: number,
+	nook: boolean,
+}
 export type Snapshot = {
+	career: Career?,
 	finishes: { Finish }?,
 	available: boolean,
 	dollars: number,

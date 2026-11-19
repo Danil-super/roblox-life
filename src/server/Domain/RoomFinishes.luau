@@ -1,4 +1,5 @@
 --!strict
+local Config = require("./EconomyConfig")
 type Sample = { id: string, surface: string, rgb: { number }, material: string, unlock: string? }
 local samples: { Sample } = {
 	{ id = "wallLinen", surface = "wall", rgb = { 224, 219, 204 }, material = "SmoothPlastic" },
@@ -9,6 +10,13 @@ local samples: { Sample } = {
 		rgb = { 143, 186, 163 },
 		material = "Plaster",
 		unlock = "nook",
+	},
+	{
+		id = "wallIndigo",
+		surface = "wall",
+		rgb = { 105, 117, 166 },
+		material = "Plaster",
+		unlock = "level2",
 	},
 	{ id = "floorOak", surface = "floor", rgb = { 153, 110, 77 }, material = "WoodPlanks" },
 	{ id = "floorSlate", surface = "floor", rgb = { 121, 134, 140 }, material = "Slate" },
@@ -27,8 +35,9 @@ for _, sample in samples do
 	table.freeze(sample)
 end
 local Finishes = { samples = table.freeze(samples), byId = table.freeze(byId) }
-function Finishes.unlocked(sample: Sample, stage: string?, shelves: number?): boolean
+function Finishes.unlocked(sample: Sample, stage: string?, shelves: number?, xp: number): boolean
 	return sample.unlock == nil
+		or (sample.unlock == "level2" and xp >= Config.careerXPPerLevel)
 		or (sample.unlock == "nook" and stage == "Completed")
 		or (sample.unlock == "shelf" and (shelves or 0) > 0)
 end

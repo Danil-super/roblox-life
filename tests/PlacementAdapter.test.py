@@ -47,6 +47,19 @@ local function packet(id,rev,x)
 end
 '''
 cases={
+    "indigo_uses_confirmed_general_xp": r'''
+p.onboarding={completed=true,step="DONE"}
+p.progression.xp=99
+local d={action="finish",finishId="wallIndigo",revision=0,editorId="editor",xp=100,level=2}
+handler(player,d)
+assert(#replies==0 and writes==0)
+d.xp=nil;d.level=nil;handler(player,d)
+assert(replies[#replies].error=="FinishLocked" and writes==0)
+p.progression.xp=100
+handler(player,d);handler(player,d)
+assert(writes==1 and p.housing.wallFinish=="wallIndigo" and p.progression.xp==100)
+assert(p.wallet.dollars==70 and p.housing.revision==1)
+''',
     "finish_checks_owner_location_revision_and_repeat": r'''
 p.onboarding={completed=true,step="DONE"}
 local d={action="finish",finishId="wallClay",revision=0,editorId="editor"}
