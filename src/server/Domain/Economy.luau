@@ -89,6 +89,11 @@ function Economy.completeJob(
 end
 
 -- The per-profile sequence survives receipt eviction and a lost acknowledgement.
+function Economy.assemblyKinds(profile: ProfileData): number
+	return (if (profile.stoolsBuilt or 0) > 0 then 1 else 0)
+		+ (if (profile.shelvesBuilt or 0) > 0 then 1 else 0)
+		+ (if (profile.cabinetsBuilt or 0) > 0 then 1 else 0)
+end
 function Economy.assemblyCount(profile: ProfileData, kit: string): number
 	return if kit == "cabinet"
 		then profile.cabinetsBuilt or 0

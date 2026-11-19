@@ -60,14 +60,16 @@ function Service.start(profiles: Profiles.API): ()
 			local hit = workspace:Raycast(root.Position, delta, ray)
 			return hit == nil or hit.Instance == desk
 		end
-		local function draw(feedback: string?): ()
+		local function draw(feedback: string?, pressed: boolean?): ()
 			generation += 1
 			for _, prompt in prompts do
 				prompt:Destroy()
 			end
 			table.clear(prompts)
-			local epoch, openedAt = generation, os.clock()
-			local aim = view.draw(work.step)
+			local epoch = generation
+			local currentProfile = profiles.read(owner)
+			local hasPress = currentProfile ~= nil and Economy.assemblyKinds(currentProfile) == 3
+			local aim = view.draw(work.step, hasPress, pressed)
 			view.model:SetAttribute("Step", work.step)
 			view.model:SetAttribute("Mistakes", work.mistakes)
 			local current = work.kit or "stool"
@@ -91,6 +93,9 @@ function Service.start(profiles: Profiles.API): ()
 				else { action }
 			if wrong then
 				table.insert(choices, if action == "kitHex" then 1 else 2, wrong)
+			end
+			if hasPress and Assembly.canPress(work) then
+				table.insert(choices, "kitPress")
 			end
 			for i, key in choices do
 				local prompt = Instance.new("ProximityPrompt")
@@ -143,21 +148,38 @@ function Service.start(profiles: Profiles.API): ()
 					true, false, false
 				prompt.MaxActivationDistance = 7
 				prompt.HoldDuration = if action == "kitHex"
+						or key == "kitPress"
 						or work.step == check
 						or key == "cabinetHandover"
 					then 0.55
 					else 0.18
+				local held: Model? = nil
+				local began = 0
+				prompt.PromptButtonHoldBegan:Connect(function(actor)
+					if
+						not busy
+						and epoch == generation
+						and actor:GetAttribute("ProfileStatus") == "Ready"
+						and near(actor)
+					then
+						held, began = actor.Character, os.clock()
+					end
+				end)
 				prompt.Triggered:Connect(function(actor: Player)
 					if
 						busy
 						or epoch ~= generation
 						or actor ~= owner
-						or os.clock() - openedAt < prompt.HoldDuration - 0.05
+						or not held
+						or held ~= actor.Character
+						or os.clock() - began < prompt.HoldDuration - 0.05
+						or os.clock() - began > 3
 						or actor:GetAttribute("ProfileStatus") ~= "Ready"
 						or not near(actor)
 					then
 						return
 					end
+					held = nil
 					local p = profiles.read(actor)
 					if not p or not p.onboarding.completed then
 						return
@@ -190,7 +212,11 @@ function Service.start(profiles: Profiles.API): ()
 						end
 						work.step = check + 2
 					else
-						if not Assembly.advance(work, key) then
+						if key == "kitPress" then
+							if not Assembly.press(work, Economy.assemblyKinds(p) == 3) then
+								return
+							end
+						elseif not Assembly.advance(work, key) then
 							return
 						end
 						if offer then
@@ -209,7 +235,8 @@ function Service.start(profiles: Profiles.API): ()
 								elseif key == "cabinetReversed" then "cabinetRailHint"
 								elseif current ~= "stool" then "shelfNeedPart"
 								else "kitNeedLeg")
-							else nil
+							else nil,
+						key == "kitPress"
 					)
 				end)
 				table.insert(prompts, prompt)

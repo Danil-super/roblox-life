@@ -76,6 +76,18 @@ function Assembly.action(step: number, kit: Kit?): (string, string?)
 	end
 	error("Invalid assembly step")
 end
+function Assembly.canPress(work: State): boolean
+	return work.step >= 3
+		and work.step < Assembly.checkStep(work.kit)
+		and Assembly.action(work.step + 1, work.kit) == "kitHex"
+end
+function Assembly.press(work: State, unlocked: boolean): boolean
+	if not unlocked or not Assembly.canPress(work) then
+		return false
+	end
+	work.step += 2
+	return true
+end
 function Assembly.advance(work: State, action: string): boolean
 	local expected, wrong = Assembly.action(work.step, work.kit)
 	if expected == "kitAccept" and offers[action] then

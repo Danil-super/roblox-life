@@ -173,3 +173,30 @@ assert(
 	"Closing did not unlock delivery"
 )
 assert(not Assembly.advance(cabinetWork, "cabinetHandover"), "Cabinet bypassed payment transaction")
+
+for _, kit in { "stool" :: Assembly.Kit, "shelf" :: Assembly.Kit, "cabinet" :: Assembly.Kit } do
+	local last = Assembly.checkStep(kit)
+	for step = 0, last + 2 do
+		local work: Assembly.State = { kit = kit, step = step, mistakes = 1 }
+		local expected = Assembly.action(step, kit)
+		local manual = table.find(
+			{ "kitFit", "shelfSeat", "shelfSlide", "cabinetCase", "cabinetAlign" },
+			expected
+		) ~= nil
+		assert(not Assembly.press(work, false) and work.step == step, "Locked press changed joint")
+		assert(
+			Assembly.press(work, true) == manual
+				and work.step == step + (if manual then 2 else 0)
+				and work.mistakes == 1,
+			"Press skipped inspection or changed quality"
+		)
+	end
+end
+
+local specialist = Profile.new(81)
+specialist.stoolsBuilt = 20
+assert(Economy.assemblyKinds(specialist) == 1, "Repeated stool orders counted as distinct kits")
+specialist.shelvesBuilt = 2
+assert(Economy.assemblyKinds(specialist) == 2, "Missing cabinet was credited")
+specialist.cabinetsBuilt = 1
+assert(Economy.assemblyKinds(specialist) == 3, "All three kits failed to qualify")

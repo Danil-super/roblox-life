@@ -135,12 +135,12 @@ function Controller.start(
 		panel("InventoryPanel")
 	local career, careerTitle, careerInfo, careerBody, careerBack = panel("CareerPanel")
 	local paintRecord = text(careerBody, "Paint", 0, 48, 16)
-	local assemblyRecord = text(careerBody, "Assembly", 48, 44, 16)
-	local repairRecord = text(careerBody, "Repair", 92, 44, 16)
-	local transportRecord = text(careerBody, "Transport", 136, 54, 16)
-	local projectRecord = text(careerBody, "Project", 190, 44, 16)
-	local finishRecord = text(careerBody, "Finish", 238, 60, 14)
-	careerBody.CanvasSize = UDim2.fromOffset(0, 304)
+	local assemblyRecord = text(careerBody, "Assembly", 48, 76, 16)
+	local repairRecord = text(careerBody, "Repair", 124, 44, 16)
+	local transportRecord = text(careerBody, "Transport", 168, 54, 16)
+	local projectRecord = text(careerBody, "Project", 222, 44, 16)
+	local finishRecord = text(careerBody, "Finish", 270, 60, 14)
+	careerBody.CanvasSize = UDim2.fromOffset(0, 336)
 	inventoryTitle.Visible = false
 	inventoryInfo.Position, inventoryInfo.Size = UDim2.fromOffset(16, 52), UDim2.new(1, -32, 0, 54)
 	local filters = Instance.new("Frame")
@@ -439,6 +439,11 @@ function Controller.start(
 				)
 				paintRecord.Text = string.format(t("careerPaint"), record.paint, record.paintingXP)
 				assemblyRecord.Text = string.format(t("careerAssembly"), record.assembly)
+				if record.assemblyKinds ~= nil then
+					assemblyRecord.Text ..= "\n" .. (if record.assemblyKinds == 3
+						then t("careerPressEarned")
+						else string.format(t("careerPressGoal"), record.assemblyKinds))
+				end
 				repairRecord.Text = string.format(t("careerRepair"), record.door)
 				transportRecord.Text =
 					string.format(t("careerTransport"), record.parcel, record.move)

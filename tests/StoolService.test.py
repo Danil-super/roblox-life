@@ -29,6 +29,7 @@ local Instance={new=function()
  local prompt={attrs={}}
  function prompt:SetAttribute(k,v)self.attrs[k]=v end
  function prompt:Destroy()shown[self.attrs.ActionKey]=nil end
+ prompt.PromptButtonHoldBegan={Connect=function(_,cb)prompt.begin=cb end}
  prompt.Triggered={Connect=function(_,cb)prompt.trigger=cb;shown[prompt.attrs.ActionKey]=prompt end}
  return prompt
 end}
@@ -65,7 +66,7 @@ Service.start(profiles)
 assert(not model,"Kit opened before first furniture installation")
 data.onboarding={completed=true,step="DONE"}
 attachment(actor)
-local function use(key)now+=1;shown[key].trigger(actor) end
+local function use(key)local p=shown[key];p.begin(actor);now+=1;p.trigger(actor) end
 local old=shown.kitAccept
 old.trigger({}); assert(model.Step==0,"Another player activated the bench")
 hum.Health=0;use("kitAccept");hum.Health=100
@@ -77,11 +78,11 @@ use("kitAccept");now+=1;old.trigger(actor)
 assert(model.Step==1,"Stale prompt advanced a new step")
 use("kitUnpack");shown.kitPlan.trigger(actor)
 assert(model.Step==2,"Two inputs bypassed the timing guard")
-now+=0.19;shown.kitPlan.trigger(actor)
+shown.kitPlan.begin(actor);now+=0.19;shown.kitPlan.trigger(actor)
 assert(model.Step==3,"A full short hold was dropped while a new prompt was visible")
 for leg=1,4 do
  if leg==2 then use("kitOffcut") end
- use("kitLeg");use("kitFit");use("kitHex")
+ use("kitLeg");assert(not shown.kitPress,"Press before qualification");use("kitFit");use("kitHex")
 end
 assert(data.wallet.dollars==0 and model.Step==15,"Checking parts paid early")
 use("kitCheck");loseReply=true;use("kitHandover")
@@ -111,6 +112,17 @@ use("cabinetClose");assert(model.Step==14 and data.wallet.dollars==115)
 use("cabinetHandover");assert(model.Step==14 and not available and data.wallet.dollars==185)
 available=true;use("cabinetHandover");assert(model.Step==15 and calls==3 and data.cabinetsBuilt==1)
 use("kitAccept");assert(model.Kit=="stool" and model.Step==1 and model.Mistakes==0)
+use("kitUnpack");use("kitPlan");use("kitLeg")
+local press=assert(shown.kitPress);assert(press.KeyboardKeyCode=="F" and shown.kitFit.KeyboardKeyCode=="E")
+now+=1;press.trigger(actor);assert(model.Step==4,"Press without a hold")
+press.begin(actor);now+=0.1;press.trigger(actor);assert(model.Step==4,"Short press hold")
+data.shelvesBuilt=nil;use("kitPress");assert(model.Step==4,"Lost qualification bypassed at trigger")
+data.shelvesBuilt=1;use("kitPress");assert(model.Step==6 and model.Mistakes==0 and not shown.kitPress)
+press.begin(actor);now+=1;press.trigger(actor);assert(model.Step==6,"Stale press")
+for leg=2,4 do use("kitLeg");use("kitPress") end
+assert(model.Step==15 and not shown.kitPress and not shown.kitHandover and data.wallet.dollars==185)
+use("kitCheck");loseReply=false;use("kitHandover");assert(data.wallet.dollars==260 and data.stoolsBuilt==2)
+
 
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as f:

@@ -261,6 +261,7 @@ function Service.start(profiles: ProfileService.API): ()
 					reputation = p.progression.reputation,
 					paintingXP = p.progression.paintingXP,
 					paint = p.jobs.completedCount,
+					assemblyKinds = Economy.assemblyKinds(p),
 					assembly = (p.stoolsBuilt or 0)
 						+ (p.shelvesBuilt or 0)
 						+ (p.cabinetsBuilt or 0),

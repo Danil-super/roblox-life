@@ -2,7 +2,7 @@
 local Cabinet = require("./CabinetBench")
 local Shelf = require("./ShelfBench")
 local Bench = {}
-export type View = { model: Model, draw: (number) -> Attachment }
+export type View = { model: Model, draw: (number, boolean?, boolean?) -> Attachment }
 function Bench.create(desk: BasePart, kit: string?): View
 	local model = Instance.new("Model")
 	model.Name = "StoolBench"
@@ -88,7 +88,45 @@ function Bench.create(desk: BasePart, kit: string?): View
 		aim:Destroy()
 	end)
 	local function view(render: (number) -> Vector3, inspected: number): View
-		local function draw(step: number): Attachment
+		local ram: Part? = nil
+		local function draw(step: number, unlocked: boolean?, pressed: boolean?): Attachment
+			if unlocked then
+				local at = Vector3.new(2.15, 0, -1)
+				if not ram then
+					part(
+						"PressBase",
+						Vector3.new(0.92, 0.13, 0.7),
+						teal,
+						at + Vector3.new(0, 0.065, 0),
+						Enum.Material.Metal
+					)
+					part(
+						"PressColumn",
+						Vector3.new(0.16, 1, 0.24),
+						metal,
+						at + Vector3.new(0.33, 0.5, 0),
+						Enum.Material.Metal
+					)
+					part(
+						"PressHead",
+						Vector3.new(0.74, 0.2, 0.35),
+						teal,
+						at + Vector3.new(0.04, 0.9, 0),
+						Enum.Material.Metal
+					)
+					ram = part(
+						"PressRam",
+						Vector3.new(0.16, 0.53, 0.16),
+						gold,
+						at,
+						Enum.Material.Metal
+					)
+				end
+				if ram then
+					ram.CFrame = top
+						* CFrame.new(at + Vector3.new(-0.19, if pressed then 0.42 else 0.64, 0))
+				end
+			end
 			local packed = step <= 1
 			box.Transparency = if packed then 0 else 1
 			band.Transparency = box.Transparency

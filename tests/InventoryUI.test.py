@@ -79,6 +79,11 @@ checks = r'''
 career.Visible=true;render();assert(not careerBody.Visible and careerInfo.Text==t("offerWaiting"))
 state.career={xp=105,level=2,toNext=95,reputation=1,paintingXP=50,paint=1,assembly=0,door=3,parcel=1,move=2,nook=true}
 for _,locale in {"ru","en"} do lang=locale;render()
+ for _,n in {0,2,3} do
+  state.career.assemblyKinds=n;render()
+  local detail=if n==3 then t("careerPressEarned") else string.format(t("careerPressGoal"),n)
+  assert(assemblyRecord.Text==string.format(t("careerAssembly"),0)..string.char(10)..detail)
+ end
  assert(careerBody.Visible and careerInfo.Text==string.format(t("careerLevel"),2,105,95,1))
  assert(paintRecord.Text==string.format(t("careerPaint"),1,50) and repairRecord.Text==string.format(t("careerRepair"),3))
  assert(transportRecord.Text==string.format(t("careerTransport"),1,2) and projectRecord.Text==t("careerNookDone") and finishRecord.Text==t("careerFinishEarned"))

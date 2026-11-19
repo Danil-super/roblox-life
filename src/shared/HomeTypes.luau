@@ -27,6 +27,7 @@ export type Career = {
 	paintingXP: number,
 	paint: number,
 	assembly: number,
+	assemblyKinds: number?,
 	door: number,
 	parcel: number,
 	move: number,
