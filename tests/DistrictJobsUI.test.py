@@ -26,7 +26,7 @@ end}
 local function child(parent,kind,name)local node=Instance.new(kind);node.Parent,node.Name=parent,name;return node end
 local UDim2={new=function()return {} end,fromScale=function()return {} end,fromOffset=function()return {} end}
 local Vector2={new=function()return {} end,zero={}}
-local Vector3={new=function()return {} end}
+local Vector3={new=function(x,y,z)return {X=x,Y=y,Z=z} end}
 local Color3={fromRGB=function()return {} end}
 local Enum={Font={}}
 local workspace=Instance.new("Workspace")
@@ -40,7 +40,7 @@ local bench=child(room,"Model","StoolBench");bench.attrs.Step=0
 local courier=child(room,"Folder","Courier");courier.attrs.RouteStage="Offer";courier.attrs.Address=104
 child(child(courier,"Part","Pickup"),"BasePart","Plate")
 local bike=child(courier,"Model","CargoBike");child(bike,"BasePart","Saddle");child(bike,"BasePart","Rack")
-child(child(courier,"Part","Recipient"),"BasePart","Plate")
+local near=child(child(courier,"Part","Recipient"),"BasePart","Plate")
 local personal=child(child(room,"Folder","PersonalTransport"),"Model","PersonalRide");local privateRack=child(personal,"BasePart","Rack");local privateSeat=child(personal,"BasePart","Saddle")
 local moving=child(room,"Folder","Moving");moving.attrs.RouteStage="Offer";moving.attrs.Address=201
 child(child(moving,"Model","Pickup"),"BasePart","Plate");child(child(moving,"Model","Recipient"),"BasePart","Plate")
@@ -81,6 +81,27 @@ moving.attrs.Tall=true;moving.attrs.OfferPay=155
 for _,locale in {"en","ru"} do lang=locale;render();assert(card("Moving").Text:find("$155",1,true) and card("Moving").Text:find(t("moveWardrobe"),1,true)) end
 courier.attrs.Fragile=true;courier.attrs.OfferPay=65
 for _,locale in {"en","ru"} do lang=locale;render();assert(card("Courier").Text:find("$65",1,true) and card("Courier").Text:find(t("courierCeramics"),1,true)) end
+courier.attrs.SortRequired=true;courier.attrs.AcrossStreet=true;courier.attrs.Address=304
+for _,locale in {"en","ru"} do
+ lang=locale
+ for _,fragile in {false,true} do
+  courier.attrs.Fragile=fragile;courier.attrs.OfferPay=if fragile then 65 else 45
+  render();local b=card("Courier")
+  assert(b.Active and b.Text:find("№304",1,true) and b.Text:find("$"..courier.attrs.OfferPay,1,true) and b.Text:find(t(if fragile then "courierSortCeramics" else "courierSort"),1,true),b.Text)
+ end
+end
+courier.attrs.RouteStage="Ride";assert(Sites.station(room,"Courier")==nil,"Directed to wrong recipient before address replicated")
+local far=child(child(courier,"Model","AcrossRecipient"),"BasePart","Plate")
+for _,across in {true,false} do
+ courier.attrs.AcrossStreet=across
+ for _,stage in {"Ride","Unload","Handover"} do
+  courier.attrs.RouteStage=stage
+  local part,step,offset=Sites.station(room,"Courier")
+  local z=if across then (if stage=="Ride" then -6 else -2) else (if stage=="Ride" then 4 else 2)
+  assert(part==(if across then far else near) and step==stage and offset.Z==z)
+ end
+end
+courier.attrs.SortRequired=false;courier.attrs.Address=104;courier.attrs.RouteStage="Paid"
 door.attrs.Phase="Paid";door.attrs.OfferPay=100;door.attrs.Paired=true
 for _,locale in {"en","ru"} do lang=locale;render();assert(card("Repair").Text:find("$100",1,true) and card("Repair").Text:find(t("doorPairBrief"),1,true))end
 for _,locale in {"ru","en"} do

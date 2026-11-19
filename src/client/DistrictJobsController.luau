@@ -55,6 +55,11 @@ function District.start(
 						if info
 							then t(info.action)
 							elseif depot:GetAttribute("Tall") then t("moveWardrobe")
+							elseif depot:GetAttribute("SortRequired") then t(
+								if depot:GetAttribute("Fragile")
+									then "courierSortCeramics"
+									else "courierSort"
+							)
 							elseif depot:GetAttribute("Fragile") then t("courierCeramics")
 							else nil
 				end

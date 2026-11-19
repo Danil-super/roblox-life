@@ -78,16 +78,26 @@ with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as sc
     subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
 print("PASS courier handover: address, driver, distance, LOS, Saving guard and exact retry")
 
-# Run both address choices, including a fragile sixth delivery, through the server callbacks.
+# Check the offered address and feed its labels through the server sorting callbacks.
+quote = service.split("local nextOrder = sequence + 1", 1)[1].split("\n\t\t\t\tend", 1)[0]
 sort = service.split('elseif phase == "Sort" then', 1)[1].split('elseif phase == "Pack" then', 1)[0]
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
     script.write("""
 local Config=require("../src/server/Domain/EconomyConfig")
-for _,sequence in {3,6} do
- local address=104
- local labels=assert(Config.parcelLabels(sequence,address))
- local terms=Config.parcelTerms(sequence)
- local phase,sortHint,selectedLabel="Sort","courierMatchLabel",nil
+for sequence=0,11 do
+ local nextOrder=sequence+1
+ local nearPost,farPost={},{}
+ local baseAddress=104
+ local destination,address,labels,terms
+ local folder={SetAttribute=function(self,key,value)self[key]=value end}
+""" + quote + """
+ local far=nextOrder%4==0
+ assert(destination==(if far then farPost else nearPost) and folder.Address==(if far then 304 else 104))
+ assert(folder.AcrossStreet==far and folder.SortRequired==(nextOrder%3==0) and folder.Fragile==(nextOrder%2==0))
+ assert(folder.OfferPay==(if folder.Fragile then 65 else 45))
+ if not labels then continue end
+ assert(labels[1]==address or labels[2]==address)
+ local phase,sortHint="Sort","courierMatchLabel"
  local dispatchBoxes,actions={},{}
  local free=false
  local function handsFree()return free end
@@ -109,13 +119,13 @@ for _,sequence in {3,6} do
  end
 """ + sort + """
  actions[address+1](root)
- assert(sortHint=="courierWrongLabel" and phase=="Sort" and selectedLabel==nil and loads==0 and destroyed==0)
+ assert(sortHint=="courierWrongLabel" and phase=="Sort" and loads==0 and destroyed==0)
  if not terms.fragile then
   actions[address](root)
   assert(phase=="Sort" and #dispatchBoxes==2 and loads==0,"Hands already occupied")
  end
  free=true;actions[address](root)
- assert(selectedLabel==address and phase==(if terms.fragile then "Pack" else "Carry"))
+ assert(phase==(if terms.fragile then "Pack" else "Carry"))
  assert(loads==1 and destroyed==2 and #dispatchBoxes==0)
 end
 """)

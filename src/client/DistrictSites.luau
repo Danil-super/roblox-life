@@ -104,8 +104,12 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 				local parent = if info and info.group == "PersonalRide"
 					then room:FindFirstChild("PersonalTransport")
 					else depot
+				local groupName = if info then info.group else "Pickup"
+				local across = kind == "Courier"
+					and groupName == "Recipient"
+					and depot:GetAttribute("AcrossStreet") == true
 				local group = if parent
-					then parent:FindFirstChild(if info then info.group else "Pickup")
+					then parent:FindFirstChild(if across then "AcrossRecipient" else groupName)
 					else nil
 				part = if info and info.part == ""
 					then group
@@ -114,8 +118,9 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 				offset = Vector3.new(
 					0,
 					0,
-					if info and info.action == "moveRide"
-						then -4
+					if across
+						then (if info and info.action == "courierPedal" then -6 else -2)
+						elseif info and info.action == "moveRide" then -4
 						elseif info and info.action == "courierPedal" then 4
 						elseif kind == "Moving" and info and info.group == "Recipient" then -2
 						else 2

@@ -20,9 +20,10 @@ function Service.start(profiles: Profiles.API)
 			return
 		end
 		local base = home.origin
-		local address = (if moving then 201 else 101)
+		local baseAddress = (if moving then 201 else 101)
 			+ math.round(base.X / 64)
 			+ 4 * math.round(base.Z / 128)
+		local address = baseAddress
 		local folder = Instance.new("Folder")
 		folder:SetAttribute("Address", address)
 		folder.Name, folder.Parent = kind, home.model
@@ -32,12 +33,21 @@ function Service.start(profiles: Profiles.API)
 			base + (if moving then Vector3.new(16, 0, 27) else Vector3.new(5, 0, 18)),
 			if moving then "MOVE" else "POST"
 		)
-		local destination = Scene.post(
+		local nearPost = Scene.post(
 			folder,
 			"Recipient",
 			base + Vector3.new(51, 0, if moving then 46 else 30),
 			"№" .. address
 		)
+		local farPost = if moving
+			then nil
+			else Scene.post(
+				folder,
+				"AcrossRecipient",
+				base + Vector3.new(40, 0, 49),
+				"№" .. (baseAddress + 200)
+			)
+		local destination = nearPost
 		local start = CFrame.new(
 			base + (if moving then Vector3.new(12, 2.02, 40) else Vector3.new(5, 2.02, 35))
 		) * CFrame.Angles(0, -math.pi / 2, 0)
@@ -64,7 +74,6 @@ function Service.start(profiles: Profiles.API)
 		local load = Move.order((profile.movesCompleted or 0) + 1)
 		local sideways, blocked = false, false
 		local dispatchBoxes: { Model } = {}
-		local selectedLabel: number? = nil
 		local sortHint = "courierMatchLabel"
 		local packingHint = "courierCeramicHint"
 		local handOffset = if moving then CFrame.new(0, -0.7, -2.1) else CFrame.new(0, -0.45, -1.35)
@@ -100,14 +109,8 @@ function Service.start(profiles: Profiles.API)
 					end
 					parcel = Scene.cabinet(parent, pose, weld, load)
 				else
-					parcel = Scene.parcel(
-						parent,
-						frame,
-						weld,
-						terms.fragile,
-						phase == "Pack",
-						selectedLabel
-					)
+					parcel =
+						Scene.parcel(parent, frame, weld, terms.fragile, phase == "Pack", address)
 				end
 			end
 		end
@@ -280,18 +283,27 @@ function Service.start(profiles: Profiles.API)
 			publishStage()
 			if phase == "Offer" or phase == "Paid" then
 				releaseRide()
+				local labels: { number }? = nil
 				if moving then
 					load = Move.order(sequence + 1)
 					folder:SetAttribute("OfferPay", load.dollars)
 					folder:SetAttribute("Tall", load.tall)
 				else
-					terms = Config.parcelTerms(sequence + 1)
+					local nextOrder = sequence + 1
+					terms = Config.parcelTerms(nextOrder)
+					local across = nextOrder % 4 == 0
+					destination = if across and farPost then farPost else nearPost
+					address = if across then baseAddress + 200 else baseAddress
+					labels = Config.parcelLabels(nextOrder, address)
+					folder:SetAttribute("AcrossStreet", across)
+					folder:SetAttribute("Address", address)
+					folder:SetAttribute("SortRequired", labels ~= nil)
 					folder:SetAttribute("OfferPay", terms.dollars)
 					folder:SetAttribute("Fragile", terms.fragile)
 				end
 				local function accept(personal: boolean)
 					local current = profiles.read(owner)
-					if not current then
+					if not current or count(current) ~= sequence then
 						return
 					end
 					if personal then
@@ -306,12 +318,10 @@ function Service.start(profiles: Profiles.API)
 					end
 					sequence = count(current) + 1
 					sideways, blocked = false, false
-					selectedLabel = nil
 					packingHint = "courierCeramicHint"
 					folder:SetAttribute("TooSmall", nil)
 					phase, driven =
 						if moving then "Rent" elseif terms.fragile then "Pack" else "Pickup", false
-					local labels = if moving then nil else Config.parcelLabels(sequence, address)
 					if labels then
 						cargo(nil, nil, nil)
 						phase, sortHint = "Sort", "courierMatchLabel"
@@ -328,8 +338,11 @@ function Service.start(profiles: Profiles.API)
 					end
 					draw()
 				end
-				local hint = if not moving and terms.fragile
-					then "courierCeramicOffer"
+				local hint = if labels
+					then (if terms.fragile
+						then "courierSortedCeramicOffer"
+						else "courierSortedOffer")
+					elseif not moving and terms.fragile then "courierCeramicOffer"
 					elseif moving then "moveOffer"
 					else "courierOffer"
 				prompt(
@@ -388,7 +401,6 @@ function Service.start(profiles: Profiles.API)
 									choice:Destroy()
 								end
 								table.clear(dispatchBoxes)
-								selectedLabel = label
 								if terms.fragile then
 									phase = "Pack"
 									cargo(folder, depot.CFrame * groundOffset, nil)
