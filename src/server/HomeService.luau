@@ -13,6 +13,7 @@ local Types = require(RS.Shared.HomeTypes)
 local HomePlan = require(RS.Shared.HomePlan)
 local Finishes = require("./Domain/RoomFinishes")
 local FinishScene = require("./HomeFinishScene")
+local DividerDoor = require("./DividerDoor")
 local HomeLights = require("./HomeLights")
 local Service = {}
 type Context = {
@@ -165,6 +166,16 @@ function Service.start(profiles: ProfileService.API): ()
 						CFrame.new(home.origin + Vector3.new(placed.x, 0, placed.z))
 							* CFrame.Angles(0, math.rad(placed.rotationY), 0)
 					)
+					if item.catalogItemId == "oak-divider-v1" then
+						DividerDoor.apply(
+							model,
+							player,
+							home,
+							profiles,
+							item.doorFitted == true,
+							Vector3.new(placed.x, placed.z, placed.rotationY)
+						)
+					end
 					HomeLights.attach(model, player, profiles)
 				end
 			elseif model then

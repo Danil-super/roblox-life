@@ -1322,9 +1322,10 @@ en["moveBay"] = "Cargo bay"
 ru["moveBay"] = "Грузовой отсек"
 en["oak-divider-v1"] = "Oak passage divider"
 ru["oak-divider-v1"] = "Дубовая перегородка с проходом"
-en["oak-divider-v1Description"] = "Separate your desk or bed with an open doorway."
+en["oak-divider-v1Description"] =
+	"Separate your desk or bed. Fit the included sliding door at the narrow post."
 ru["oak-divider-v1Description"] =
-	"Отдели рабочее или спальное место перегородкой с проёмом."
+	"Отдели стол или кровать. У узкой стойки можно установить комплектную дверь."
 en["chooseConstructionBay"] =
 	"Click the left or right half of the room. Rotate to move the doorway."
 ru["chooseConstructionBay"] =
@@ -1334,6 +1335,16 @@ ru["homeErrorConstructionBay"] =
 	"Выбери отмеченную строительную зону"
 en["buildBays"] = "Two bays"
 ru["buildBays"] = "Две зоны"
+en["fitDividerDoor"] = "Fit sliding door"
+ru["fitDividerDoor"] = "Установить раздвижную дверь"
+en["removeDividerDoor"] = "Remove sliding door"
+ru["removeDividerDoor"] = "Снять дверь"
+en["openDividerDoor"] = "Slide open"
+ru["openDividerDoor"] = "Открыть дверь"
+en["closeDividerDoor"] = "Slide closed"
+ru["closeDividerDoor"] = "Закрыть дверь"
+en["dividerOccupied"] = "Doorway occupied · step clear"
+ru["dividerOccupied"] = "Проём занят · отойди в сторону"
 function Strings.text(language: string, key: string): string
 	return (if language == "ru" then ru[key] else en[key]) or en[key] or key
 end

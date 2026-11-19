@@ -2,6 +2,7 @@
 local Profile = require("../src/server/Domain/Profile")
 local Store = require("../src/server/Domain/ProfileStore")
 local Economy = require("../src/server/Domain/Economy")
+local Furniture = require("../src/server/Domain/Furniture")
 local passed = 0
 local function test(name: string, run: () -> ()): ()
 	run()
@@ -464,6 +465,43 @@ test("a committed outcome is acknowledged even when its guard later becomes fals
 		(session.read() :: Profile.Profile).wallet.dollars == 250,
 		"Committed reward must remain exactly once"
 	)
+end)
+
+test("fitted divider survives a lost write acknowledgment and a new session", function()
+	local f = fixture()
+	local session = f.new("owner")
+	assert(session.load(), "Load failed")
+	assert(
+		session.transact(function(p)
+			p.wallet.dollars = 250
+			p.onboarding = { step = "DONE", completed = true }
+			return Economy.purchase(p, "buy-divider", "oak-divider-v1", "divider", 1) ~= nil
+		end),
+		"Divider purchase failed"
+	)
+	assert(
+		session.transact(function(p)
+			local placed =
+				Furniture.place(p, "divider", { x = 9, z = 1, rotationY = 0, mode = "Grid" }, 0)
+			return placed
+		end),
+		"Placement failed"
+	)
+	local function fit(p: Profile.Profile): boolean
+		return Profile.fitDividerDoor(p, "divider", true, 1)
+	end
+	f.after(true)
+	assert(not session.transact(fit) and session.read() == nil, "Unconfirmed installation leaked")
+	f.after(false)
+	assert(session.retry() and session.close(), "Could not reconcile and release profile")
+	local returning = f.new("returning")
+	assert(returning.load(), "Rejoin failed")
+	local p = returning.read()
+	assert(
+		p and p.inventory.divider.doorFitted and p.housing.revision == 2 and p.wallet.dollars == 30,
+		"Rejoin lost fitted door or changed its cost"
+	)
+	assert(not returning.transact(fit), "Stale installation repeated after rejoin")
 end)
 
 print(string.format("%d profile store tests passed", passed))

@@ -13,6 +13,7 @@ export type Receipt = {
 	at: number,
 }
 export type Item = {
+	doorFitted: boolean?,
 	catalogItemId: string,
 	modelVersion: number,
 	acquiredAt: number,
@@ -260,7 +261,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 15) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 16) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -307,7 +308,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	end
 	-- From v15 the finish upgrade and the renovation advance independently.
 	local nookVersion = version
-	if version == 15 then
+	if version >= 15 then
 		local stage = root.renovationStage
 		nookVersion = if stage == nil
 			then 0
@@ -387,10 +388,14 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	}
 	local purchaseIds: { [string]: boolean } = {}
 	for id, rawItem in inventory do
-		local item = asMap(
-			rawItem,
-			{ "catalogItemId", "modelVersion", "acquiredAt", "purchaseOperationId", "paidDollars" }
-		)
+		local item = asMap(rawItem, {
+			"catalogItemId",
+			"modelVersion",
+			"acquiredAt",
+			"purchaseOperationId",
+			"paidDollars",
+			"doorFitted",
+		})
 		if
 			not Profile.identifier(id)
 			or item == nil
@@ -402,12 +407,24 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		then
 			return nil, "Corrupt"
 		end
+		if
+			item.doorFitted ~= nil
+			and (
+				version < 16
+				or item.doorFitted ~= true
+				or item.catalogItemId ~= "oak-divider-v1"
+				or item.modelVersion ~= 1
+			)
+		then
+			return nil, "Corrupt"
+		end
 		local operationId = item.purchaseOperationId :: string
 		if purchaseIds[operationId] then
 			return nil, "Corrupt"
 		end
 		purchaseIds[operationId] = true
 		profile.inventory[id] = {
+			doorFitted = if item.doorFitted == true then true else nil,
 			catalogItemId = item.catalogItemId :: string,
 			modelVersion = item.modelVersion :: number,
 			acquiredAt = item.acquiredAt :: number,
@@ -565,7 +582,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	then
 		return nil, "Corrupt"
 	end
-	if version == 15 then
+	if version >= 15 then
 		local wall = if type(housing.wallFinish) == "string"
 			then Finishes.byId[housing.wallFinish]
 			else nil
@@ -720,6 +737,35 @@ function Profile.installNookShelf(profile: Profile, work: Assembly.State): boole
 	return true
 end
 
+function Profile.fitDividerDoor(
+	profile: Profile,
+	id: string,
+	fitted: boolean,
+	revision: number
+): boolean
+	local item, room = profile.inventory[id], profile.housing
+	if
+		not item
+		or item.catalogItemId ~= "oak-divider-v1"
+		or item.modelVersion ~= 1
+		or not profile.onboarding.completed
+		or not room.placements[id]
+		or room.revision ~= revision
+		or (item.doorFitted == true) == fitted
+		or profile.revision >= 9007199254740991
+		or room.revision >= 9007199254740991
+	then
+		return false
+	end
+	item.doorFitted = if fitted then true else nil
+	room.wallFinish, room.floorFinish =
+		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
+	profile.schemaVersion = 16
+	room.revision += 1
+	profile.revision += 1
+	return true
+end
+
 function Profile.setRoomFinish(profile: Profile, id: string, revision: number): (boolean, string?)
 	local sample = Finishes.byId[id]
 	if
@@ -750,7 +796,7 @@ function Profile.setRoomFinish(profile: Profile, id: string, revision: number): 
 	end
 	room.wallFinish = if sample.surface == "wall" then id else wall
 	room.floorFinish = if sample.surface == "floor" then id else floor
-	profile.schemaVersion = 15
+	profile.schemaVersion = math.max(15, profile.schemaVersion)
 	room.revision += 1
 	profile.revision += 1
 	return true, nil
