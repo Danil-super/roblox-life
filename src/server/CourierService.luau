@@ -44,7 +44,22 @@ function Service.start(profiles: Profiles.API)
 		local vehicle: (Instance, CFrame) -> (VehicleSeat, BasePart) = if moving
 			then Scene.van
 			else Scene.bike
-		local seat, rack = vehicle(folder, start)
+		local fleetSeat, fleetRack = vehicle(folder, start)
+		local seat, rack = fleetSeat, fleetRack
+		local trip: BindableEvent? = nil
+		local occupancy: RBXScriptConnection? = nil
+		local function releaseRide()
+			if occupancy then
+				occupancy:Disconnect()
+				occupancy = nil
+			end
+			if trip then
+				seat:SetAttribute("ParcelInHands", nil)
+				trip:Destroy()
+				trip = nil
+			end
+			seat, rack = fleetSeat, fleetRack
+		end
 		local cargoModel: (Instance, CFrame, BasePart?) -> Model = if moving
 			then Scene.cabinet
 			else Scene.parcel
@@ -115,10 +130,12 @@ function Service.start(profiles: Profiles.API)
 		local draw: () -> ()
 		local lastStage: string? = nil
 		local function publishStage()
-			local stage = if phase ~= "Loaded"
-				then phase
+			local stage = if phase == "Carry" and trip
+				then "OwnCarry"
+				elseif phase ~= "Loaded" then phase
 				elseif docked() then "Unload"
 				elseif rider() then "Ride"
+				elseif trip then "OwnMount"
 				else "Mount"
 			if stage ~= lastStage then
 				lastStage = stage
@@ -181,6 +198,43 @@ function Service.start(profiles: Profiles.API)
 			table.insert(prompts, p)
 			p.Parent = target
 		end
+		local function usePersonal(vehicleKind: string?): boolean
+			local parking = home.model:FindFirstChild("PersonalTransport")
+			local model = if parking then parking:FindFirstChild("PersonalRide") else nil
+			local ownSeat = if model then model:FindFirstChild("Saddle") else nil
+			local ownRack = if model then model:FindFirstChild("Rack") else nil
+			if
+				not vehicleKind
+				or not model
+				or model:GetAttribute("Kind") ~= vehicleKind
+				or not ownSeat
+				or not ownSeat:IsA("VehicleSeat")
+				or ownSeat:GetAttribute("CourierOwner") ~= owner.UserId
+				or ownSeat.Occupant
+				or not ownRack
+				or not ownRack:IsA("BasePart")
+			then
+				return false
+			end
+			seat, rack = ownSeat, ownRack
+			local progress = Instance.new("BindableEvent")
+			local distance = 0
+			progress.Name, progress.Parent = "ParcelTravel", seat
+			trip = progress
+			progress.Event:Connect(function(delta: number)
+				if trip == progress and phase == "Loaded" and rider() then
+					distance += delta
+					driven = distance >= 32
+					publishStage()
+				end
+			end)
+			occupancy = seat:GetPropertyChangedSignal("Occupant"):Connect(function()
+				if trip == progress then
+					publishStage()
+				end
+			end)
+			return true
+		end
 		draw = function()
 			epoch += 1
 			for _, p in prompts do
@@ -188,28 +242,45 @@ function Service.start(profiles: Profiles.API)
 			end
 			table.clear(prompts)
 			folder:SetAttribute("Phase", phase)
+			if trip then
+				seat:SetAttribute("ParcelInHands", if phase == "Handover" then true else nil)
+			end
 			publishStage()
 			if phase == "Offer" or phase == "Paid" then
-				prompt(
-					depot,
-					if moving then "moveAccept" else "courierAccept",
-					if phase == "Paid"
-						then (if moving then "movePaid" else "courierPaid")
-						elseif moving then "moveOffer"
-						else "courierOffer",
-					function()
-						local current = profiles.read(owner)
-						if not current or seat.Occupant then
+				releaseRide()
+				local function accept(personal: boolean)
+					local current = profiles.read(owner)
+					if not current then
+						return
+					end
+					if personal then
+						if not usePersonal(current.starterVehicle) then
 							return
 						end
-						sequence = count(current) + 1
-						folder:SetAttribute("TooSmall", nil)
-						seat.CFrame = start
-						phase, driven = if moving then "Rent" else "Pickup", false
-						cargo(folder, depot.CFrame * groundOffset, nil)
-						draw()
+					else
+						if fleetSeat.Occupant then
+							return
+						end
+						fleetSeat.CFrame = start
 					end
-				)
+					sequence = count(current) + 1
+					folder:SetAttribute("TooSmall", nil)
+					phase, driven = if moving then "Rent" else "Pickup", false
+					cargo(folder, depot.CFrame * groundOffset, nil)
+					draw()
+				end
+				local hint = if phase == "Paid"
+					then (if moving then "movePaid" else "courierPaid")
+					elseif moving then "moveOffer"
+					else "courierOffer"
+				prompt(depot, if moving then "moveAccept" else "courierAccept", hint, function()
+					accept(false)
+				end)
+				if not moving and home.model:GetAttribute("PersonalRideReady") then
+					prompt(depot, "courierOwnAccept", "courierOffer", function()
+						accept(true)
+					end, true)
+				end
 			elseif phase == "Rent" then
 				local function choose(vehicleKind: string)
 					if not Move.fits(vehicleKind) then
@@ -234,7 +305,10 @@ function Service.start(profiles: Profiles.API)
 				prompt(
 					depot,
 					if moving then "movePickup" else "courierPickup",
-					if moving then "moveDimensions" else "courierToRack",
+					if moving
+						then "moveDimensions"
+						elseif trip then "courierToOwnRack"
+						else "courierToRack",
 					function(root)
 						if not handsFree() then
 							return
@@ -248,7 +322,10 @@ function Service.start(profiles: Profiles.API)
 				prompt(
 					rack,
 					if moving then "moveLoad" else "courierStrap",
-					if moving then "moveBayHint" else "courierToRack",
+					if moving
+						then "moveBayHint"
+						elseif trip then "courierToOwnRack"
+						else "courierToRack",
 					function()
 						if moving and not Move.fits("Van") then
 							return
@@ -256,10 +333,11 @@ function Service.start(profiles: Profiles.API)
 						phase = "Loaded"
 						cargo(folder, rack.CFrame * rackOffset, rack)
 						draw()
-					end
+					end,
+					trip ~= nil
 				)
 			elseif phase == "Loaded" then
-				if not seat.Occupant then
+				if not trip and not seat.Occupant then
 					prompt(
 						seat,
 						if moving then "moveDrive" else "courierMount",
@@ -331,15 +409,20 @@ function Service.start(profiles: Profiles.API)
 				)
 			end
 		end
-		RoadDrive.bind(owner, seat, base, 1, 54, 14, function()
-			return phase == "Loaded"
+		RoadDrive.bind(owner, fleetSeat, base, 1, 54, 14, function()
+			return not trip and phase == "Loaded"
 		end, function()
 			if (seat.Position - start.Position).Magnitude >= 32 then
 				driven = true
 			end
 			publishStage()
 		end, function()
-			if folder.Parent then
+			if folder.Parent and not trip then
+				draw()
+			end
+		end)
+		local ready = home.model:GetAttributeChangedSignal("PersonalRideReady"):Connect(function()
+			if not moving and (phase == "Offer" or phase == "Paid") then
 				draw()
 			end
 		end)
@@ -358,6 +441,11 @@ function Service.start(profiles: Profiles.API)
 		folder.Destroying:Once(function()
 			epoch += 1
 			leaving:Disconnect()
+			ready:Disconnect()
+			releaseRide()
+			for _, p in prompts do
+				p:Destroy()
+			end
 		end)
 		draw()
 	end

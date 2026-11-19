@@ -29,6 +29,10 @@ local courierSteps: { [string]: { group: string, part: string, label: string, ac
 		action = "courierSubmit",
 	},
 }
+courierSteps.OwnCarry =
+	{ group = "PersonalRide", part = "Rack", label = "personalRack", action = "courierStrap" }
+courierSteps.OwnMount =
+	{ group = "PersonalRide", part = "Saddle", label = "personalRide", action = "courierOwnMount" }
 local movingSteps = {
 	Rent = { group = "Pickup", part = "Plate", label = "districtMoving", action = "moveSelect" },
 	Pickup = { group = "Pickup", part = "Plate", label = "districtMoving", action = "movePickup" },
@@ -75,7 +79,12 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 			step = depot:GetAttribute("RouteStage")
 			local info = Sites.deliveryStep(kind, step)
 			if info or step == "Offer" or step == "Paid" then
-				local group = depot:FindFirstChild(if info then info.group else "Pickup")
+				local parent = if info and info.group == "PersonalRide"
+					then room:FindFirstChild("PersonalTransport")
+					else depot
+				local group = if parent
+					then parent:FindFirstChild(if info then info.group else "Pickup")
+					else nil
 				part = if group
 					then group:FindFirstChild(if info then info.part else "Plate")
 					else nil

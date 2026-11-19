@@ -126,26 +126,28 @@ function Service.start(profiles: Profiles.API)
 			"starterDrive",
 			false,
 			function(hum)
-				if not hum.SeatPart and not seat.Occupant then
+				if
+					not hum.SeatPart
+					and not seat.Occupant
+					and not seat:GetAttribute("ParcelInHands")
+				then
 					seat:Sit(hum)
 				end
 			end
 		)
-		Drive.bind(
-			owner,
-			seat,
-			Vector3.new(0, 0, home.origin.Z),
-			-53,
-			245,
-			22,
-			function()
-				return true
-			end,
-			nil,
-			function()
-				mount.Parent = if seat.Occupant then nil else seat
+		local function updateMount()
+			mount.Parent = if seat.Occupant or seat:GetAttribute("ParcelInHands") then nil else seat
+		end
+		seat:GetAttributeChangedSignal("ParcelInHands"):Connect(updateMount)
+		Drive.bind(owner, seat, Vector3.new(0, 0, home.origin.Z), -53, 245, 22, function()
+			return true
+		end, function(distance)
+			local trip = seat:FindFirstChild("ParcelTravel")
+			if trip and trip:IsA("BindableEvent") then
+				trip:Fire(distance)
 			end
-		)
+		end, updateMount)
+		home.model:SetAttribute("PersonalRideReady", true)
 		local respawn = owner.CharacterAdded:Connect(function()
 			seat.CFrame = start
 		end)

@@ -41,6 +41,7 @@ local courier=child(room,"Folder","Courier");courier.attrs.RouteStage="Offer";co
 child(child(courier,"Part","Pickup"),"BasePart","Plate")
 local bike=child(courier,"Model","CargoBike");child(bike,"BasePart","Saddle");child(bike,"BasePart","Rack")
 child(child(courier,"Part","Recipient"),"BasePart","Plate")
+local personal=child(child(room,"Folder","PersonalTransport"),"Model","PersonalRide");local privateRack=child(personal,"BasePart","Rack");local privateSeat=child(personal,"BasePart","Saddle")
 local moving=child(room,"Folder","Moving");moving.attrs.RouteStage="Offer";moving.attrs.Address=201
 child(child(moving,"Model","Pickup"),"BasePart","Plate");child(child(moving,"Model","Recipient"),"BasePart","Plate")
 local van=child(moving,"Model","CargoVan");child(van,"BasePart","Bay");child(van,"BasePart","Driver")
@@ -72,6 +73,9 @@ for _,locale in {"en","ru"} do
  for stage,action in {Rent="moveSelect",Pickup="movePickup",Carry="moveLoad",Mount="moveDrive",Ride="moveRide",Unload="moveUnload",Handover="moveSubmit"} do
   moving.attrs.RouteStage=stage;render();local b=card("Moving")
   assert(b.Active and b.Text:find(t(action),1,true) and b.Text:find("№201",1,true));b.click();assert(selected[#selected]=="Moving")
+ end
+ for stage,target in {OwnCarry=privateRack,OwnMount=privateSeat} do
+  courier.attrs.RouteStage=stage;render();assert(Sites.station(room,"Courier")==target and card("Courier").Active,"Route pointed to fleet vehicle")
  end
  for stage,action in {Pickup="courierPickup",Carry="courierStrap",Mount="courierMount",Ride="courierPedal",Unload="courierUnload",Handover="courierSubmit"} do
   courier.attrs.RouteStage=stage;render();local b=card("Courier")

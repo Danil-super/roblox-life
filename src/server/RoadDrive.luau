@@ -9,7 +9,7 @@ function Drive.bind(
 	maxX: number,
 	speed: number,
 	canDrive: () -> boolean,
-	moved: (() -> ())?,
+	moved: ((number) -> ())?,
 	seatingChanged: (() -> ())?
 )
 	seat:SetAttribute("CourierOwner", owner.UserId)
@@ -66,9 +66,10 @@ function Drive.bind(
 				local direction = CFrame.Angles(0, angle, 0)
 				local pos = seat.Position - base + direction.LookVector * (speed * throttle * step)
 				pos = Vector3.new(math.clamp(pos.X, minX, maxX), 2.02, math.clamp(pos.Z, 33, 43))
+				local previous = seat.Position
 				seat.CFrame = CFrame.new(base + pos) * direction
 				if moved then
-					moved()
+					moved((seat.Position - previous).Magnitude)
 				end
 			end)
 		elseif seat.Occupant then

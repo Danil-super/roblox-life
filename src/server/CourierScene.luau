@@ -265,6 +265,8 @@ function Scene.scooter(parent: Instance, frame: CFrame): VehicleSeat
 	panel("SeatPost", Vector3.new(0.16, 1.52, 0.16), 0, -0.8, 0.32, steel)
 	panel("Stem", Vector3.new(0.2, 2.8, 0.2), 0, -0.22, -1.29, orange)
 	panel("Bar", Vector3.new(1.58, 0.14, 0.18), 0, 1.12, -1.29, rubber)
+	panel("Rack", Vector3.new(1.22, 0.13, 1.26), 0, -0.5, 1.4, orange)
+	panel("RackSupport", Vector3.new(0.15, 0.94, 0.17), 0, -1, 1.28, steel)
 	panel("Headlamp", Vector3.new(0.4, 0.24, 0.15), 0, 0.88, -1.43, gold)
 	for _, z in { -1.40, 1.40 } do
 		local wheel = panel("Wheel", Vector3.new(0.24, 0.92, 0.92), 0, -1.62, z, rubber)

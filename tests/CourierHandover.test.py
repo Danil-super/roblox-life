@@ -77,3 +77,79 @@ with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as sc
     script.flush()
     subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
 print("PASS courier handover: address, driver, distance, LOS, Saving guard and exact retry")
+
+binding = service[service.index("local function usePersonal("):service.index("draw = function()")]
+release = service[service.index("local function releaseRide("):service.index("local cargoModel:")]
+trip_fixture = """
+local function signal()
+ local s={}
+ function s:Connect(callback)
+  self.callback=callback
+  return {Disconnect=function()self.callback=nil end}
+ end
+ return s
+end
+local function node(class)
+ local n={attrs={},children={}}
+ function n:IsA(k)return k==class end
+ function n:GetAttribute(k)return self.attrs[k] end
+ function n:SetAttribute(k,v)self.attrs[k]=v end
+ function n:FindFirstChild(k)return self.children[k] end
+ return n
+end
+local owner={UserId=17};local home={model=node("Model")}
+local parking=node("Folder");local model=node("Model")
+home.model.children.PersonalTransport=parking;parking.children.PersonalRide=model
+local saddle=node("VehicleSeat");local ownRack=node("BasePart")
+model.children.Saddle,model.children.Rack=saddle,ownRack
+local occupant=signal()
+function saddle:GetPropertyChangedSignal(k)assert(k=="Occupant");return occupant end
+local Instance={new=function(k)assert(k=="BindableEvent");return {Event=signal(),Destroy=function(self)self.destroyed=true end}end}
+local fleetSeat,fleetRack={},{}
+local seat,rack=fleetSeat,fleetRack
+local trip,occupancy=nil,nil
+local phase,driven,mounted,updates="Offer",false,false,0
+local function rider()return mounted end
+local function publishStage()updates+=1 end
+"""
+trip_cases = """
+for _,kind in {"Bike","Scooter"} do
+ model.attrs.Kind=kind;saddle.attrs.CourierOwner=owner.UserId
+ assert(not usePersonal(nil),"Missing saved selection accepted")
+ saddle.attrs.CourierOwner=100;assert(not usePersonal(kind),"Foreign transport")
+ saddle.attrs.CourierOwner=owner.UserId;saddle.Occupant={};assert(not usePersonal(kind),"Occupied transport")
+ saddle.Occupant=nil;model.children.Rack=nil;assert(not usePersonal(kind),"Missing own rack")
+ model.children.Rack=ownRack
+ assert(usePersonal(kind) and seat==saddle and rack==ownRack,"Failed to bind chosen ride")
+ local old=trip;local move=trip.Event.callback
+ mounted=true;phase="Carry";driven=false;move(100);assert(not driven,"Preloading mileage counted")
+ mounted=false;phase="Loaded";move(100);assert(not driven,"Empty seat credited")
+ mounted=true;move(31.9);assert(not driven,"Short trip accepted")
+ move(.2);assert(driven,"Verified riding distance missed")
+ releaseRide();assert(not occupancy and not occupant.callback and old.destroyed and not trip and seat==fleetSeat and rack==fleetRack,"Route release kept personal controls")
+ driven=false;move(100);assert(not driven,"Released trip updated next order")
+end
+"""
+starter = (root / "src/server/StarterVehicleService.luau").read_text()
+update_mount = starter[starter.index("local function updateMount()"):starter.index('seat:GetAttributeChangedSignal("ParcelInHands")')]
+handover_flag = service[service.index('if trip then', service.index('folder:SetAttribute("Phase", phase)')):service.index('publishStage()', service.index('folder:SetAttribute("Phase", phase)'))]
+mount_cases = """
+local function phaseChanged(nextPhase)
+ phase=nextPhase
+ SET_FLAG
+ updateMount()
+end
+seat=saddle;trip={}
+phaseChanged("Loaded");assert(mount.Parent==seat,"Mount unavailable before ride")
+seat.Occupant={};updateMount();assert(not mount.Parent,"Duplicate mount on occupied seat")
+phaseChanged("Handover");seat.Occupant=nil;updateMount()
+assert(not mount.Parent,"Dismount stole E from handover")
+phaseChanged("Loaded");assert(mount.Parent==seat,"Respawn stranded driver")
+seat.Occupant=nil;updateMount();phaseChanged("Handover");assert(not mount.Parent,"Late unload showed mount")
+phaseChanged("Paid");assert(mount.Parent==seat,"Paid driver cannot ride away")
+""".replace("SET_FLAG", handover_flag)
+with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
+    script.write(trip_fixture + release + binding + trip_cases + "\nlocal mount={}\n" + update_mount + mount_cases)
+    script.flush()
+    subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
+print("PASS personal parcel trip: ownership, matching rack, loaded driver mileage, release and stale callbacks")

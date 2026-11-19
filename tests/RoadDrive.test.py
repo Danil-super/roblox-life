@@ -5,6 +5,7 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 source = (root / "src/server/RoadDrive.luau").read_text()
+source = source.replace("(seat.Position - previous).Magnitude", "vector.magnitude(seat.Position - previous)")  # CLI vectors lack Roblox property aliases.
 source = source[source.index("local Drive = {}"):source.rindex("return Drive")]
 fixture = """
 local function signal()
@@ -38,8 +39,8 @@ local function trial(minX,maxX,speed)
  local base=vector.create(0,0,128)
  seat.CFrame={Position=base+vector.create(5,2.02,35),LookVector=vector.create(1,0,0)}
  setmetatable(seat,{__index=function(self,k)if k=="Position" then return self.CFrame.Position end end})
- local loaded,steps=true,0
- Drive.bind(owner,seat,base,minX,maxX,speed,function()return loaded end,function()steps+=1 end,nil)
+ local loaded,steps,travel=true,0,0
+ Drive.bind(owner,seat,base,minX,maxX,speed,function()return loaded end,function(distance)steps+=1;travel+=distance end,nil)
  local function tick(dt)now+=dt;RunService.Heartbeat:fire(dt)end
  local function input(actor,f,t)remote.OnServerEvent:fire(actor,f,t)end
  local hum={Parent=owner.Character,Health=100}
@@ -47,7 +48,7 @@ local function trial(minX,maxX,speed)
  input({},1,0);tick(.1);input(owner,0/0,0);tick(.1);input(owner,1,2);tick(.1)
  assert(steps==0,"Foreign or invalid input moved vehicle")
  input(owner,1,0);tick(.1)
- assert(steps==1 and math.abs(seat.Position.X-(5+.1*speed))<.001,"Speed mismatch")
+ assert(steps==1 and math.abs(travel-.1*speed)<.001 and math.abs(seat.Position.X-(5+.1*speed))<.001,"Speed mismatch")
  tick(.55);assert(steps==1,"Stale input moved vehicle")
  loaded=false;input(owner,1,0);tick(.1);assert(steps==1,"Job condition ignored")
  loaded=true;owner.status="Saving";input(owner,1,0);tick(.1);assert(steps==1,"Saving profile drove")
