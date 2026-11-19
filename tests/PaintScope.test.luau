@@ -271,7 +271,7 @@ local Assembly = require("../src/server/Domain/StoolAssembly")
 local Economy = require("../src/server/Domain/Economy")
 local work: Assembly.State = { step = 1, kit = "shelf", mistakes = 0 }
 local function mount(candidate: Profile.Profile): boolean
-	return Profile.installNookShelf(candidate, work)
+	return Profile.installNookShelf(candidate, work, "Cool")
 end
 local function handover(candidate: Profile.Profile): boolean
 	return Economy.completeNook(candidate, 1008)
@@ -292,7 +292,8 @@ assert(
 local fitted = returning.read()
 assert(
 	fitted
-		and fitted.schemaVersion == 13
+		and fitted.schemaVersion == 17
+		and fitted.readingLight == "Cool"
 		and fitted.renovationMask == restored.renovationMask
 		and fitted.renovationStage == "Furnished"
 		and fitted.wallet.dollars == restored.wallet.dollars
@@ -330,7 +331,8 @@ assert(
 		and final.renovationStage == "Completed"
 		and final.renovationReceipt
 		and final.renovationMask == restored.renovationMask
-		and final.schemaVersion == 14
+		and final.schemaVersion == 17
+		and final.readingLight == "Cool"
 		and final.wallet.dollars == restored.wallet.dollars + 360
 		and final.progression.xp == restored.progression.xp + 90
 		and final.progression.paintingXP == restored.progression.paintingXP
@@ -338,6 +340,43 @@ assert(
 		and final.jobs.active.id == "other-work",
 	"Final handover lost funds, changed other work or lost accepted finish"
 )
+for _, snapshot in { fitted, final } do
+	local old = Profile.copy(snapshot)
+	old.schemaVersion = if old.renovationStage == "Furnished" then 13 else 14
+	old.housing.wallFinish, old.housing.floorFinish = nil, nil
+	assert(not Profile.decode(old, 3), "Light accepted in a legacy profile")
+	old.readingLight = nil
+	assert(Profile.copy(old).readingLight == nil, "Legacy shelf acquired an invented light")
+end
+local dividerOwner = Profile.copy(final)
+local Furniture = require("../src/server/Domain/Furniture")
+assert(
+	Economy.purchase(dividerOwner, "after-light", "oak-divider-v1", "divider", 1010),
+	"Divider purchase after lamp"
+)
+assert(
+	Furniture.place(
+		dividerOwner,
+		"divider",
+		{ x = 9, z = 1, rotationY = 0, mode = "Grid" },
+		dividerOwner.housing.revision
+	),
+	"Divider placement after lamp"
+)
+assert(
+	Profile.fitDividerDoor(dividerOwner, "divider", true, dividerOwner.housing.revision),
+	"Divider fitting after lamp"
+)
+assert(
+	Profile.copy(dividerOwner).readingLight == "Cool" and dividerOwner.inventory.divider.doorFitted,
+	"Door fitting downgraded the lamp profile"
+)
+local invalidLight = Profile.copy(fitted)
+invalidLight.readingLight = nil
+assert(not Profile.decode(invalidLight, 3), "Lost the installed lamp setting")
+invalidLight.readingLight = "Cool"
+invalidLight.renovationStage = "Painted"
+assert(not Profile.decode(invalidLight, 3), "Persisted a lamp before mounting")
 assert(not later.transact(handover), "Paid project reopened for payout")
 table.clear(final.recentOperations)
 local archived = Profile.copy(final)
@@ -399,10 +438,15 @@ assert(
 	"Could not paint in a decorated profile"
 )
 decorated = Profile.copy(decorated)
-assert(decorated.schemaVersion == 15 and mount(decorated), "Could not mount project shelf")
+assert(
+	decorated.schemaVersion == 15 and Profile.installNookShelf(decorated, work, "Warm"),
+	"Could not mount project shelf"
+)
 decorated = Profile.copy(decorated)
 assert(
-	decorated.schemaVersion == 15 and not Profile.setRoomFinish(decorated, "wallNina", 2),
+	decorated.schemaVersion == 17
+		and decorated.readingLight == "Warm"
+		and not Profile.setRoomFinish(decorated, "wallNina", 2),
 	"Mint unlocked before handover"
 )
 assert(
@@ -420,7 +464,8 @@ assert(
 )
 decorated = Profile.copy(decorated)
 assert(
-	decorated.schemaVersion == 15
+	decorated.schemaVersion == 17
+		and decorated.readingLight == "Warm"
 		and decorated.housing.wallFinish == "wallNina"
 		and decorated.housing.floorFinish == "floorBirch",
 	"Reload lost earned finishes"

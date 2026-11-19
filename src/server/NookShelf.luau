@@ -13,8 +13,9 @@ function Shelf.attach(
 	home: World.Home,
 	site: Folder,
 	wall: BasePart,
-	installed: boolean
-): (() -> ())?
+	installed: boolean,
+	savedLight: Profile.ReadingLight?
+): ((Profile.ReadingLight?) -> ())?
 	local near, prompt = OwnerPrompt.bind(profiles, owner, home, site, "RenovationAction")
 	local top = wall.CFrame * CFrame.new(0, -1.6, 3.6)
 	local mount = wall.CFrame * CFrame.new(-0.2, -0.55, wall.Size.Z / 2 + 0.55)
@@ -40,6 +41,21 @@ function Shelf.attach(
 	view.model.Name = "ShelfKit"
 	local work: Assembly.State = { step = 1, kit = "shelf", mistakes = 0 }
 	local checked = Assembly.checkStep("shelf") + 1
+	local tone: Profile.ReadingLight = "Warm"
+	local chosen = false
+	local strip = board("ReadingLight", Vector3.new(1.7, 0.09, 0.16), top)
+	strip.Material, strip.Transparency, strip.Parent = Enum.Material.Neon, 1, view.model
+	local lamp = Instance.new("PointLight")
+	lamp.Range, lamp.Brightness, lamp.Enabled, lamp.Parent = 7, 1.2, false, strip
+	local function showLight(setting: Profile.ReadingLight)
+		local plank = view.model:FindFirstChild("ShelfBoard")
+		assert(plank and plank:IsA("BasePart"), "Shelf board missing")
+		strip.CFrame = plank.CFrame * CFrame.new(0, -(plank.Size.Y + strip.Size.Y) / 2, 0.39)
+		local color = if setting == "Warm"
+			then Color3.fromRGB(255, 193, 120)
+			else Color3.fromRGB(172, 218, 255)
+		strip.Transparency, strip.Color, lamp.Color, lamp.Enabled = 0, color, color, true
+	end
 	local prompts: { ProximityPrompt } = {}
 	local function clear()
 		for _, p in prompts do
@@ -50,36 +66,59 @@ function Shelf.attach(
 	local function draw(feedback: string?)
 		clear()
 		local aim = view.draw(work.step)
-		point.CFrame = if work.step == checked
+		point.CFrame = if work.step == checked and chosen
 			then mount
 			else CFrame.new(aim.WorldPosition) * top.Rotation
 		local action, wrong = Assembly.action(work.step, "shelf")
 		if work.step == checked then
-			action = "nookMountShelf"
+			if chosen then
+				action = "nookMountShelf"
+			else
+				showLight(tone)
+				action = if tone == "Warm" then "nookKeepWarm" else "nookKeepCool"
+				wrong = "nookSwitchLight"
+			end
 		end
 		point:SetAttribute("ActionKey", action)
 		point:SetAttribute("Step", work.step)
 		local function choice(key: string, alternate: boolean)
-			local p = prompt(point, key, feedback or "nookShelfKit", alternate, function(hum)
-				local saved = profiles.read(owner)
-				if not saved or saved.renovationStage ~= "Painted" then
-					return
+			local p = prompt(
+				point,
+				key,
+				feedback
+					or (
+						if work.step == checked and not chosen
+							then "nookTryLight"
+							else "nookShelfKit"
+					),
+				alternate,
+				function(hum)
+					local saved = profiles.read(owner)
+					if not saved or saved.renovationStage ~= "Painted" then
+						return
+					end
+					if key == "nookSwitchLight" then
+						tone = if tone == "Warm" then "Cool" else "Warm"
+						draw()
+					elseif key == "nookKeepWarm" or key == "nookKeepCool" then
+						chosen = true
+						draw()
+					elseif key == "nookMountShelf" then
+						profiles.change(owner, function(candidate)
+							return Profile.installNookShelf(candidate, work, tone)
+						end, function()
+							return near(point) == hum and work.step == checked and chosen
+						end)
+					elseif Assembly.advance(work, key) then
+						draw(
+							if key ~= wrong
+								then nil
+								elseif key == "kitHammer" then "kitNeedHex"
+								else "shelfNeedPart"
+						)
+					end
 				end
-				if key == "nookMountShelf" then
-					profiles.change(owner, function(candidate)
-						return Profile.installNookShelf(candidate, work)
-					end, function()
-						return near(point) == hum and work.step == checked
-					end)
-				elseif Assembly.advance(work, key) then
-					draw(
-						if key ~= wrong
-							then nil
-							elseif key == "kitHammer" then "kitNeedHex"
-							else "shelfNeedPart"
-					)
-				end
-			end)
+			)
 			table.insert(prompts, p)
 		end
 		choice(action, action == "kitHex")
@@ -87,9 +126,12 @@ function Shelf.attach(
 			choice(wrong, action ~= "kitHex")
 		end
 	end
-	local function install()
+	local function install(setting: Profile.ReadingLight?)
 		clear()
 		view.draw(checked)
+		if setting then
+			showLight(setting)
+		end
 		local shelf = Instance.new("Model")
 		shelf.Name, shelf.Parent = "MountedShelf", site
 		for _, piece in view.model:GetChildren() do
@@ -113,7 +155,7 @@ function Shelf.attach(
 		point:SetAttribute("Step", checked + 1)
 	end
 	if installed then
-		install()
+		install(savedLight)
 		return nil
 	end
 	draw(nil)

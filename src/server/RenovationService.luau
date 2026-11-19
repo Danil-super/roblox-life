@@ -110,7 +110,7 @@ function Service.attach(
 	local box: Model? = nil
 	local action: ProximityPrompt? = nil
 	local phase = ""
-	local installShelf: (() -> ())? = nil
+	local installShelf: ((Profile.ReadingLight?) -> ())? = nil
 	local function cargo(frame: CFrame?, weld: BasePart?)
 		if box then
 			box:Destroy()
@@ -219,10 +219,17 @@ function Service.attach(
 				if not installShelf and not site:FindFirstChild("MountedShelf") then
 					local wall = room.model:FindFirstChild("ReadingNookWall")
 					assert(wall and wall:IsA("BasePart"), "Missing painted nook wall")
-					installShelf =
-						NookShelf.attach(owner, profiles, home, site, wall, phase ~= "Painted")
+					installShelf = NookShelf.attach(
+						owner,
+						profiles,
+						home,
+						site,
+						wall,
+						phase ~= "Painted",
+						saved.readingLight
+					)
 				elseif installShelf and phase ~= "Painted" then
-					installShelf()
+					installShelf(saved.readingLight)
 					installShelf = nil
 				end
 				if phase == "Furnished" then

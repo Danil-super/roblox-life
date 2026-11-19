@@ -36,6 +36,7 @@ export type Job = {
 	receipt: Receipt?,
 	finish: PaintFinish?,
 }
+export type ReadingLight = "Warm" | "Cool"
 export type Profile = {
 	schemaVersion: number,
 	stoolsBuilt: number?,
@@ -48,6 +49,7 @@ export type Profile = {
 	renovationStage: ("Materials" | "Delivered" | "Painted" | "Furnished" | "Completed")?,
 	renovationReceipt: Receipt?,
 	renovationMask: string?,
+	readingLight: ReadingLight?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -246,6 +248,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"starterVehicle",
 		"renovationStage",
 		"renovationMask",
+		"readingLight",
 		"renovationReceipt",
 		"userId",
 		"revision",
@@ -261,7 +264,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 16) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 17) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -317,6 +320,15 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			elseif stage == "Furnished" then 13
 			elseif stage == "Completed" then 14
 			else -1
+	end
+	if version == 17 then
+		local light = root.readingLight
+		if (nookVersion ~= 13 and nookVersion ~= 14) or (light ~= "Warm" and light ~= "Cool") then
+			return nil, "Corrupt"
+		end
+		profile.readingLight = light
+	elseif root.readingLight ~= nil then
+		return nil, "Corrupt"
 	end
 	if nookVersion == 14 then
 		local proof = receipt(root.renovationReceipt)
@@ -724,16 +736,23 @@ function Profile.advanceRenovation(profile: Profile, nextStage: "Materials" | "D
 	return false
 end
 
-function Profile.installNookShelf(profile: Profile, work: Assembly.State): boolean
+function Profile.installNookShelf(
+	profile: Profile,
+	work: Assembly.State,
+	light: ReadingLight
+): boolean
 	if
 		profile.renovationStage ~= "Painted"
+		or (light ~= "Warm" and light ~= "Cool")
 		or work.kit ~= "shelf"
 		or work.step ~= Assembly.checkStep("shelf") + 1
 	then
 		return false
 	end
-	profile.schemaVersion, profile.renovationStage =
-		math.max(13, profile.schemaVersion), "Furnished"
+	local room = profile.housing
+	room.wallFinish, room.floorFinish =
+		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
+	profile.schemaVersion, profile.renovationStage, profile.readingLight = 17, "Furnished", light
 	return true
 end
 
@@ -760,7 +779,7 @@ function Profile.fitDividerDoor(
 	item.doorFitted = if fitted then true else nil
 	room.wallFinish, room.floorFinish =
 		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
-	profile.schemaVersion = 16
+	profile.schemaVersion = math.max(16, profile.schemaVersion)
 	room.revision += 1
 	profile.revision += 1
 	return true
