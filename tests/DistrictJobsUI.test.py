@@ -70,7 +70,7 @@ for _,locale in {"ru","en"} do
 end
 for _,locale in {"ru","en"} do
  lang=locale
- for phase,expected in {Offer={brief,"nookAccept"},Collect={kit,"nookLift"},Carry={mat,"nookDeliver"},Delivered={mat,"nookDelivered"}} do
+ for phase,expected in {Offer={brief,"nookAccept"},Collect={kit,"nookLift"},Carry={mat,"nookDeliver"},Delivered={mat,"nookStartPaint"},Busy={mat,"nookBusy"},Painting={mat,"nookPainting"},Painted={mat,"nookPainted"}} do
   nook.attrs.Phase=phase;render();local b=card("Renovation")
   assert(Sites.station(room,"Renovation")==expected[1] and b.Active and b.Text:find(t(expected[2]),1,true),b.Text)
   b.click();assert(selected[#selected]=="Renovation")

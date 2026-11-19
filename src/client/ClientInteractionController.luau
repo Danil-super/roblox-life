@@ -96,7 +96,13 @@ function Controller.start(
 				panel.Visible = true
 			end
 		end
-		local d = if s then Dialogue.describe(s.clientKey or "residentNina", s.phase) else nil
+		local d = if s
+			then Dialogue.describe(
+				s.clientKey or "residentNina",
+				s.phase,
+				s.contractId == "paint-nook-v1"
+			)
+			else nil
 		heading.Text = t(if d then d.speakerKey else "clientResident")
 		line.Text = t(if d then d.lineKey else "offerWaiting")
 		back.Text, action.Text =
@@ -107,7 +113,10 @@ function Controller.start(
 		touchUp.Visible = s ~= nil
 			and (s.phase == "Ready" or s.phase == "SurfaceReady")
 			and s.count < Config.columns * Config.rows
-		local rewardText = if s then string.format(t("residentReward"), s.reward) else ""
+		local rewardText = if s and s.contractId == "paint-nook-v1"
+			then t("nookPayment")
+			elseif s then string.format(t("residentReward"), s.reward)
+			else ""
 		if touchUp.Visible and s then
 			line.Text = string.format(t("touchUpGaps"), Config.columns * Config.rows - s.count)
 			local offers: { Types.Offer } = s.offers or {}
@@ -142,7 +151,13 @@ function Controller.start(
 	end
 	action.Activated:Connect(function()
 		local s = state
-		local d = if s then Dialogue.describe(s.clientKey or "residentNina", s.phase) else nil
+		local d = if s
+			then Dialogue.describe(
+				s.clientKey or "residentNina",
+				s.phase,
+				s.contractId == "paint-nook-v1"
+			)
+			else nil
 		if panel.Visible and action.Active and d and d.action then
 			hide()
 			act(d.action)
@@ -231,7 +246,11 @@ function Controller.start(
 			end
 		end
 		local d = if s and panel.Visible
-			then Dialogue.describe(s.clientKey or "residentNina", s.phase)
+			then Dialogue.describe(
+				s.clientKey or "residentNina",
+				s.phase,
+				s.contractId == "paint-nook-v1"
+			)
 			else nil
 		local elapsed = os.clock() - started
 		local armX, armZ, headX, headY = 0, 0, 0, math.sin(os.clock() * 0.7) * 0.06

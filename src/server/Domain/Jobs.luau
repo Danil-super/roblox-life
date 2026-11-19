@@ -42,14 +42,12 @@ function Jobs.offers(p: Profile.Profile?): { Offer }
 	end)
 	return result
 end
-function Jobs.accept(p: Profile.Profile, id: string, offerId: string?): boolean
+local function accept(p: Profile.Profile, id: string, templateId: string): boolean
 	local old = p.jobs.active
-	local templateId = offerId or "paint-tutorial-v1"
 	local contract = Config.contracts[templateId]
 	if
 		not Profile.identifier(id)
 		or contract == nil
-		or not contract.offered
 		or p.progression.paintingXP < contract.minXP
 		or #id > 80
 		or p.jobs.issuedSequence >= 1000000000
@@ -72,6 +70,16 @@ function Jobs.accept(p: Profile.Profile, id: string, offerId: string?): boolean
 	end
 	p.revision += 1
 	return true
+end
+function Jobs.accept(p: Profile.Profile, id: string, offerId: string?): boolean
+	local templateId = offerId or "paint-tutorial-v1"
+	local contract = Config.contracts[templateId]
+	return contract ~= nil and contract.offered and accept(p, id, templateId)
+end
+function Jobs.startNook(p: Profile.Profile, id: string): boolean
+	return p.onboarding.completed
+		and p.renovationStage == "Delivered"
+		and accept(p, id, "paint-nook-v1")
 end
 function Jobs.cancel(p: Profile.Profile, id: string): boolean
 	local job = p.jobs.active
@@ -104,6 +112,20 @@ function Jobs.submit(
 	local finish = Painting.finish(work)
 	if finish == nil then
 		return false
+	end
+	if job.templateId == "paint-nook-v1" then
+		if
+			p.renovationStage ~= "Delivered"
+			or work.config.colorId ~= "mint"
+			or finish.columns ~= 12
+			or finish.rows ~= 8
+		then
+			return false
+		end
+		p.renovationStage, p.renovationMask, p.schemaVersion = "Painted", finish.masks[1], 12
+		p.jobs.settledSequence, p.jobs.active = job.sequence, nil
+		p.revision += 1
+		return true
 	end
 	local old = job.status
 	job.status = "ReadyForInspection"

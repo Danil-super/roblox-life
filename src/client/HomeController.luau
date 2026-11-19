@@ -343,7 +343,8 @@ function Controller.start(
 		local station, step, offset = Sites.station(room, kind)
 		local courierStep = Sites.deliveryStep(kind, step)
 		if
-			not station
+			(kind == "Renovation" and step == "Painting")
+			or not station
 			or not step
 			or not offset
 			or (workshopStep ~= nil and step ~= workshopStep and not courierStep)

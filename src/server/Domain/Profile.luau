@@ -42,7 +42,8 @@ export type Profile = {
 	doorsRepaired: number?,
 	movesCompleted: number?,
 	starterVehicle: ("Bike" | "Scooter")?,
-	renovationStage: ("Materials" | "Delivered")?,
+	renovationStage: ("Materials" | "Delivered" | "Painted")?,
+	renovationMask: string?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -238,6 +239,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"movesCompleted",
 		"starterVehicle",
 		"renovationStage",
+		"renovationMask",
 		"userId",
 		"revision",
 		"wallet",
@@ -252,7 +254,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 11) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 12) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -291,7 +293,21 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			return nil, "Corrupt"
 		end
 	end
-	if version == 11 then
+	if version == 12 then
+		local mask = root.renovationMask
+		if
+			root.renovationStage ~= "Painted"
+			or type(mask) ~= "string"
+			or #mask ~= 96
+			or not string.match(mask, "^[01]+$")
+			or select(2, string.gsub(mask, "1", "")) < 77
+		then
+			return nil, "Corrupt"
+		end
+		profile.renovationStage, profile.renovationMask = "Painted", mask
+	elseif root.renovationMask ~= nil then
+		return nil, "Corrupt"
+	elseif version == 11 then
 		if root.renovationStage ~= "Materials" and root.renovationStage ~= "Delivered" then
 			return nil, "Corrupt"
 		end
@@ -422,6 +438,12 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			or job.sequence ~= profile.jobs.issuedSequence
 			or type(job.status) ~= "string"
 			or not statuses[job.status]
+		then
+			return nil, "Corrupt"
+		end
+		if
+			job.templateId == "paint-nook-v1"
+			and (profile.renovationStage ~= "Delivered" or job.status == "Completed")
 		then
 			return nil, "Corrupt"
 		end

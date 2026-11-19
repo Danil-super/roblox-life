@@ -3,6 +3,7 @@ export type Size = { width: number, height: number }
 local layouts: { [string]: { Size } } = {
 	["paint-tutorial-v1"] = { { width = 12, height = 8 } },
 	["paint-room-v1"] = { { width = 12, height = 8 } },
+	["paint-nook-v1"] = { { width = 6, height = 6 } },
 	["paint-mint-v1"] = { { width = 8, height = 8 } },
 	["paint-rose-v1"] = { { width = 8, height = 9 } },
 	["paint-duo-v1"] = { { width = 16, height = 8 }, { width = 8, height = 8 } },
@@ -17,6 +18,9 @@ for _, layout in layouts do
 end
 table.freeze(layouts)
 local Geometry = {}
+function Geometry.primaryX(templateId: string?): number
+	return if templateId == "paint-nook-v1" then 11.25 else 0
+end
 function Geometry.layout(templateId: string?): { Size }?
 	return if templateId then layouts[templateId] else nil
 end

@@ -811,6 +811,7 @@ function Controller.start(
 			end
 		end)
 	end
+	local inspectingNook = false
 	stateEvent.OnClientEvent:Connect(function(s: Types.Snapshot)
 		local old = state
 		if old == nil or old.phase ~= s.phase then
@@ -826,6 +827,12 @@ function Controller.start(
 			end)
 		end
 		state = s
+		if s.available then
+			if inspectingNook and s.phase == "Offer" and s.jobId == "" then
+				homeAction("Renovation")
+			end
+			inspectingNook = s.contractId == "paint-nook-v1" and s.phase == "Ready"
+		end
 		painter.update(s)
 		if s.phase == "Inspect" and old and (old.phase == "Offer" or old.phase == "Completed") then
 			hidePanels()

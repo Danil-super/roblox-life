@@ -1,6 +1,8 @@
 --!strict
 local Profiles = require("./ProfileService")
 local Profile = require("./Domain/Profile")
+local Jobs = require("./Domain/Jobs")
+local HttpService = game:GetService("HttpService")
 local World = require("./World")
 local Scene = require("./CourierScene")
 local OwnerPrompt = require("./OwnerPrompt")
@@ -106,8 +108,13 @@ function Service.attach(
 		end
 	end
 	sync = function(saved)
-		local nextPhase = if saved.renovationStage == "Delivered"
-			then "Delivered"
+		local job = saved.jobs.active
+		local busy = job ~= nil and job.status ~= "Completed" and job.status ~= "Abandoned"
+		local nextPhase = if saved.renovationStage == "Painted"
+			then "Painted"
+			elseif saved.renovationStage == "Delivered" then (if busy and job
+				then (if job.templateId == "paint-nook-v1" then "Painting" else "Busy")
+				else "Delivered")
 			elseif saved.renovationStage ~= "Materials" then "Offer"
 			elseif carry and carry == owner.Character then "Carry"
 			else "Collect"
@@ -152,18 +159,30 @@ function Service.attach(
 			end)
 		else
 			carry = nil
-			cargo(pad.CFrame * CFrame.new(0, 0.46, 0), nil)
-			-- Paint and mounting supplies become visible once the delivery is saved.
-			for i = 1, 2 do
-				local tin = part(
-					"PaintTin",
-					Vector3.new(0.58, 0.52, 0.52),
-					pad.Position + Vector3.new(0.65 + i * 0.42, 0.35, 0.4),
-					if i == 1 then cream else teal,
-					Enum.Material.Metal
-				)
-				tin.Shape = Enum.PartType.Cylinder
-				tin.Orientation = Vector3.new(0, 0, 90)
+			if not site:FindFirstChild("PaintTin") then
+				cargo(pad.CFrame * CFrame.new(0, 0.46, 0), nil)
+				-- Paint and mounting supplies become visible once the delivery is saved.
+				for i = 1, 2 do
+					local tin = part(
+						"PaintTin",
+						Vector3.new(0.58, 0.52, 0.52),
+						pad.Position + Vector3.new(0.65 + i * 0.42, 0.35, 0.4),
+						if i == 1 then cream else teal,
+						Enum.Material.Metal
+					)
+					tin.Shape = Enum.PartType.Cylinder
+					tin.Orientation = Vector3.new(0, 0, 90)
+				end
+			end
+			if phase == "Delivered" then
+				action = prompt(pad, "nookStartPaint", "nookRoom", false, function(hum)
+					local id = HttpService:GenerateGUID(false)
+					profiles.change(owner, function(candidate)
+						return Jobs.startNook(candidate, id)
+					end, function()
+						return near(pad) == hum and phase == "Delivered"
+					end)
+				end)
 			end
 		end
 	end

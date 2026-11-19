@@ -159,12 +159,31 @@ function Service.start(profiles: ProfileService.API): ()
 				ctx.renovation(p)
 			end
 		end
+		local room = ctx.room
+		assert(room, "Workplace missing after creation")
+		if
+			p.renovationMask
+			and ctx.wallFinish
+			and not room.model:FindFirstChild("ReadingNookWall")
+		then
+			local floor = room.model:FindFirstChild("Floor")
+			assert(floor and floor:IsA("BasePart"), "Reading nook floor missing")
+			local panel = Instance.new("Part")
+			panel.Name = "ReadingNookWall"
+			ClientScene.fitPrimary(panel, floor, "paint-nook-v1")
+			panel.Anchored, panel.CanCollide, panel.CanTouch, panel.CanQuery =
+				true, false, false, false
+			panel.Parent = room.model
+			ctx.wallFinish.nook(panel, p.renovationMask)
+			if not job or job.status == "Abandoned" then
+				ClientScene.configureWalls(room.model, false, nil)
+			end
+		end
 		if not job or job.status == "Abandoned" then
+			ctx.work = nil
 			return
 		end
 		local contract = EconomyConfig.contracts[job.templateId]
-		local room = ctx.room
-		assert(room, "Workplace missing after creation")
 		local walls = ClientScene.configureWalls(
 			room.model,
 			contract ~= nil and contract.secondaryColorId ~= nil,
@@ -319,6 +338,7 @@ function Service.start(profiles: ProfileService.API): ()
 			preparedCount = if work then Painting.preparedCount(work) else 0,
 			reward = if job and job.receipt
 				then job.receipt.dollarsDelta
+				elseif job and job.templateId == "paint-nook-v1" then 0
 				elseif reward then reward.dollars
 				else EconomyConfig.rewards["paint-tutorial-v1"].dollars,
 			result = if p
@@ -379,7 +399,16 @@ function Service.start(profiles: ProfileService.API): ()
 			send(player, ctx, "TooFar", nil)
 			return
 		end
-		send(player, ctx, nil, Dialogue.describe(contract.clientKey, phase))
+		send(
+			player,
+			ctx,
+			nil,
+			Dialogue.describe(
+				contract.clientKey,
+				phase,
+				job ~= nil and job.templateId == "paint-nook-v1"
+			)
+		)
 	end
 	local function changed(player: Player): ()
 		local ctx = contextFor(player)
@@ -605,7 +634,9 @@ function Service.start(profiles: ProfileService.API): ()
 					and eligible(player, ctx)
 			end)
 			ctx.saving = false
-			if ok and ctx.wall then
+			if ok and job.templateId == "paint-nook-v1" then
+				ensure(player, ctx)
+			elseif ok and ctx.wall then
 				ctx.wall.Color =
 					Color3.new(table.unpack(Config.palette[work.config.colorId] or Config.color))
 			end

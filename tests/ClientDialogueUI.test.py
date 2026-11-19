@@ -51,6 +51,10 @@ s=table.clone(s);s.phase="SurfaceReady";s.count=84;s.near=true;s.conversation=Di
 assert(details.Text:find("1 / 2",1,true) and not details.Text:find("Requested colour",1,true),"Intermediate dialogue advertised old colour as next task")
 clicked();clicked();assert(#requests==2 and requests[2]=="nextSurface" and not panel.Visible,"Intermediate dialogue duplicated transition or paid reward")
 s=table.clone(s);s.phase="Ready";render(s);assert(touchUp.Visible and touchUp.Active and action.Active and line.Text:find("12",1,true))
+s.contractId="paint-nook-v1";s.count=96;render(s)
+assert(line.Text:find("sign off",1,true) and details.Text:find("whole project",1,true),"Project inspection advertised a separate payout")
+s.phase="Inspect";render(s);assert(line.Text:find("books",1,true),"Project brief lost on sync")
+s.phase="Ready";s.count=84
 s.reward=350;s.contractId="rose";s.surfaceTotal=1
 s.offers={{id="other",reward=350,perfectBonus=900},{id="rose",reward=350,perfectBonus=70}}
 for _,language in {"ru","en"} do

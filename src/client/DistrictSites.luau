@@ -53,10 +53,13 @@ local movingSteps = {
 	},
 }
 local nookSteps = {
+	Busy = { group = "Delivery", part = "", label = "nookRoom", action = "nookBusy" },
+	Painting = { group = "Delivery", part = "", label = "nookRoom", action = "nookPainting" },
+	Painted = { group = "Delivery", part = "", label = "nookRoom", action = "nookPainted" },
 	Offer = { group = "Brief", part = "", label = "nookRoom", action = "nookAccept" },
 	Collect = { group = "Depot", part = "Plate", label = "nookDepot", action = "nookLift" },
 	Carry = { group = "Delivery", part = "", label = "nookRoom", action = "nookDeliver" },
-	Delivered = { group = "Delivery", part = "", label = "nookRoom", action = "nookDelivered" },
+	Delivered = { group = "Delivery", part = "", label = "nookRoom", action = "nookStartPaint" },
 }
 function Sites.deliveryStep(kind: string, stage: unknown)
 	if type(stage) ~= "string" then

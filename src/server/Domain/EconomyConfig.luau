@@ -22,6 +22,15 @@ local contracts: {
 	},
 } =
 	{
+		["paint-nook-v1"] = {
+			titleKey = "districtCardRenovation",
+			briefKey = "nookStartPaint",
+			clientKey = "residentNina",
+			roomStyle = "intro",
+			colorId = "mint",
+			minXP = 0,
+			offered = false,
+		},
 		["paint-sunroom-v1"] = {
 			titleKey = "contractSunroom",
 			briefKey = "briefSunroom",

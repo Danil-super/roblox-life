@@ -6,7 +6,13 @@ local Config = require("../src/shared/PaintConfig")
 local function fresh(id: string): Painting.State
 	return Painting.new(id, "wall-first", 0, Config, { primary = "mint", secondary = "rose" })
 end
-local function paint(s: Painting.State, at: number, color: string, wide: boolean?): ()
+local function paint(
+	s: Painting.State,
+	at: number,
+	color: string,
+	wide: boolean?,
+	rows: number?
+): ()
 	if s.phase == "Inspect" then
 		assert(Painting.step(s, "inspect", nil, at, true))
 		assert(Painting.step(s, "prepare", nil, at, true))
@@ -16,7 +22,7 @@ local function paint(s: Painting.State, at: number, color: string, wide: boolean
 	end
 	assert(Painting.step(s, "choose", color, at, true))
 	local sequence = 0
-	for row = 0, 7 do
+	for row = 0, (rows or 8) - 1 do
 		for col = 0, 11 do
 			sequence += 1
 			assert(
@@ -162,3 +168,101 @@ for _, second in { "mint", "", string.rep("x", 33) } do
 	end)
 	assert(not valid, "Invalid second colour accepted")
 end
+
+local nook = Profile.new(4)
+assert(not Jobs.startNook(nook, "early"), "Paint started before supply delivery")
+nook.onboarding = { completed = true, step = "DONE" }
+assert(
+	Profile.advanceRenovation(nook, "Materials") and Profile.advanceRenovation(nook, "Delivered"),
+	"Materials delivery failed"
+)
+assert(
+	not Jobs.accept(nook, "offer", "paint-nook-v1"),
+	"District paint leaked into ordinary offers"
+)
+assert(
+	Jobs.accept(nook, "regular") and not Jobs.startNook(nook, "replacement"),
+	"Active work displaced"
+)
+assert(
+	Jobs.cancel(nook, "regular") and Jobs.startNook(nook, "aborted"),
+	"Could not start project after ordinary job"
+)
+assert(
+	Jobs.cancel(nook, "aborted") and Jobs.startNook(nook, "fresh"),
+	"Cancelled project lost its supplies"
+)
+local coat = Painting.new(
+	"fresh",
+	"nook-wall",
+	0,
+	Config,
+	{ primary = "mint" },
+	{ { width = 6, height = 6 } }
+)
+assert(not Jobs.submit(nook, coat, 1, true), "Unpainted nook accepted")
+paint(coat, 1, "mint", false, 7)
+assert(not Jobs.submit(nook, coat, 60, false), "Nook accepted from afar")
+assert(
+	Jobs.submit(nook, coat, 60, true) and not Jobs.submit(nook, coat, 61, true),
+	"Wall submission must advance once"
+)
+local checkpoint = Profile.copy(nook)
+assert(
+	checkpoint.schemaVersion == 12
+		and checkpoint.renovationStage == "Painted"
+		and checkpoint.renovationMask == Painting.mask(coat)
+		and string.find(checkpoint.renovationMask :: string, "0", 1, true),
+	"Persisted finish lost gaps"
+)
+assert(
+	not Jobs.startNook(checkpoint, "again")
+		and checkpoint.jobs.active == nil
+		and checkpoint.wallet.dollars == 0
+		and checkpoint.jobs.completedCount == 0
+		and checkpoint.progression.xp == 0
+		and checkpoint.progression.paintingXP == 0
+		and #checkpoint.recentOperations == 0,
+	"Project wall paid a separate reward"
+)
+assert(
+	Jobs.accept(checkpoint, "ordinary")
+		and Profile.copy(checkpoint).renovationMask == nook.renovationMask,
+	"Another job erased finish"
+)
+checkpoint.renovationMask = string.rep("0", 96)
+assert(Profile.decode(checkpoint, 4) == nil, "Empty persisted finish counted as painted")
+print(
+	"Reading nook: guarded start, ordinary contracts, cancel/retry, real roller, partial mask reload, no intermediate payment"
+)
+
+assert(
+	rejoin.transact(function(candidate)
+		candidate.onboarding = { completed = true, step = "DONE" }
+		return Profile.advanceRenovation(candidate, "Materials")
+			and Profile.advanceRenovation(candidate, "Delivered")
+			and Jobs.startNook(candidate, coat.jobId)
+	end),
+	"Could not start the project on a returning painter"
+)
+failAfter = true
+assert(not rejoin.transact(function(candidate)
+	return Jobs.submit(candidate, coat, 1004, true)
+end) and rejoin.read() == nil, "Lost response exposed an unconfirmed wall")
+failAfter = false
+assert(rejoin.retry() and rejoin.close(), "Wall checkpoint did not reconcile")
+local returning = Store.new(adapter, 3, "nook-rejoin", function(): number
+	return 1005
+end, 60)
+assert(returning.load(), "Painted room could not reopen")
+local restored = returning.read()
+assert(
+	restored
+		and restored.renovationMask == Painting.mask(coat)
+		and restored.wallet.dollars == loaded.wallet.dollars
+		and restored.progression.xp == loaded.progression.xp
+		and restored.jobs.completedCount == loaded.jobs.completedCount
+		and restored.jobs.active == nil,
+	"Re-entering changed the accepted wall or its accounting"
+)
+print("Reading nook: ambiguous final write, retry, release and new server restore the same finish")
