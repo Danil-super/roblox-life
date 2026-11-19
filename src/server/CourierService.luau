@@ -26,6 +26,9 @@ function Service.start(profiles: Profiles.API)
 		local address = baseAddress
 		local folder = Instance.new("Folder")
 		folder:SetAttribute("Address", address)
+		if moving then
+			folder:SetAttribute("Rent", Move.rent)
+		end
 		folder.Name, folder.Parent = kind, home.model
 		local depot = Scene.post(
 			folder,

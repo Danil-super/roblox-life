@@ -18,6 +18,7 @@ function Service.attach(
 	room: World.Home
 ): (Profile.Profile) -> ()
 	local site = Instance.new("Folder")
+	site:SetAttribute("OfferPay", Config.nookPay.dollars)
 	site.Name, site.Parent = "Renovation", home.model
 	local near, prompt = OwnerPrompt.bind(profiles, owner, home, site, "RenovationAction")
 	local function part(

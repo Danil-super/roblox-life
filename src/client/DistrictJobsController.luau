@@ -35,14 +35,19 @@ function District.start(
 	list.BackgroundTransparency, list.BorderSizePixel, list.ScrollBarThickness, list.CanvasSize, list.Parent =
 		1, 0, 4, UDim2.fromOffset(0, 370), page
 	local back = button(page, "Back")
-	back.Position, back.Size = UDim2.new(0, 16, 1, -54), UDim2.new(1, -32, 0, 44)
+	back.Position, back.Size = UDim2.new(0, 16, 1, -54), UDim2.new(0.5, -20, 0, 44)
+	local sort = button(page, "Sort")
+	sort.Position, sort.Size = UDim2.new(0.5, 4, 1, -54), back.Size
+	local byPay = false
 	local kinds: { Sites.Kind } = { "Workshop", "Courier", "Repair", "Moving", "Renovation" }
 	local cards: { [string]: TextButton } = {}
-	local function terms(kind: string): (string?, string?)
+	local order: { number } = {}
+	local amounts: { number } = {}
+	local function terms(kind: string): (string?, string?, number?)
 		local homes = workspace:FindFirstChild("Homes")
 		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
 		if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
-			return nil, nil
+			return nil, nil, nil
 		end
 		if kind == "Courier" or kind == "Moving" or kind == "Renovation" then
 			local part, stage = Sites.station(room, kind)
@@ -51,7 +56,16 @@ function District.start(
 			if (kind == "Courier" or kind == "Moving") and depot and part then
 				local address, pay = depot:GetAttribute("Address"), depot:GetAttribute("OfferPay")
 				if type(address) == "number" and type(pay) == "number" then
-					return "$" .. pay .. " · №" .. address,
+					local price = "$" .. pay .. " · №" .. address
+					if kind == "Moving" and not info then
+						local rent = depot:GetAttribute("Rent")
+						if type(rent) ~= "number" then
+							return nil, nil, nil
+						end
+						price =
+							string.format(t("districtMoveQuote"), address, pay + rent, rent, pay)
+					end
+					return price,
 						if info
 							then t(info.action)
 							elseif depot:GetAttribute("Tall") then t("moveWardrobe")
@@ -61,52 +75,60 @@ function District.start(
 									else "courierSort"
 							)
 							elseif depot:GetAttribute("Fragile") then t("courierCeramics")
-							else nil
+							else nil,
+						pay
 				end
-				return nil, nil
+				return nil, nil, nil
 			end
-			if kind == "Renovation" and info and part then
-				return t("nookProject"), t(info.action)
+			if kind == "Renovation" and info and part and depot then
+				if stage == "Completed" then
+					return t("nookProject"), t(info.action), 0
+				end
+				local pay = depot:GetAttribute("OfferPay")
+				if type(pay) == "number" then
+					return "$" .. pay, t(info.action), pay
+				end
 			end
 		end
 		if kind == "Repair" or kind == "Workshop" then
 			local station, stage = Sites.station(room, kind)
 			if not station then
-				return nil, nil
+				return nil, nil, nil
 			end
 			local nextAction = Sites.workAction(room, kind, stage)
 			if not nextAction and not Sites.canStart(room, kind) then
-				return nil, nil
+				return nil, nil, nil
 			end
 			if kind == "Repair" then
 				local door = room:FindFirstChild("RepairDoor")
 				local pay = if door then door:GetAttribute("OfferPay") else nil
-				return if type(pay) == "number" then "$" .. pay else nil,
-					if nextAction
-						then t(nextAction)
-						elseif door and door:GetAttribute("Paired") then t("doorPairBrief")
-						else nil
-			end
-			if nextAction then
+				if type(pay) == "number" then
+					return "$" .. pay,
+						if nextAction
+							then t(nextAction)
+							elseif door and door:GetAttribute("Paired") then t("doorPairBrief")
+							else nil,
+						pay
+				end
+			elseif nextAction then
 				local bench = room:FindFirstChild("StoolBench")
 				local quote = if bench then bench:GetAttribute("Quote") else nil
-				return if type(quote) == "number" then "$" .. quote else nil, t(nextAction)
+				if type(quote) == "number" then
+					return "$" .. quote, t(nextAction), quote
+				end
+			else
+				local lo, hi = rates:GetAttribute("WorkshopMin"), rates:GetAttribute("WorkshopMax")
+				if type(lo) == "number" and type(hi) == "number" then
+					return "$" .. lo .. "–$" .. hi, nil, lo
+				end
 			end
-			local lo, hi = rates:GetAttribute("WorkshopMin"), rates:GetAttribute("WorkshopMax")
-			return if type(lo) == "number" and type(hi) == "number"
-				then "$" .. lo .. "–$" .. hi
-				else nil,
-				nil
 		end
-		if not Sites.canStart(room, kind) then
-			return nil, nil
-		end
-		local pay = rates:GetAttribute(kind .. "Pay")
-		return if type(pay) == "number" then "$" .. pay else nil, nil
+		return nil, nil, nil
 	end
 	for index, kind in kinds do
+		order[index] = index
 		local b = button(list, kind)
-		b.Position, b.Size = UDim2.fromOffset(8, (index - 1) * 74), UDim2.new(1, -16, 0, 68)
+		b.Size = UDim2.new(1, -16, 0, 68)
 		cards[kind] = b
 		b.Activated:Connect(function()
 			if jobs.Visible and page.Visible and eligible() and terms(kind) then
@@ -128,9 +150,11 @@ function District.start(
 			return
 		end
 		title.Text, back.Text = t("districtJobs"), t("districtBack")
-		for _, kind in kinds do
+		sort.Text = t(if byPay then "offersByPay" else "districtByWork")
+		for index, kind in kinds do
 			local b = cards[kind]
-			local pay, step = terms(kind)
+			local pay, step, amount = terms(kind)
+			amounts[index] = amount or -1
 			b.Text = t("districtCard" .. kind)
 				.. "\n"
 				.. (
@@ -141,7 +165,23 @@ function District.start(
 			b.Active, b.AutoButtonColor, b.BackgroundTransparency =
 				pay ~= nil, pay ~= nil, if pay then 0 else 0.55
 		end
+		table.sort(order, function(a, b)
+			if byPay and amounts[a] ~= amounts[b] then
+				return amounts[a] > amounts[b]
+			end
+			return a < b
+		end)
+		for row, index in order do
+			cards[kinds[index]].Position = UDim2.fromOffset(8, (row - 1) * 74)
+		end
 	end
+	sort.Activated:Connect(function()
+		if jobs.Visible and page.Visible and eligible() then
+			byPay = not byPay
+			list.CanvasPosition = Vector2.zero
+			render()
+		end
+	end)
 	open.Activated:Connect(function()
 		if jobs.Visible and open.Visible and eligible() then
 			page.Visible = true

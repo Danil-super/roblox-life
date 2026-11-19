@@ -24,7 +24,7 @@ local Instance={new=function(kind)
  return node
 end}
 local function child(parent,kind,name)local node=Instance.new(kind);node.Parent,node.Name=parent,name;return node end
-local UDim2={new=function()return {} end,fromScale=function()return {} end,fromOffset=function()return {} end}
+local UDim2={new=function()return {} end,fromScale=function()return {} end,fromOffset=function(x,y)return {X=x,Y=y} end}
 local Vector2={new=function()return {} end,zero={}}
 local Vector3={new=function(x,y,z)return {X=x,Y=y,Z=z} end}
 local Color3={fromRGB=function()return {} end}
@@ -53,7 +53,7 @@ local rates=Instance.new("RemoteEvent");local stateEvent=rates
 server = (root / "src/server/JobService.luau").read_text()
 rates = server[server.index("\tlocal minPay, maxPay"):server.index("\n\tlocal contexts:")]
 checks += "\nlocal EconomyConfig=Config\n" + rates + """
-moving.attrs.OfferPay=120;courier.attrs.OfferPay=45
+moving.attrs.Rent=require("../src/server/Domain/MovingJob").rent;nook.attrs.OfferPay=Config.nookPay.dollars;moving.attrs.OfferPay=120;courier.attrs.OfferPay=45
 local player=Instance.new("Player");player.UserId=1;player.attrs.OnboardingStep="PLACE"
 local lang,ready,selected="en",true,{}
 local function t(k)return Strings.text(lang,k) end
@@ -62,6 +62,26 @@ local open=jobs:FindFirstChild("District");local page=jobs:FindFirstChild("Distr
 local list=page:FindFirstChild("List");local function card(k)return list:FindFirstChild(k)end
 render();open.click();assert(not open.Visible and not page.Visible,"Directory opened before DONE")
 player.attrs.OnboardingStep="DONE";render();open.click();assert(page.Visible)
+local sort=page:FindFirstChild("Sort")
+local function order(expected)
+ for row,kind in expected do assert(card(kind).Position.Y==(row-1)*74,kind.." row "..row) end
+end
+order({"Workshop","Courier","Repair","Moving","Renovation"})
+sort.click();order({"Renovation","Moving","Repair","Workshop","Courier"})
+for _,locale in {"ru","en"} do
+ lang=locale;render()
+ assert(card("Moving").Text:find(string.format(t("districtMoveQuote"),201,150,30,120),1,true))
+ assert(card("Renovation").Text:find("$360",1,true) and sort.Text==t("offersByPay"))
+end
+moving.attrs.OfferPay=50;render();order({"Renovation","Repair","Workshop","Moving","Courier"})
+assert(card("Moving").Text:find(string.format(t("districtMoveQuote"),201,80,30,50),1,true),"Ranked by gross rental price")
+moving.attrs.OfferPay=120
+nook.attrs.Phase="Completed";render();order({"Moving","Repair","Workshop","Courier","Renovation"})
+assert(card("Renovation").Active and not card("Renovation").Text:find("$",1,true))
+moving.attrs.Rent=nil;render();order({"Repair","Workshop","Courier","Renovation","Moving"})
+assert(not card("Moving").Active);moving.attrs.Rent=30
+courier.attrs.OfferPay=65;render();order({"Moving","Courier","Repair","Workshop","Renovation"})
+courier.attrs.OfferPay=45;nook.attrs.Phase="Offer";sort.click();order({"Workshop","Courier","Repair","Moving","Renovation"})
 for _,locale in {"ru","en"} do
  lang=locale;render()
  for k,price in {Workshop="$55–$85",Repair="$65",Courier="$45",Moving="$120"} do
