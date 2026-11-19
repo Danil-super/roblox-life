@@ -146,6 +146,8 @@ local assemblyPay: { [string]: { dollars: number, cleanBonus: number, xp: number
 for _, pay in assemblyPay do
 	table.freeze(pay)
 end
+local parcel = table.freeze({ dollars = 45, xp = 10, fragile = false })
+local ceramics = table.freeze({ dollars = 65, xp = 15, fragile = true })
 return table.freeze({
 	perfectTipPercent = 20,
 	assemblyPay = table.freeze(assemblyPay),
@@ -154,7 +156,9 @@ return table.freeze({
 	careerXPPerLevel = 100,
 	pairedDoorPay = table.freeze({ dollars = 100, xp = 25 }),
 	doorPay = table.freeze({ dollars = 65, xp = 15 }),
-	parcelPay = table.freeze({ dollars = 45, xp = 10 }),
+	parcelTerms = function(sequence: number)
+		return if sequence % 2 == 0 then ceramics else parcel
+	end,
 	maxDollars = 1000000000,
 	maxItems = 256,
 	maxRecentOperations = 64,

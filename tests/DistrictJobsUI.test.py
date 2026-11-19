@@ -53,6 +53,7 @@ local rates=Instance.new("RemoteEvent");local stateEvent=rates
 server = (root / "src/server/JobService.luau").read_text()
 rates = server[server.index("\tlocal minPay, maxPay"):server.index("\n\tlocal contexts:")]
 checks += "\nlocal EconomyConfig=Config\n" + rates + """
+courier.attrs.OfferPay=45
 local player=Instance.new("Player");player.UserId=1;player.attrs.OnboardingStep="PLACE"
 local lang,ready,selected="en",true,{}
 local function t(k)return Strings.text(lang,k) end
@@ -76,6 +77,8 @@ for _,locale in {"ru","en"} do
   b.click();assert(selected[#selected]=="Renovation")
  end
 end
+courier.attrs.Fragile=true;courier.attrs.OfferPay=65
+for _,locale in {"en","ru"} do lang=locale;render();assert(card("Courier").Text:find("$65",1,true) and card("Courier").Text:find(t("courierCeramics"),1,true)) end
 door.attrs.Phase="Paid";door.attrs.OfferPay=100;door.attrs.Paired=true
 for _,locale in {"en","ru"} do lang=locale;render();assert(card("Repair").Text:find("$100",1,true) and card("Repair").Text:find(t("doorPairBrief"),1,true))end
 for _,locale in {"ru","en"} do
@@ -97,7 +100,7 @@ for _,locale in {"en","ru"} do
  for stage,target in {OwnCarry=privateRack,OwnMount=privateSeat} do
   courier.attrs.RouteStage=stage;render();assert(Sites.station(room,"Courier")==target and card("Courier").Active,"Route pointed to fleet vehicle")
  end
- for stage,action in {Pickup="courierPickup",Carry="courierStrap",Mount="courierMount",Ride="courierPedal",Unload="courierUnload",Handover="courierSubmit"} do
+ for stage,action in {Pack="courierPack",Pickup="courierPickup",Carry="courierStrap",Mount="courierMount",Ride="courierPedal",Unload="courierUnload",Handover="courierSubmit"} do
   courier.attrs.RouteStage=stage;render();local b=card("Courier")
   assert(b.Active and b.Text:find(t(action),1,true) and b.Text:find("№104",1,true));b.click();assert(selected[#selected]=="Courier")
  end

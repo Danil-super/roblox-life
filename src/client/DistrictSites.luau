@@ -3,6 +3,7 @@ local Sites = {}
 export type Kind = "Workshop" | "Courier" | "Repair" | "Moving" | "Renovation"
 type Step = { group: string, part: string, label: string, action: string }
 local courierSteps: { [string]: Step } = {
+	Pack = { group = "Pickup", part = "Plate", label = "districtCourier", action = "courierPack" },
 	Pickup = {
 		group = "Pickup",
 		part = "Plate",

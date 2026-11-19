@@ -44,6 +44,21 @@ for _, fault in { "counter", "subject", "version", "serial" } do
 	end
 	assert(Profile.decode(invalid, 814) == nil, "Invalid parcel receipt accepted: " .. fault)
 end
+local second = Profile.copy(p)
+assert(Economy.deliverParcel(second, 2, 101), "Ceramics delivery missing")
+assert(second.wallet.dollars == 110 and second.progression.xp == 25, "Incorrect ceramics reward")
+assert(not Economy.deliverParcel(Profile.copy(second), 2, 102), "Reload paid twice")
+assert(
+	Economy.deliverParcel(second, 3, 103) and second.wallet.dollars == 155,
+	"Third parcel did not return to base pay"
+)
+local old = Profile.copy(second)
+old.recentOperations[2].dollarsDelta, old.recentOperations[2].xpDelta = 45, 10
+old.wallet.dollars, old.progression.xp = 135, 30
+assert(
+	Profile.decode(old, 814) and not Economy.deliverParcel(old, 2, 104),
+	"Legacy delivery read or replay failed"
+)
 for i = 2, Config.maxRecentOperations + 2 do
 	assert(Economy.deliverParcel(saved, i, 110 + i), "Later delivery failed")
 end
@@ -52,7 +67,7 @@ assert(
 	"Receipt eviction permitted another payout"
 )
 local full = Profile.copy(p)
-full.wallet.dollars = Config.maxDollars
+full.wallet.dollars = Config.maxDollars - 64
 assert(
 	not Economy.deliverParcel(full, 2, 201) and full.parcelsDelivered == 1,
 	"Wallet overflow advanced delivery"

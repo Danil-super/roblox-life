@@ -60,9 +60,8 @@ function Service.start(profiles: Profiles.API)
 			end
 			seat, rack = fleetSeat, fleetRack
 		end
-		local cargoModel: (Instance, CFrame, BasePart?) -> Model = if moving
-			then Scene.cabinet
-			else Scene.parcel
+		local terms = Config.parcelTerms((profile.parcelsDelivered or 0) + 1)
+		local packingHint = "courierCeramicHint"
 		local handOffset = if moving then CFrame.new(0, -0.7, -2.1) else CFrame.new(0, -0.45, -1.35)
 		local rackOffset = if moving then CFrame.new(0, 1.6, 0) else CFrame.new(0, 0.47, 0)
 		local groundOffset = if moving then CFrame.new(0, -1.5, 1.8) else CFrame.new(0, -2.55, 1.1)
@@ -73,7 +72,7 @@ function Service.start(profiles: Profiles.API)
 			return (if moving then p.movesCompleted else p.parcelsDelivered) or 0
 		end
 		local phase = "Offer"
-		local sequence, epoch = 0, 0
+		local sequence, epoch = count(profile), 0
 		local parcel: Model? = nil
 		local driven, busy = false, false
 		local prompts: { ProximityPrompt } = {}
@@ -87,7 +86,9 @@ function Service.start(profiles: Profiles.API)
 				parcel = nil
 			end
 			if parent and frame then
-				parcel = cargoModel(parent, frame, weld)
+				parcel = if moving
+					then Scene.cabinet(parent, frame, weld)
+					else Scene.parcel(parent, frame, weld, terms.fragile, phase == "Pack")
 			end
 		end
 		local function canReach(actor: Player, target: BasePart): BasePart?
@@ -164,7 +165,7 @@ function Service.start(profiles: Profiles.API)
 			p:SetAttribute("ActionKey", key)
 			p:SetAttribute("CaptionKey", hint)
 			p:SetAttribute("Number", address)
-			p:SetAttribute("Extra", if moving then Move.pay.dollars else Config.parcelPay.dollars)
+			p:SetAttribute("Extra", if moving then Move.pay.dollars else terms.dollars)
 			if moving then
 				p:SetAttribute("Gross", Move.gross)
 				p:SetAttribute("Rent", Move.rent)
@@ -251,6 +252,11 @@ function Service.start(profiles: Profiles.API)
 			publishStage()
 			if phase == "Offer" or phase == "Paid" then
 				releaseRide()
+				if not moving then
+					terms = Config.parcelTerms(sequence + 1)
+					folder:SetAttribute("OfferPay", terms.dollars)
+					folder:SetAttribute("Fragile", terms.fragile)
+				end
 				local function accept(personal: boolean)
 					local current = profiles.read(owner)
 					if not current then
@@ -267,20 +273,23 @@ function Service.start(profiles: Profiles.API)
 						fleetSeat.CFrame = start
 					end
 					sequence = count(current) + 1
+					packingHint = "courierCeramicHint"
 					folder:SetAttribute("TooSmall", nil)
-					phase, driven = if moving then "Rent" else "Pickup", false
+					phase, driven =
+						if moving then "Rent" elseif terms.fragile then "Pack" else "Pickup", false
 					cargo(folder, depot.CFrame * groundOffset, nil)
 					draw()
 				end
-				local hint = if phase == "Paid"
-					then (if moving then "movePaid" else "courierPaid")
+				local hint = if moving and phase == "Paid"
+					then "movePaid"
+					elseif not moving and terms.fragile then "courierCeramicOffer"
 					elseif moving then "moveOffer"
 					else "courierOffer"
 				prompt(depot, if moving then "moveAccept" else "courierAccept", hint, function()
 					accept(false)
 				end)
 				if not moving and home.model:GetAttribute("PersonalRideReady") then
-					prompt(depot, "courierOwnAccept", "courierOffer", function()
+					prompt(depot, "courierOwnAccept", hint, function()
 						accept(true)
 					end, true)
 				end
@@ -303,6 +312,16 @@ function Service.start(profiles: Profiles.API)
 				)
 				prompt(depot, "moveRent", "moveTerms", function()
 					choose("Van")
+				end, true)
+			elseif phase == "Pack" then
+				prompt(depot, "courierPaper", packingHint, function()
+					packingHint = "courierRattle"
+					draw()
+				end)
+				prompt(depot, "courierPad", packingHint, function()
+					phase = "Pickup"
+					cargo(folder, depot.CFrame * groundOffset, nil)
+					draw()
 				end, true)
 			elseif phase == "Pickup" then
 				prompt(

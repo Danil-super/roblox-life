@@ -78,8 +78,32 @@ with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as sc
     subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
 print("PASS courier handover: address, driver, distance, LOS, Saving guard and exact retry")
 
+# Both packing choices go through the same held, owner-only prompt as pickup.
+pack = service.split('elseif phase == "Pack" then', 1)[1].split('elseif phase == "Pickup" then', 1)[0]
+with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
+    script.write("""
+local phase,packingHint="Pack","courierCeramicHint"
+local actions,refreshes,boxes={},0,0
+local folder,depot,groundOffset={},{CFrame=1},1
+local function cargo(parent,_,weld)
+ assert(phase=="Pickup" and parent==folder and weld==nil);boxes+=1
+end
+local function draw()refreshes+=1 end
+local function prompt(target,key,hint,callback,alternate)
+ assert(target==depot and hint==packingHint and (alternate==true)==(key=="courierPad"))
+ actions[key]=callback
+end
+""" + pack + """
+assert(actions.courierPickup==nil)
+actions.courierPaper();assert(phase=="Pack" and packingHint=="courierRattle" and boxes==0)
+actions.courierPad();assert(phase=="Pickup" and boxes==1 and refreshes==2)
+""")
+    script.flush()
+    subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
+print("PASS ceramics packing: two choices, corrective hint and padded pickup")
+
 binding = service[service.index("local function usePersonal("):service.index("draw = function()")]
-release = service[service.index("local function releaseRide("):service.index("local cargoModel:")]
+release = service[service.index("local function releaseRide("):service.index("local terms =")]
 trip_fixture = """
 local function signal()
  local s={}

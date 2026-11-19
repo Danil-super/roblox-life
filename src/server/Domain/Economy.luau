@@ -185,7 +185,7 @@ local function settleService(
 	local pay = if kind == "move"
 		then Config.movingPay
 		elseif door then Repair.pay(sequence)
-		else Config.parcelPay
+		else Config.parcelTerms(sequence)
 	local previous = if kind == "move"
 		then profile.movesCompleted
 		elseif door then profile.doorsRepaired

@@ -47,7 +47,6 @@ function Service.start(profiles: ProfileService.API): ()
 	stateEvent:SetAttribute("WorkshopMin", minPay)
 	stateEvent:SetAttribute("WorkshopMax", maxPay)
 	stateEvent:SetAttribute("MovingPay", EconomyConfig.movingPay.dollars)
-	stateEvent:SetAttribute("CourierPay", EconomyConfig.parcelPay.dollars)
 	local contexts: { [Player]: Context } = {}
 	local talk: (Player, Context) -> ()
 	local preparationChanged: (Player, Context) -> ()

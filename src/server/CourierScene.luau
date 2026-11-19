@@ -25,7 +25,13 @@ local function part(
 	end
 	return p
 end
-function Scene.parcel(parent: Instance, frame: CFrame, weld: BasePart?): Model
+function Scene.parcel(
+	parent: Instance,
+	frame: CFrame,
+	weld: BasePart?,
+	fragile: boolean?,
+	open: boolean?
+): Model
 	local m = Instance.new("Model")
 	m.Name = "Parcel"
 	local box = part(
@@ -47,6 +53,34 @@ function Scene.parcel(parent: Instance, frame: CFrame, weld: BasePart?): Model
 		Enum.Material.SmoothPlastic,
 		box
 	)
+	if fragile then
+		if open then
+			for i = 1, 3 do
+				local plate = part(
+					m,
+					"SidePlate",
+					Vector3.new(0.09, 0.76, 0.76),
+					frame * CFrame.new(0, 0.40 + 0.075 * i, 0) * CFrame.Angles(0, 0, math.pi / 2),
+					if i == 2 then green else Color3.fromRGB(245, 236, 209),
+					Enum.Material.SmoothPlastic,
+					box
+				)
+				plate.Shape = Enum.PartType.Cylinder
+			end
+		else
+			for _, x in { -0.47, 0.47 } do
+				part(
+					m,
+					"FoamGuard",
+					Vector3.new(0.18, 0.88, 1),
+					frame * CFrame.new(x, 0, 0),
+					Color3.fromRGB(229, 233, 217),
+					Enum.Material.Fabric,
+					box
+				)
+			end
+		end
+	end
 	m.Parent = parent
 	return m
 end
