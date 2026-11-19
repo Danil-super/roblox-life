@@ -199,10 +199,16 @@ return{x=p.X-inset.X,y=p.Y-inset.Y}end)()''')
         if state["guide"]:
             self.click("GuidePanel.Close")
 
+    def preview_offer(self, offer_id: str) -> None:
+        self.lua('local list=game.Players.LocalPlayer.PlayerGui.NeighborhoodHUD.JobsPanel.Offers.List;'
+                 'local card=list:FindFirstChild(' + json.dumps(offer_id) + ');assert(card and list.Visible);'
+                 'list.CanvasPosition=Vector2.new(0, math.max(0, card.Position.Y.Offset-10));task.wait(.2)')
+        self.click("JobsPanel.Offers.List." + offer_id, "JobsPanel.AcceptOffer")
+
     def exercise(self) -> dict:
         self.click("Home", "HomePanel")
         self.click("HomePanel.Apps.Jobs", "JobsPanel")
-        self.click("JobsPanel.Offers.List.paint-tutorial-v1", "JobsPanel.AcceptOffer")
+        self.preview_offer("paint-tutorial-v1")
         self.click("JobsPanel.AcceptOffer")
         if self.state()["phase"] != "Inspect":
             raise RuntimeError("Tutorial acceptance was not confirmed")
@@ -248,7 +254,7 @@ return{x=p.X-inset.X,y=p.Y-inset.Y}end)()''')
         self.note("Move / store / reinstall confirmed; one model, $70, no extra editor")
         self.click("InventoryPanel.Back", "HomePanel")
         self.click("HomePanel.Apps.Jobs", "JobsPanel")
-        self.click("JobsPanel.Offers.List.paint-mint-v1", "JobsPanel.AcceptOffer")
+        self.preview_offer("paint-mint-v1")
         self.click("JobsPanel.AcceptOffer")
         self.click("Home", "HomePanel")
         self.click("HomePanel.Apps.Jobs", "JobsPanel")

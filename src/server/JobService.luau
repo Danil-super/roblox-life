@@ -211,7 +211,7 @@ function Service.start(profiles: ProfileService.API): ()
 			ctx.work = Painting.new(job.id, HttpService:GenerateGUID(false), os.clock(), Config, {
 				primary = if contract then contract.colorId else Config.colorId,
 				secondary = if contract then contract.secondaryColorId else nil,
-			}, sizes, contract ~= nil and (contract.minXP or 0) >= 120)
+			}, sizes, contract ~= nil and contract.minXP >= Config.cleaningMinXP)
 			ctx.character = player.Character
 			for _, wall in walls do
 				wall.Color = Color3.fromRGB(145, 148, 140)

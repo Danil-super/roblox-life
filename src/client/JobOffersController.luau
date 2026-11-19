@@ -34,6 +34,7 @@ function Controller.start(
 	local pendingOffer: Types.Offer? = nil
 	local disposed = false
 	local listKey = ""
+	local availableOnly, highestPay = false, false
 	local ancestor = panel:FindFirstAncestorOfClass("ScreenGui")
 	local screen = if ancestor and ancestor:IsA("ScreenGui") then ancestor else nil
 	local root = Instance.new("Frame")
@@ -72,6 +73,18 @@ function Controller.start(
 	progressFill.Name, progressFill.Size = "Fill", UDim2.fromScale(0, 1)
 	progressFill.BackgroundColor3, progressFill.BorderSizePixel, progressFill.ZIndex, progressFill.Parent =
 		accent, 0, 11, progressTrack
+	local render: () -> ()
+	local function option(name: string, right: boolean): TextButton
+		local button = Instance.new("TextButton")
+		button.Name = name
+		button.Position = if right then UDim2.new(0.5, 3, 0, 70) else UDim2.fromOffset(16, 70)
+		button.Size = UDim2.new(0.5, -19, 0, 44)
+		button.TextWrapped, button.TextSize, button.Font = true, 14, Enum.Font.GothamBold
+		button.TextColor3, button.ZIndex, button.Parent = paper, 10, list
+		return button
+	end
+	local filter = option("AvailabilityFilter", false)
+	local sort = option("SortOrder", true)
 	local title = label(details, "Title", 0, 40, 18)
 	local reward = label(details, "Reward", 44, 28, 16)
 	local previewCaption = label(details, "PlanCaption", 78, 24, 13)
@@ -110,7 +123,6 @@ function Controller.start(
 		end
 		return nil
 	end
-	local render: () -> ()
 	render = function(): ()
 		local s = state
 		local visible = target ~= nil
@@ -183,7 +195,11 @@ function Controller.start(
 				end
 			end
 			shape.Text = if layout
-				then string.format(t("paintSurfaceSizes"), table.concat(sizes, " + "))
+				then string.format(t("paintSurfaceSizes"), table.concat(sizes, " + ")) .. "\n" .. t(
+					if offer.requiredXP >= Config.cleaningMinXP
+						then "offerScrapeFirst"
+						else "offerCoverFloor"
+				)
 				else ""
 			locked.Text = if target
 				then t("acceptPendingStatus")
@@ -193,26 +209,62 @@ function Controller.start(
 					math.max(0, offer.requiredXP - experience)
 				)
 		end
+		filter.Text = t(if availableOnly then "offersAvailable" else "offersAll")
+		sort.Text = t(if highestPay then "offersByPay" else "offersByXP")
+		filter.BackgroundColor3 = if availableOnly then accent else color(Theme.colors.surface)
+		sort.BackgroundColor3 = if highestPay then accent else color(Theme.colors.surface)
+		local canBrowse = visible
+			and offer == nil
+			and not target
+			and s ~= nil
+			and s.available
+			and ready()
+		filter.Active, sort.Active = canBrowse, canBrowse
 		local key = language() .. tostring(experience) .. tostring(s ~= nil and s.available)
 		if s and s.offers then
 			for _, o in s.offers do
-				key ..= o.id .. o.reward .. o.xp .. tostring(o.unlocked)
+				key ..= o.id .. ":" .. o.reward .. ":" .. o.xp .. ":" .. o.requiredXP .. tostring(
+					o.unlocked
+				)
 			end
 		end
+		key ..= tostring(availableOnly) .. tostring(highestPay)
 		if key == listKey then
 			return
 		end
 		listKey = key
 		for _, child in list:GetChildren() do
-			if child ~= xpLabel and child ~= progressTrack then
+			if
+				child ~= xpLabel
+				and child ~= progressTrack
+				and child ~= filter
+				and child ~= sort
+			then
 				child:Destroy()
 			end
 		end
-		local offers: { Types.Offer } = if s then s.offers or {} else {}
+		local offers: { Types.Offer } = {}
+		if s and s.offers then
+			for _, o in s.offers do
+				if not availableOnly or o.unlocked then
+					table.insert(offers, o)
+				end
+			end
+		end
+		if highestPay then
+			table.sort(offers, function(a, b)
+				if a.reward ~= b.reward then
+					return a.reward > b.reward
+				end
+				return if a.requiredXP == b.requiredXP
+					then a.id < b.id
+					else a.requiredXP < b.requiredXP
+			end)
+		end
 		for index, o in offers do
 			local b = Instance.new("TextButton")
 			b.Name, b.Position, b.Size =
-				o.id, UDim2.fromOffset(16, 72 + (index - 1) * 112), UDim2.new(1, -32, 0, 104)
+				o.id, UDim2.fromOffset(16, 122 + (index - 1) * 112), UDim2.new(1, -32, 0, 104)
 			b.Text, b.BackgroundColor3, b.ZIndex, b.Parent =
 				"", color(Theme.colors.surface), 9, list
 			local name = label(b, "Title", 8, 36, 16)
@@ -237,6 +289,8 @@ function Controller.start(
 					or not panel.Visible
 					or not root.Visible
 					or not list.Visible
+					or b.Parent ~= list
+					or (screen ~= nil and not screen.Enabled)
 				then
 					return
 				end
@@ -245,7 +299,29 @@ function Controller.start(
 				render()
 			end)
 		end
-		list.CanvasSize = UDim2.fromOffset(0, 72 + #offers * 112)
+		list.CanvasSize = UDim2.fromOffset(0, 122 + #offers * 112)
+	end
+	for _, button in { filter, sort } do
+		button.Activated:Connect(function()
+			if
+				disposed
+				or not button.Active
+				or not ready()
+				or not panel.Visible
+				or not root.Visible
+				or not list.Visible
+				or (screen and not screen.Enabled)
+			then
+				return
+			end
+			if button == filter then
+				availableOnly = not availableOnly
+			else
+				highestPay = not highestPay
+			end
+			list.CanvasPosition = Vector2.zero
+			render()
+		end)
 	end
 	confirm.Activated:Connect(function()
 		local offer = selectedOffer()

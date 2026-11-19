@@ -23,6 +23,7 @@ local config = {
 	rollerRadius = 0.65,
 	wideRollerRadius = 1.25,
 	wideRollerXP = 50,
+	cleaningMinXP = 120,
 	edgeAssist = 0.35,
 	areaPerSecond = 8,
 	areaBurst = 12,

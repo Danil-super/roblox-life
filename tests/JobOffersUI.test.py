@@ -43,7 +43,7 @@ local function find(name)
  for i=#pool,1,-1 do if pool[i].Name==name and not pool[i].Destroyed then return pool[i]end end
  error("Missing GUI "..name)
 end
-local UDim2={fromScale=function()return{}end,fromOffset=function()return{}end,new=function()return{}end}
+local UDim2={fromScale=function()return{}end,fromOffset=function(x,y)return{x=x,y=y}end,new=function()return{}end}
 local Vector2={zero=0}
 local Color3={fromRGB=function()return{}end}
 local Enum={Font={GothamMedium=1,GothamBold=2}}
@@ -68,8 +68,44 @@ checks = r'''
 local api=Controller.start(panel,workBody,back,language,accept,ready)
 assert(#previews==1,"Offer details have no bounded plan renderer")
 local s=snapshot();api.render(s)
+local list,sort,filter=find("List"),find("SortOrder"),find("AvailabilityFilter")
+local function cards()
+ local rows={}
+ for _,v in list:GetChildren() do
+  if string.sub(v.Name,1,6)=="paint-" then table.insert(rows,v) end
+ end
+ table.sort(rows,function(a,b)return a.Position.y<b.Position.y end)
+ local ids={}
+ for _,v in rows do table.insert(ids,v.Name) end
+ return ids
+end
+local oldLocked=find("paint-atelier-v1")
+local base=cards()
+assert(#base==6 and base[1]=="paint-tutorial-v1" and base[6]=="paint-atelier-v1")
+s.offers[1].perfectBonus=9999
+sort.clicked();assert(cards()[1]==base[6] and cards()[6]==base[1],"Conditional tip affected base pay sorting")
+assert(s.offers[1].id==base[1] and s.offers[6].id==base[6],"Sorting changed server snapshot")
+filter.clicked();oldLocked.clicked()
+assert(#cards()==1 and cards()[1]==base[1] and not find("AcceptOffer").Visible,"Stale card opened a hidden offer")
+local player=Profile.new(1);player.progression.paintingXP=50
+s.offers,s.paintingXP=Jobs.offers(player),50;api.render(s)
+assert(#cards()==2 and cards()[1]=="paint-mint-v1","Newly unlocked offer missing")
+list.CanvasPosition=37;local kept=find("paint-mint-v1");api.render(s)
+assert(list.CanvasPosition==37 and kept==find("paint-mint-v1"),"Sync interrupted browsing")
+screenGui.Enabled=false;screenGui.enabledChanged();filter.clicked();sort.clicked()
+screenGui.Enabled=true;screenGui.enabledChanged()
+assert(#cards()==2 and cards()[1]=="paint-mint-v1","Disabled controls changed preferences")
+kept.clicked();filter.clicked();sort.clicked();assert(api.back() and #cards()==2 and cards()[1]=="paint-mint-v1","Details changed list preferences")
+filter.clicked()
+local samePay=s.offers[4].reward
+s.offers[3].reward=samePay
+api.render(s);local tied=cards()
+assert(table.find(tied,base[3])<table.find(tied,base[4]),"Equal pay did not follow skill order")
+sort.clicked();s=snapshot();api.render(s)
+assert(#requests==0 and #cards()==6 and cards()[1]==base[1],"Browsing sent an acceptance")
 for _,locale in {"en","ru"}do
  lang=locale;api.render(s);api.show(nil);find("paint-rose-v1").clicked()
+ assert(string.find(find("SurfaceSize").Text,Strings.text(lang,"offerScrapeFirst"),1,true),"Advanced offer hid scraping requirement")
  assert(find("PerfectTip").Visible and find("PerfectTip").Text==string.format(Strings.text(lang,"perfectTipOffer"),70),"Advanced offer lost potential tip")
  assert(#requests==0,"Viewing tip accepted a job")
  assert(api.back());find("paint-tutorial-v1").clicked();assert(not find("PerfectTip").Visible,"Starter advertised tip")
@@ -83,7 +119,7 @@ find("AcceptOffer").clicked()
 assert(#requests==0 and not find("AcceptOffer").Active,"Locked preview accepted")
 api.show("missing");assert(not find("AcceptOffer").Visible,"Missing offer selected")
 api.show("paint-tutorial-v1");assert(find("AcceptOffer").Active and #requests==0,"Preview auto-accepted")
-assert(find("SurfaceSize").Text==string.format(Strings.text("en","paintSurfaceSizes"),"12×8"),"Job details hid real shape")
+assert(find("SurfaceSize").Text==string.format(Strings.text("en","paintSurfaceSizes"),"12×8").."\n"..Strings.text("en","offerCoverFloor"),"Job details hid real shape")
 local confirm=find("AcceptOffer")
 panel.Visible=false;panel.visibilityChanged();assert(previews[1].offer==nil,"Closed pending details retained the plan");confirm.clicked();assert(#requests==0,"Hidden confirm sent acceptance")
 panel.Visible=true;confirm.clicked();confirm.clicked()
