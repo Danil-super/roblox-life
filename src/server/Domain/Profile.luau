@@ -41,6 +41,7 @@ export type Profile = {
 	parcelsDelivered: number?,
 	doorsRepaired: number?,
 	movesCompleted: number?,
+	starterVehicle: ("Bike" | "Scooter")?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -234,6 +235,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"parcelsDelivered",
 		"doorsRepaired",
 		"movesCompleted",
+		"starterVehicle",
 		"userId",
 		"revision",
 		"wallet",
@@ -248,7 +250,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 9) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 10) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -286,6 +288,14 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		elseif version == firstVersion then
 			return nil, "Corrupt"
 		end
+	end
+	if version == 10 then
+		if root.starterVehicle ~= "Bike" and root.starterVehicle ~= "Scooter" then
+			return nil, "Corrupt"
+		end
+		profile.starterVehicle = root.starterVehicle
+	elseif root.starterVehicle ~= nil then
+		return nil, "Corrupt"
 	end
 	profile.movesCompleted = root.movesCompleted :: number?
 	profile.doorsRepaired = root.doorsRepaired :: number?
@@ -558,6 +568,14 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		end
 	end
 	return profile, nil
+end
+
+function Profile.chooseVehicle(profile: Profile, kind: string): boolean
+	if profile.starterVehicle or (kind ~= "Bike" and kind ~= "Scooter") then
+		return false
+	end
+	profile.starterVehicle, profile.schemaVersion = kind, 10
+	return true
 end
 
 function Profile.copy(profile: Profile): Profile

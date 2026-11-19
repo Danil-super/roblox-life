@@ -36,6 +36,7 @@ function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 			instance:IsA("ProximityPrompt")
 			and (
 				instance.Name == "StoolAction"
+				or instance.Name == "TransportAction"
 				or instance.Name == "CourierAction"
 				or instance.Name == "DoorAction"
 			)

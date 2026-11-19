@@ -169,7 +169,7 @@ local function settleService(
 		return false
 	end
 	if kind == "move" then
-		profile.schemaVersion, profile.movesCompleted = 9, sequence
+		profile.schemaVersion, profile.movesCompleted = math.max(9, profile.schemaVersion), sequence
 	elseif door then
 		profile.schemaVersion, profile.doorsRepaired = math.max(8, profile.schemaVersion), sequence
 	else

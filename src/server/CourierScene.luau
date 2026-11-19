@@ -234,4 +234,43 @@ function Scene.bike(parent: Instance, frame: CFrame): (VehicleSeat, BasePart)
 	model.PrimaryPart, model.Parent = seat, parent
 	return seat, rack
 end
+function Scene.scooter(parent: Instance, frame: CFrame): VehicleSeat
+	local model = Instance.new("Model")
+	model.Name = "Scooter"
+	local seat = Instance.new("VehicleSeat")
+	seat.Name, seat.Size, seat.CFrame = "Saddle", Vector3.new(0.68, 0.24, 0.85), frame
+	seat.Color, seat.Material = rubber, Enum.Material.Leather
+	seat.Anchored, seat.CanTouch, seat.CanCollide, seat.HeadsUpDisplay = true, false, false, false
+	seat.MaxSpeed, seat.Torque, seat.Parent = 0, 0, model
+	local orange = Color3.fromRGB(224, 132, 63)
+	local function panel(
+		name: string,
+		size: Vector3,
+		x: number,
+		y: number,
+		z: number,
+		color: Color3
+	): Part
+		return part(
+			model,
+			name,
+			size,
+			frame * CFrame.new(x, y, z),
+			color,
+			Enum.Material.Metal,
+			seat
+		)
+	end
+	panel("BatteryDeck", Vector3.new(0.77, 0.32, 2.68), 0, -1.55, 0, orange)
+	panel("SeatPost", Vector3.new(0.16, 1.52, 0.16), 0, -0.8, 0.32, steel)
+	panel("Stem", Vector3.new(0.2, 2.8, 0.2), 0, -0.22, -1.29, orange)
+	panel("Bar", Vector3.new(1.58, 0.14, 0.18), 0, 1.12, -1.29, rubber)
+	panel("Headlamp", Vector3.new(0.4, 0.24, 0.15), 0, 0.88, -1.43, gold)
+	for _, z in { -1.40, 1.40 } do
+		local wheel = panel("Wheel", Vector3.new(0.24, 0.92, 0.92), 0, -1.62, z, rubber)
+		wheel.Shape = Enum.PartType.Cylinder
+	end
+	model.PrimaryPart, model.Parent = seat, parent
+	return seat
+end
 return Scene

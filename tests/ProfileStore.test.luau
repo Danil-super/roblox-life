@@ -62,6 +62,59 @@ test("load atomically creates and exclusively locks a fresh profile", function()
 	)
 end)
 
+test("starter choice survives an unknown write, other rewards and reconnect", function()
+	for _, kind in { "Scooter", "Bike" } do
+		local f = fixture()
+		local session = f.new("first")
+		assert(session.load(), "Fresh profile could not load")
+		local legacy = Profile.new(1)
+		assert(
+			Economy.completeMove(legacy, 1, 100) and Profile.copy(legacy).starterVehicle == nil,
+			"Legacy profile lost its free choice"
+		)
+		assert(not Profile.chooseVehicle(legacy, "Van"), "Rental registered as starter vehicle")
+		f.after(true)
+		assert(not session.transact(function(p)
+			return Profile.chooseVehicle(p, kind)
+		end) and not session.read(), "Unknown write must hide unconfirmed gift")
+		f.after(false)
+		assert(session.retry(), "Retry failed")
+		local confirmed = session.read()
+		assert(
+			confirmed
+				and confirmed.starterVehicle == kind
+				and confirmed.wallet.dollars == 0
+				and confirmed.progression.xp == 0,
+			"Free selection changed balance or profession"
+		)
+		assert(
+			not Profile.chooseVehicle(confirmed, if kind == "Bike" then "Scooter" else "Bike"),
+			"Second choice replaced gift"
+		)
+		assert(
+			session.transact(function(p)
+				return Economy.completeMove(p, 1, 101)
+			end),
+			"Move failed after initial choice"
+		)
+		assert(session.close(), "Release failed")
+		local nextSession = f.new("next")
+		assert(nextSession.load(), "Reconnect failed")
+		local reopened = nextSession.read()
+		assert(
+			reopened
+				and reopened.schemaVersion == 10
+				and reopened.starterVehicle == kind
+				and reopened.movesCompleted == 1
+				and reopened.wallet.dollars == 120,
+			"Move downgraded choice or granted twice"
+		)
+		local bad = table.clone(reopened)
+		bad.starterVehicle = nil
+		assert(not Profile.decode(bad, 1), "Missing gift accepted")
+	end
+end)
+
 test("load failures stay closed and retry the same acquisition", function()
 	local f = fixture()
 	local session = f.new("server-a")

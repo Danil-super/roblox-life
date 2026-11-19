@@ -1,6 +1,6 @@
 --!strict
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
+local RoadDrive = require("./RoadDrive")
 local Profiles = require("./ProfileService")
 local Economy = require("./Domain/Economy")
 local Config = require("./Domain/EconomyConfig")
@@ -57,16 +57,11 @@ function Service.start(profiles: Profiles.API)
 		local function count(p: Profile.Profile): number
 			return (if moving then p.movesCompleted else p.parcelsDelivered) or 0
 		end
-		seat:SetAttribute("CourierOwner", owner.UserId)
-		local input = Instance.new("RemoteEvent")
-		input.Name, input.Parent = "RideInput", seat
 		local phase = "Offer"
 		local sequence, epoch = 0, 0
 		local parcel: Model? = nil
 		local driven, busy = false, false
 		local prompts: { ProximityPrompt } = {}
-		local throttle, steer, lastInput, angle = 0, 0, 0, -math.pi / 2
-		local ride: RBXScriptConnection? = nil
 		local function rider(): Humanoid?
 			local hum = seat.Occupant
 			return if hum and hum.Health > 0 and hum.Parent == owner.Character then hum else nil
@@ -209,7 +204,7 @@ function Service.start(profiles: Profiles.API)
 						end
 						sequence = count(current) + 1
 						folder:SetAttribute("TooSmall", nil)
-						seat.CFrame, angle = start, -math.pi / 2
+						seat.CFrame = start
 						phase, driven = if moving then "Rent" else "Pickup", false
 						cargo(folder, depot.CFrame * groundOffset, nil)
 						draw()
@@ -327,7 +322,7 @@ function Service.start(profiles: Profiles.API)
 						if saved and count(saved) == sequence then
 							phase = "Paid"
 							if moving then
-								seat.CFrame, angle = start, -math.pi / 2
+								seat.CFrame = start
 							end
 							cargo(folder, destination.CFrame * groundOffset, nil)
 						end
@@ -336,61 +331,14 @@ function Service.start(profiles: Profiles.API)
 				)
 			end
 		end
-		input.OnServerEvent:Connect(function(actor, forward, turn)
-			if
-				actor ~= owner
-				or phase ~= "Loaded"
-				or not rider()
-				or os.clock() - lastInput < 0.045
-			then
-				return
+		RoadDrive.bind(owner, seat, base, 1, 54, 14, function()
+			return phase == "Loaded"
+		end, function()
+			if (seat.Position - start.Position).Magnitude >= 32 then
+				driven = true
 			end
-			if
-				typeof(forward) ~= "number"
-				or typeof(turn) ~= "number"
-				or not (math.abs(forward) <= 1 and math.abs(turn) <= 1)
-			then
-				return
-			end
-			throttle, steer, lastInput = forward, turn, os.clock()
-		end)
-		seat:GetPropertyChangedSignal("Occupant"):Connect(function()
-			if ride then
-				ride:Disconnect()
-				ride = nil
-			end
-			throttle, steer = 0, 0
-			if rider() and phase == "Loaded" then
-				local elapsed = 0
-				ride = RunService.Heartbeat:Connect(function(dt)
-					elapsed += dt
-					if elapsed < 0.04 then
-						return
-					end
-					local step = math.min(elapsed, 0.1)
-					elapsed = 0
-					if
-						phase ~= "Loaded"
-						or not rider()
-						or owner:GetAttribute("ProfileStatus") ~= "Ready"
-						or os.clock() - lastInput > 0.5
-						or throttle == 0
-					then
-						return
-					end
-					angle -= steer * throttle * 2.2 * step
-					local direction = CFrame.Angles(0, angle, 0)
-					local pos = seat.Position - base + direction.LookVector * (14 * throttle * step)
-					pos = Vector3.new(math.clamp(pos.X, 1, 54), 2.02, math.clamp(pos.Z, 33, 43))
-					seat.CFrame = CFrame.new(base + pos) * direction
-					if (seat.Position - start.Position).Magnitude >= 32 then
-						driven = true
-					end
-					publishStage()
-				end)
-			elseif seat.Occupant then
-				seat.Occupant.Sit = false
-			end
+			publishStage()
+		end, function()
 			if folder.Parent then
 				draw()
 			end
@@ -410,9 +358,6 @@ function Service.start(profiles: Profiles.API)
 		folder.Destroying:Once(function()
 			epoch += 1
 			leaving:Disconnect()
-			if ride then
-				ride:Disconnect()
-			end
 		end)
 		draw()
 	end
