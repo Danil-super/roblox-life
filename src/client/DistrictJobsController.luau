@@ -33,10 +33,10 @@ function District.start(
 	list.Name, list.Position, list.Size =
 		"List", UDim2.fromOffset(8, 48), UDim2.new(1, -16, 1, -108)
 	list.BackgroundTransparency, list.BorderSizePixel, list.ScrollBarThickness, list.CanvasSize, list.Parent =
-		1, 0, 4, UDim2.fromOffset(0, 296), page
+		1, 0, 4, UDim2.fromOffset(0, 370), page
 	local back = button(page, "Back")
 	back.Position, back.Size = UDim2.new(0, 16, 1, -54), UDim2.new(1, -32, 0, 44)
-	local kinds: { Sites.Kind } = { "Workshop", "Courier", "Repair", "Moving" }
+	local kinds: { Sites.Kind } = { "Workshop", "Courier", "Repair", "Moving", "Renovation" }
 	local cards: { [string]: TextButton } = {}
 	local function terms(kind: string): (string?, string?)
 		local homes = workspace:FindFirstChild("Homes")
@@ -44,10 +44,13 @@ function District.start(
 		if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
 			return nil, nil
 		end
-		if kind == "Courier" or kind == "Moving" then
+		if kind == "Courier" or kind == "Moving" or kind == "Renovation" then
 			local part, stage = Sites.station(room, kind)
 			local info = Sites.deliveryStep(kind, stage)
 			if info and part then
+				if kind == "Renovation" then
+					return t("nookProject"), t(info.action)
+				end
 				local depot = room:FindFirstChild(kind)
 				local address = if depot then depot:GetAttribute("Address") else nil
 				local pay = rates:GetAttribute(kind .. "Pay")

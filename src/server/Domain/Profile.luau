@@ -42,6 +42,7 @@ export type Profile = {
 	doorsRepaired: number?,
 	movesCompleted: number?,
 	starterVehicle: ("Bike" | "Scooter")?,
+	renovationStage: ("Materials" | "Delivered")?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -236,6 +237,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"doorsRepaired",
 		"movesCompleted",
 		"starterVehicle",
+		"renovationStage",
 		"userId",
 		"revision",
 		"wallet",
@@ -250,7 +252,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 10) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 11) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -289,7 +291,15 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			return nil, "Corrupt"
 		end
 	end
-	if version == 10 then
+	if version == 11 then
+		if root.renovationStage ~= "Materials" and root.renovationStage ~= "Delivered" then
+			return nil, "Corrupt"
+		end
+		profile.renovationStage = root.renovationStage
+	elseif root.renovationStage ~= nil then
+		return nil, "Corrupt"
+	end
+	if version == 10 or (version > 10 and root.starterVehicle ~= nil) then
 		if root.starterVehicle ~= "Bike" and root.starterVehicle ~= "Scooter" then
 			return nil, "Corrupt"
 		end
@@ -483,7 +493,10 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		profile.onboarding =
 			{ step = onboarding.step :: string, completed = onboarding.completed :: boolean }
 	end
-	if type(root.recentOperations) ~= "table" then
+	if
+		(profile.renovationStage ~= nil and not profile.onboarding.completed)
+		or type(root.recentOperations) ~= "table"
+	then
 		return nil, "Corrupt"
 	end
 	local recent = root.recentOperations :: { [number]: unknown }
@@ -570,11 +583,26 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	return profile, nil
 end
 
+function Profile.advanceRenovation(profile: Profile, nextStage: "Materials" | "Delivered"): boolean
+	if not profile.onboarding.completed then
+		return false
+	end
+	if
+		(nextStage == "Materials" and profile.renovationStage == nil)
+		or (nextStage == "Delivered" and profile.renovationStage == "Materials")
+	then
+		profile.renovationStage = nextStage
+		profile.schemaVersion = 11
+		return true
+	end
+	return false
+end
+
 function Profile.chooseVehicle(profile: Profile, kind: string): boolean
 	if profile.starterVehicle or (kind ~= "Bike" and kind ~= "Scooter") then
 		return false
 	end
-	profile.starterVehicle, profile.schemaVersion = kind, 10
+	profile.starterVehicle, profile.schemaVersion = kind, math.max(10, profile.schemaVersion)
 	return true
 end
 

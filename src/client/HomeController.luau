@@ -320,7 +320,13 @@ function Controller.start(
 	local function updateWorkshop(s: Types.Snapshot?): ()
 		workshopGoal = nil
 		local kind = routeTarget
-		if kind ~= "Workshop" and kind ~= "Courier" and kind ~= "Repair" and kind ~= "Moving" then
+		if
+			kind ~= "Workshop"
+			and kind ~= "Courier"
+			and kind ~= "Repair"
+			and kind ~= "Moving"
+			and kind ~= "Renovation"
+		then
 			return
 		end
 		local homes = workspace:FindFirstChild("Homes")
@@ -791,7 +797,13 @@ function Controller.start(
 		end,
 		render = render,
 		show = function(tab: string): ()
-			if tab == "Workshop" or tab == "Courier" or tab == "Repair" or tab == "Moving" then
+			if
+				tab == "Workshop"
+				or tab == "Courier"
+				or tab == "Repair"
+				or tab == "Moving"
+				or tab == "Renovation"
+			then
 				if planBlocked() or player:GetAttribute("OnboardingStep") ~= "DONE" then
 					return
 				end

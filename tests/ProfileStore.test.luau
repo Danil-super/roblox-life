@@ -115,6 +115,63 @@ test("starter choice survives an unknown write, other rewards and reconnect", fu
 	end
 end)
 
+test("reading nook remembers delivery across uncertain writes and new servers", function()
+	local f = fixture()
+	local session = f.new("site-a")
+	assert(session.load(), "Missing fresh profile")
+	assert(not session.transact(function(p)
+		return Profile.advanceRenovation(p, "Materials")
+	end), "Project before onboarding")
+	assert(
+		session.transact(function(p)
+			p.onboarding = { completed = true, step = "DONE" }
+			return true
+		end),
+		"Fixture setup failed"
+	)
+	assert(not session.transact(function(p)
+		return Profile.advanceRenovation(p, "Delivered")
+	end), "Skipped brief")
+	for i, stage in { "Materials", "Delivered" } do
+		local function change(p: Profile.Profile): boolean
+			return Profile.advanceRenovation(
+				p,
+				if stage == "Materials" then "Materials" else "Delivered"
+			)
+		end
+		f.after(true)
+		assert(
+			not session.transact(change) and session.read() == nil,
+			"Unknown response treated as success"
+		)
+		f.after(false)
+		assert(session.retry() and session.close(), "Could not reconcile checkpoint")
+		session = f.new("site-" .. tostring(i))
+		assert(session.load(), "Missing reopened profile")
+		local saved = session.read()
+		assert(
+			saved
+				and saved.renovationStage == stage
+				and saved.wallet.dollars == 0
+				and saved.progression.xp == 0
+				and saved.schemaVersion == 11,
+			"Checkpoint or money changed"
+		)
+		assert(not session.transact(change), "Replay advanced checkpoint")
+		if i == 1 then
+			assert(
+				session.transact(function(p)
+					return Profile.chooseVehicle(p, "Bike")
+				end),
+				"Choice after brief failed"
+			)
+		else
+			assert(saved.starterVehicle == "Bike", "Starter choice lost")
+			assert(not Profile.advanceRenovation(saved, "Materials"), "Delivered project restarted")
+		end
+	end
+end)
+
 test("load failures stay closed and retry the same acquisition", function()
 	local f = fixture()
 	local session = f.new("server-a")

@@ -1,6 +1,6 @@
 --!strict
 local Sites = {}
-export type Kind = "Workshop" | "Courier" | "Repair" | "Moving"
+export type Kind = "Workshop" | "Courier" | "Repair" | "Moving" | "Renovation"
 local courierSteps: { [string]: { group: string, part: string, label: string, action: string } } = {
 	Pickup = {
 		group = "Pickup",
@@ -52,12 +52,19 @@ local movingSteps = {
 		action = "moveSubmit",
 	},
 }
+local nookSteps = {
+	Offer = { group = "Brief", part = "", label = "nookRoom", action = "nookAccept" },
+	Collect = { group = "Depot", part = "Plate", label = "nookDepot", action = "nookLift" },
+	Carry = { group = "Delivery", part = "", label = "nookRoom", action = "nookDeliver" },
+	Delivered = { group = "Delivery", part = "", label = "nookRoom", action = "nookDelivered" },
+}
 function Sites.deliveryStep(kind: string, stage: unknown)
 	if type(stage) ~= "string" then
 		return nil
 	end
 	return if kind == "Moving"
 		then movingSteps[stage]
+		elseif kind == "Renovation" then nookSteps[stage]
 		elseif kind == "Courier" then courierSteps[stage]
 		else nil
 end
@@ -73,10 +80,10 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 		step = if door then door:GetAttribute("Phase") else nil
 		part = if door then door:FindFirstChild("WorkPoint") else nil
 		offset = Vector3.new(0, 0, 2)
-	elseif kind == "Courier" or kind == "Moving" then
+	elseif kind == "Courier" or kind == "Moving" or kind == "Renovation" then
 		local depot = room:FindFirstChild(kind)
 		if depot then
-			step = depot:GetAttribute("RouteStage")
+			step = depot:GetAttribute(if kind == "Renovation" then "Phase" else "RouteStage")
 			local info = Sites.deliveryStep(kind, step)
 			if info or step == "Offer" or step == "Paid" then
 				local parent = if info and info.group == "PersonalRide"
@@ -85,8 +92,9 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 				local group = if parent
 					then parent:FindFirstChild(if info then info.group else "Pickup")
 					else nil
-				part = if group
-					then group:FindFirstChild(if info then info.part else "Plate")
+				part = if info and info.part == ""
+					then group
+					elseif group then group:FindFirstChild(if info then info.part else "Plate")
 					else nil
 				offset = Vector3.new(
 					0,

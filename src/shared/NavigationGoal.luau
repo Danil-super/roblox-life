@@ -1,7 +1,7 @@
 --!strict
 export type Goal = {
 	key: string,
-	kind: "Job" | "Shop" | "Home" | "Workshop" | "Repair" | "Courier" | "Moving",
+	kind: "Job" | "Shop" | "Home" | "Workshop" | "Repair" | "Courier" | "Moving" | "Renovation",
 	roomName: string?,
 	destination: { number },
 	labelKey: string,
@@ -23,7 +23,11 @@ export type Shop = { available: boolean, nearShop: boolean }
 export type Home = { available: boolean, nearHome: boolean, homeName: string, origin: { number } }
 local Goal = {}
 function Goal.isDistrict(kind: string?): boolean
-	return kind == "Workshop" or kind == "Repair" or kind == "Courier" or kind == "Moving"
+	return kind == "Workshop"
+		or kind == "Repair"
+		or kind == "Courier"
+		or kind == "Moving"
+		or kind == "Renovation"
 end
 function Goal.job(s: Job?, near: boolean): Goal?
 	if s == nil or s.destination == nil or s.phase == "Offer" or s.phase == "Completed" then

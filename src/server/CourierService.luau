@@ -122,7 +122,10 @@ function Service.start(profiles: Profiles.API)
 		local function handsFree(): boolean
 			local other = home.model:FindFirstChild(if moving then "Courier" else "Moving")
 			local otherPhase = if other then other:GetAttribute("Phase") else nil
-			return otherPhase ~= "Carry" and otherPhase ~= "Handover"
+			local nook = home.model:FindFirstChild("Renovation")
+			return otherPhase ~= "Carry"
+				and otherPhase ~= "Handover"
+				and (not nook or nook:GetAttribute("Phase") ~= "Carry")
 		end
 		local function docked(): boolean
 			return driven and (seat.Position - destination.Position).Magnitude <= 7

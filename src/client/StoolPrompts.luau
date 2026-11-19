@@ -37,6 +37,7 @@ function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 			and (
 				instance.Name == "StoolAction"
 				or instance.Name == "TransportAction"
+				or instance.Name == "RenovationAction"
 				or instance.Name == "CourierAction"
 				or instance.Name == "DoorAction"
 			)

@@ -8,6 +8,7 @@ local Jobs = require("./Domain/Jobs")
 local Result = require("./Domain/JobResult")
 local Painting = require("./Domain/Painting")
 local EconomyConfig = require("./Domain/EconomyConfig")
+local Renovation = require("./RenovationService")
 local World = require("./World")
 local ClientScene = require("./ClientScene")
 local PaintWorksite = require("./PaintWorksite")
@@ -30,6 +31,7 @@ type Context = {
 	site: PaintWorksite.API?,
 	preparation: PaintPreparation.API?,
 	wallFinish: PaintWallFinish.API?,
+	renovation: ((Profile.Profile) -> ())?,
 	lastTalk: number,
 }
 local Service = {}
@@ -103,7 +105,7 @@ function Service.start(profiles: ProfileService.API): ()
 			return
 		end
 		local job = p.jobs.active
-		if job == nil or job.status == "Abandoned" then
+		if (job == nil or job.status == "Abandoned") and not p.onboarding.completed then
 			return
 		end
 		if ctx.room == nil then
@@ -147,6 +149,18 @@ function Service.start(profiles: ProfileService.API): ()
 					preparationChanged(player, ctx)
 				end
 			)
+		end
+		if p.onboarding.completed then
+			local home = profiles.home(player)
+			if not ctx.renovation and home and ctx.room then
+				ctx.renovation = Renovation.attach(profiles, player, home, ctx.room)
+			end
+			if ctx.renovation then
+				ctx.renovation(p)
+			end
+		end
+		if not job or job.status == "Abandoned" then
+			return
 		end
 		local contract = EconomyConfig.contracts[job.templateId]
 		local room = ctx.room
