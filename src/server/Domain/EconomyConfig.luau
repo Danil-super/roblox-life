@@ -217,6 +217,7 @@ return table.freeze({
 	neighborhoodXP = neighborhoodXP,
 	assemblyPay = table.freeze(assemblyPay),
 	nookPay = table.freeze({ dollars = 360, xp = 90 }),
+	atelierProject = table.freeze({ id = "lev-studio-v1", dollars = 325, xp = 75 }),
 	careerXPPerLevel = 100,
 	pairedDoorPay = table.freeze({ dollars = 100, xp = 25 }),
 	lampPay = table.freeze({ dollars = 90, xp = 22 }),

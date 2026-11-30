@@ -123,16 +123,6 @@ function Service.attach(
 			box = kit
 		end
 	end
-	local function freeHands(): boolean
-		for _, name in { "Courier", "Moving" } do
-			local delivery = home.model:FindFirstChild(name)
-			local step = if delivery then delivery:GetAttribute("Phase") else nil
-			if step == "Carry" or step == "Handover" then
-				return false
-			end
-		end
-		return true
-	end
 	local sync: (Profile.Profile) -> ()
 	local function advance(stage: "Materials" | "Delivered", hum: Humanoid, target: BasePart)
 		profiles.change(owner, function(candidate)
@@ -189,7 +179,7 @@ function Service.attach(
 					or current.renovationStage ~= "Materials"
 					or not root
 					or not root:IsA("BasePart")
-					or not freeHands()
+					or not Scene.handsFree(home.model, site.Name)
 					or hum.SeatPart
 				then
 					return

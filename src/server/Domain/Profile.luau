@@ -44,6 +44,13 @@ export type Job = {
 	finish: PaintFinish?,
 }
 export type ReadingLight = "Warm" | "Cool"
+export type AtelierLayout = "Easel" | "Supplies"
+export type AtelierStage = "Assemble" | "Collect" | "Ready" | "Completed"
+export type Atelier = {
+	stage: AtelierStage,
+	layout: AtelierLayout?,
+	receipt: Receipt?,
+}
 export type Profile = {
 	schemaVersion: number,
 	stoolsBuilt: number?,
@@ -59,6 +66,7 @@ export type Profile = {
 	renovationMask: string?,
 	readingLight: ReadingLight?,
 	nookLightTested: boolean?,
+	atelier: Atelier?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -262,6 +270,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"renovationMask",
 		"readingLight",
 		"nookLightTested",
+		"atelier",
 		"renovationReceipt",
 		"userId",
 		"revision",
@@ -277,7 +286,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 20) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 21) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -345,7 +354,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local tested = root.nookLightTested
-	if version == 20 then
+	if version == 20 or (version > 20 and tested ~= nil) then
 		if
 			not profile.readingLight
 			or type(tested) ~= "boolean"
@@ -355,6 +364,44 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		end
 		profile.nookLightTested = tested
 	elseif tested ~= nil then
+		return nil, "Corrupt"
+	end
+	if version == 21 then
+		local project = asMap(root.atelier, { "stage", "layout", "receipt" })
+		if not project then
+			return nil, "Corrupt"
+		end
+		local stage, layout, proof = project.stage, project.layout, receipt(project.receipt)
+		local pay = Config.atelierProject
+		if stage == "Assemble" then
+			if layout ~= nil or project.receipt ~= nil then
+				return nil, "Corrupt"
+			end
+		elseif stage == "Collect" or stage == "Ready" or stage == "Completed" then
+			if layout ~= "Easel" and layout ~= "Supplies" then
+				return nil, "Corrupt"
+			end
+			if stage == "Completed" then
+				if
+					not proof
+					or proof.kind ~= "Reward"
+					or proof.subjectId ~= pay.id
+					or proof.operationId ~= "project:" .. pay.id
+					or proof.itemInstanceId ~= nil
+					or proof.dollarsDelta ~= pay.dollars
+					or proof.xpDelta ~= pay.xp
+				then
+					return nil, "Corrupt"
+				end
+			elseif project.receipt ~= nil then
+				return nil, "Corrupt"
+			end
+		else
+			return nil, "Corrupt"
+		end
+		profile.atelier =
+			{ stage = stage :: AtelierStage, layout = layout :: AtelierLayout?, receipt = proof }
+	elseif root.atelier ~= nil then
 		return nil, "Corrupt"
 	end
 	if nookVersion == 14 then
@@ -631,8 +678,10 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			{ step = onboarding.step :: string, completed = onboarding.completed :: boolean }
 	end
 	if
-		(profile.renovationStage ~= nil and not profile.onboarding.completed)
-		or type(root.recentOperations) ~= "table"
+		(
+			(profile.renovationStage ~= nil or profile.atelier ~= nil)
+			and not profile.onboarding.completed
+		) or type(root.recentOperations) ~= "table"
 	then
 		return nil, "Corrupt"
 	end
@@ -723,8 +772,14 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			then
 				return nil, "Corrupt"
 			end
-		elseif r.operationId == "project:reading-nook-v1" then
-			local proof = profile.renovationReceipt
+		elseif
+			r.operationId == "project:reading-nook-v1"
+			or r.operationId == "project:" .. Config.atelierProject.id
+		then
+			local proof = if r.operationId == "project:reading-nook-v1"
+				then profile.renovationReceipt
+				elseif profile.atelier then profile.atelier.receipt
+				else nil
 			if
 				not proof
 				or r.subjectId ~= proof.subjectId
@@ -807,6 +862,41 @@ function Profile.advanceRenovation(profile: Profile, nextStage: "Materials" | "D
 		return true
 	end
 	return false
+end
+
+function Profile.startAtelier(profile: Profile): boolean
+	if profile.atelier or not profile.onboarding.completed then
+		return false
+	end
+	local room = profile.housing
+	room.wallFinish, room.floorFinish =
+		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
+	profile.schemaVersion, profile.atelier = 21, { stage = "Assemble" }
+	return true
+end
+
+function Profile.fitAtelier(profile: Profile, work: Assembly.State, layout: AtelierLayout): boolean
+	local project = profile.atelier
+	if
+		not project
+		or project.stage ~= "Assemble"
+		or work.kit ~= "cabinet"
+		or work.step ~= Assembly.checkStep("cabinet") + 1
+		or (layout ~= "Easel" and layout ~= "Supplies")
+	then
+		return false
+	end
+	project.stage, project.layout = "Collect", layout
+	return true
+end
+
+function Profile.stockAtelier(profile: Profile): boolean
+	local project = profile.atelier
+	if not project or project.stage ~= "Collect" then
+		return false
+	end
+	project.stage = "Ready"
+	return true
 end
 
 function Profile.installNookShelf(

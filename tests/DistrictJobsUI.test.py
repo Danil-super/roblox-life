@@ -158,6 +158,21 @@ assert(card("Lamp").Active and card("Lamp").Text:find("$90",1,true) and Sites.st
 lamp.attrs.Phase="High";lamp.attrs.RouteAction="lampHigh";render()
 assert(card("Lamp").Text:find(t("lampHigh"),1,true))
 card("Lamp").click();assert(selected[#selected]=="Lamp")
+local studio=child(room,"Folder","Atelier")
+local sign=child(studio,"BasePart","Brief")
+local workPoint=child(studio,"BasePart","WorkPoint");workPoint.attrs.ActionKey="atelierFitSupplies"
+local depot=child(child(studio,"BasePart","Depot"),"BasePart","Plate")
+local delivery=child(studio,"BasePart","Delivery")
+studio.attrs.OfferPay=325
+for _,locale in {"en","ru"} do
+ lang=locale
+ for stage,info in {Offer={sign,"atelierAccept"},Assemble={workPoint,"atelierFitSupplies"},Pack={depot,"atelierPack"},Pickup={depot,"atelierLift"},Carry={delivery,"atelierStock"},Ready={sign,"atelierSubmit"},Completed={sign,"atelierReview"}} do
+  studio.attrs.Phase=stage;render();local b=card("Atelier")
+  assert(Sites.station(room,"Atelier")==info[1] and b.Active and b.Text:find(t(info[2]),1,true),b.Text)
+  assert((b.Text:find("$325",1,true)~=nil)==(stage~="Completed"),b.Text)
+  b.click();assert(selected[#selected]=="Atelier")
+ end
+end
 count=#selected
 room.attrs.OwnerUserId=9;card("Repair").click();render();assert(not card("Repair").Active)
 room.attrs.OwnerUserId=1;door.attrs.OfferPay=nil;card("Repair").click();assert(#selected==count)

@@ -33,6 +33,7 @@ export type Career = {
 	parcel: number,
 	move: number,
 	nook: boolean,
+	atelier: boolean?,
 }
 export type Snapshot = {
 	rental: { price: number, minutes: number, remaining: number, grace: number, returned: boolean }?,

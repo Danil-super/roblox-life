@@ -9,6 +9,7 @@ local Result = require("./Domain/JobResult")
 local Painting = require("./Domain/Painting")
 local EconomyConfig = require("./Domain/EconomyConfig")
 local Renovation = require("./RenovationService")
+local Atelier = require("./AtelierService")
 local World = require("./World")
 local ClientScene = require("./ClientScene")
 local PaintWorksite = require("./PaintWorksite")
@@ -32,6 +33,7 @@ type Context = {
 	preparation: PaintPreparation.API?,
 	wallFinish: PaintWallFinish.API?,
 	renovation: ((Profile.Profile) -> ())?,
+	atelier: ((Profile.Profile) -> ())?,
 	lastTalk: number,
 }
 local Service = {}
@@ -174,6 +176,12 @@ function Service.start(profiles: ProfileService.API): ()
 			end
 			if ctx.renovation then
 				ctx.renovation(p)
+			end
+			if not ctx.atelier and home then
+				ctx.atelier = Atelier.attach(profiles, player, home)
+			end
+			if ctx.atelier then
+				ctx.atelier(p)
 			end
 		end
 		if not job or job.status == "Abandoned" then

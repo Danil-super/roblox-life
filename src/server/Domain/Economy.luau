@@ -182,6 +182,33 @@ function Economy.completeNook(profile: ProfileData, now: number): boolean
 	return true
 end
 
+function Economy.completeAtelier(profile: ProfileData, now: number): boolean
+	local project, pay = profile.atelier, Config.atelierProject
+	if
+		not project
+		or project.stage ~= "Ready"
+		or project.receipt
+		or not Profile.integer(now, 0, 9007199254740991)
+		or profile.revision >= 9007199254740991
+		or profile.wallet.dollars + pay.dollars > Config.maxDollars
+		or profile.progression.xp + pay.xp > LIMIT
+	then
+		return false
+	end
+	profile.wallet.dollars += pay.dollars
+	profile.progression.xp += pay.xp
+	project.stage = "Completed"
+	project.receipt = record(profile, {
+		operationId = "project:" .. pay.id,
+		kind = "Reward",
+		subjectId = pay.id,
+		dollarsDelta = pay.dollars,
+		xpDelta = pay.xp,
+		at = now,
+	})
+	return true
+end
+
 local function settleService(
 	profile: ProfileData,
 	sequence: number,

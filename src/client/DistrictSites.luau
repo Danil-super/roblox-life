@@ -1,6 +1,6 @@
 --!strict
 local Sites = {}
-export type Kind = "Workshop" | "Courier" | "Repair" | "Lamp" | "Moving" | "Renovation"
+export type Kind = "Workshop" | "Courier" | "Repair" | "Lamp" | "Moving" | "Renovation" | "Atelier"
 type Step = { group: string, part: string, label: string, action: string }
 local courierSteps: { [string]: Step } = {
 	Sort = { group = "Pickup", part = "Plate", label = "districtCourier", action = "courierSort" },
@@ -68,6 +68,15 @@ local nookSteps = {
 	Carry = { group = "Delivery", part = "", label = "nookRoom", action = "nookDeliver" },
 	Delivered = { group = "Delivery", part = "", label = "nookRoom", action = "nookStartPaint" },
 }
+local atelierSteps: { [string]: Step } = {
+	Offer = { group = "Brief", part = "", label = "atelierRoom", action = "atelierAccept" },
+	Assemble = { group = "WorkPoint", part = "", label = "atelierRoom", action = "kitUnpack" },
+	Pack = { group = "Depot", part = "Plate", label = "atelierDepot", action = "atelierPack" },
+	Pickup = { group = "Depot", part = "Plate", label = "atelierDepot", action = "atelierLift" },
+	Carry = { group = "Delivery", part = "", label = "atelierRoom", action = "atelierStock" },
+	Ready = { group = "Brief", part = "", label = "atelierRoom", action = "atelierSubmit" },
+	Completed = { group = "Brief", part = "", label = "atelierRoom", action = "atelierReview" },
+}
 function Sites.deliveryStep(kind: string, stage: unknown, station: BasePart?): Step?
 	if type(stage) ~= "string" then
 		return nil
@@ -77,6 +86,14 @@ function Sites.deliveryStep(kind: string, stage: unknown, station: BasePart?): S
 		if type(action) == "string" then
 			return { group = "ShelfPoint", part = "", label = "nookRoom", action = action }
 		end
+	end
+	if kind == "Atelier" then
+		local action = if stage == "Assemble" and station
+			then station:GetAttribute("ActionKey")
+			else nil
+		return if type(action) == "string"
+			then { group = "WorkPoint", part = "", label = "atelierRoom", action = action }
+			else atelierSteps[stage]
 	end
 	return if kind == "Moving"
 		then movingSteps[stage]
@@ -96,10 +113,12 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 		step = if door then door:GetAttribute("Phase") else nil
 		part = if door then door:FindFirstChild("WorkPoint") else nil
 		offset = Vector3.new(0, 0, 2)
-	elseif kind == "Courier" or kind == "Moving" or kind == "Renovation" then
+	elseif kind == "Courier" or kind == "Moving" or kind == "Renovation" or kind == "Atelier" then
 		local depot = room:FindFirstChild(kind)
 		if depot then
-			step = depot:GetAttribute(if kind == "Renovation" then "Phase" else "RouteStage")
+			step = depot:GetAttribute(
+				if kind == "Renovation" or kind == "Atelier" then "Phase" else "RouteStage"
+			)
 			local info = Sites.deliveryStep(kind, step)
 			if info or step == "Offer" or step == "Paid" then
 				local parent = if info and info.group == "PersonalRide"
@@ -124,6 +143,7 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 						elseif info and info.action == "moveRide" then -4
 						elseif info and info.action == "courierPedal" then 4
 						elseif kind == "Moving" and info and info.group == "Recipient" then -2
+						elseif kind == "Atelier" and groupName ~= "WorkPoint" then -2
 						else 2
 				)
 			end

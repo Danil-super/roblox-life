@@ -290,6 +290,7 @@ function Service.start(profiles: ProfileService.API): ()
 					parcel = p.parcelsDelivered or 0,
 					move = p.movesCompleted or 0,
 					nook = p.renovationReceipt ~= nil,
+					atelier = p.atelier ~= nil and p.atelier.receipt ~= nil,
 				}
 				else nil,
 			finishes = finishes,

@@ -157,7 +157,7 @@ function Controller.start(
 			{ y = 172, actions = { "Workshop" } },
 			{ y = 300, actions = { "Repair", "Lamp" } },
 			{ y = 434, actions = { "Courier", "Moving" } },
-			{ y = 536, actions = { "Renovation" } },
+			{ y = 536, actions = { "Renovation", "Atelier" } },
 		}
 	do
 		for index, action in row.actions do
@@ -395,6 +395,7 @@ function Controller.start(
 			and kind ~= "Lamp"
 			and kind ~= "Moving"
 			and kind ~= "Renovation"
+			and kind ~= "Atelier"
 		then
 			return
 		end
@@ -531,6 +532,7 @@ function Controller.start(
 					actionButton.Text = t(
 						if kind == "Renovation" and record.nook
 							then "careerSeeProject"
+							elseif kind == "Atelier" and record.atelier then "careerSeeAtelier"
 							else "careerGo" .. kind
 					)
 					actionButton.Active = not planBlocked()
@@ -983,6 +985,7 @@ function Controller.start(
 				or tab == "Lamp"
 				or tab == "Moving"
 				or tab == "Renovation"
+				or tab == "Atelier"
 			then
 				if followDistrict(tab) then
 					render()

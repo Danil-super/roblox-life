@@ -5,6 +5,16 @@ local green = Color3.fromRGB(42, 126, 107)
 local gold = Color3.fromRGB(246, 188, 72)
 local steel = Color3.fromRGB(159, 171, 172)
 local rubber = Color3.fromRGB(40, 47, 48)
+function Scene.handsFree(home: Model, except: string): boolean
+	for _, name in { "Courier", "Moving", "Renovation", "Atelier" } do
+		local job = if name ~= except then home:FindFirstChild(name) else nil
+		local phase = if job then job:GetAttribute("Phase") else nil
+		if phase == "Carry" or phase == "Handover" then
+			return false
+		end
+	end
+	return true
+end
 local function part(
 	parent: Instance,
 	name: string,

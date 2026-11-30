@@ -9,7 +9,8 @@ export type Goal = {
 		| "Lamp"
 		| "Courier"
 		| "Moving"
-		| "Renovation",
+		| "Renovation"
+		| "Atelier",
 	roomName: string?,
 	destination: { number },
 	labelKey: string,
@@ -37,6 +38,7 @@ function Goal.isDistrict(kind: string?): boolean
 		or kind == "Courier"
 		or kind == "Moving"
 		or kind == "Renovation"
+		or kind == "Atelier"
 end
 function Goal.job(s: Job?, near: boolean): Goal?
 	if s == nil or s.destination == nil or s.phase == "Offer" or s.phase == "Completed" then

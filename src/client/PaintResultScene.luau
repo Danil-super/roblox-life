@@ -3,8 +3,14 @@ local RS = game:GetService("ReplicatedStorage")
 local Types = require(RS.Shared.JobTypes)
 local Finish = require(RS.Shared.PaintFinish)
 local Config = require(RS.Shared.PaintConfig)
-export type Piece = { name: string, position: Vector3, size: Vector3, color: Color3 }
-export type API = { render: (Types.Result?, string, { Piece }?) -> () }
+export type Piece = {
+	name: string,
+	position: Vector3,
+	size: Vector3,
+	color: Color3,
+	rotation: CFrame?,
+}
+export type API = { render: (Types.Result?, string, { Piece }?, { Piece }?) -> () }
 local Scene = {}
 function Scene.start(parent: GuiObject): API
 	local root = Instance.new("Frame")
@@ -182,11 +188,45 @@ function Scene.start(parent: GuiObject): API
 		clear()
 	end)
 	return {
-		render = function(receipt: Types.Result?, emptyText: string, pieces: { Piece }?): ()
+		render = function(
+			receipt: Types.Result?,
+			emptyText: string,
+			pieces: { Piece }?,
+			beforePieces: { Piece }?
+		): ()
 			if disposed then
 				return
 			end
 			root.Visible, legacy.Text = receipt ~= nil, emptyText
+			if receipt and beforePieces and pieces then
+				legacy.Visible = false
+				if key == receipt.operationId then
+					return
+				end
+				clear()
+				for index, view in views do
+					view.Visible = true
+					local camera = view.CurrentCamera
+					if camera then
+						camera.CFrame =
+							CFrame.lookAt(Vector3.new(13, 10, -15), Vector3.new(0, 1.5, 0))
+					end
+					local world = Instance.new("WorldModel")
+					world.Name, world.Parent = "Room", view
+					local comparison: { Piece } = if index == 1 then beforePieces else pieces
+					for _, piece in comparison do
+						part(
+							world,
+							piece.name,
+							CFrame.new(piece.position) * (piece.rotation or CFrame.identity),
+							piece.size,
+							piece.color
+						)
+					end
+				end
+				key = receipt.operationId
+				return
+			end
 			local data = if receipt then Finish.preview(receipt.finish) else nil
 			legacy.Visible = receipt ~= nil and data == nil
 			for _, view in views do

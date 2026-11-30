@@ -37,33 +37,41 @@ function Controller.start(
 	local scene = Scene.start(body)
 	local close = button(panel, "Close", UDim2.new(0, 16, 1, -52), UDim2.new(1, -32, 0, 44))
 	local result: Types.Result? = nil
+	local layout: string? = nil
 	local function render()
 		if not result then
 			return
 		end
 		local grade = Finish.evaluate(result.finish)
 		title.Text, pay.Text =
-			t("nookResultTitle"), string.format(t("nookResultPay"), result.dollars, result.xp)
+			t(if layout then "atelierRoom" else "nookResultTitle"),
+			string.format(t("nookResultPay"), result.dollars, result.xp)
 		before.Text, after.Text = t("resultBefore"), t("resultAfter")
-		quality.Text = if grade
-			then string.format(t("finish" .. grade.grade), grade.percent)
+		quality.Text = if layout
+			then t("atelierDone" .. layout)
+			elseif grade then string.format(t("finish" .. grade.grade), grade.percent)
 			else ""
 		close.Text = t("closeClient")
 	end
 	local function hide()
-		panel.Visible, result = false, nil
+		panel.Visible, result, layout = false, nil, nil
 		scene.render(nil, "")
 	end
 	close.Activated:Connect(hide)
 	local event = RS:WaitForChild("NookReview")
 	assert(event:IsA("RemoteEvent"), "Missing project review event")
 	local connection = event.OnClientEvent:Connect(
-		function(proof: Types.Result, pieces: { Scene.Piece })
+		function(
+			proof: Types.Result,
+			pieces: { Scene.Piece },
+			beforePieces: { Scene.Piece }?,
+			selected: string?
+		)
 			closeOther()
-			result = proof
+			result, layout = proof, selected
 			render()
 			body.CanvasPosition = Vector2.zero
-			scene.render(proof, "", pieces)
+			scene.render(proof, "", pieces, beforePieces)
 			panel.Visible = true
 		end
 	)

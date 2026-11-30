@@ -33,14 +33,14 @@ function District.start(
 	list.Name, list.Position, list.Size =
 		"List", UDim2.fromOffset(8, 48), UDim2.new(1, -16, 1, -108)
 	list.BackgroundTransparency, list.BorderSizePixel, list.ScrollBarThickness, list.CanvasSize, list.Parent =
-		1, 0, 4, UDim2.fromOffset(0, 444), page
+		1, 0, 4, UDim2.fromOffset(0, 518), page
 	local back = button(page, "Back")
 	back.Position, back.Size = UDim2.new(0, 16, 1, -54), UDim2.new(0.5, -20, 0, 44)
 	local sort = button(page, "Sort")
 	sort.Position, sort.Size = UDim2.new(0.5, 4, 1, -54), back.Size
 	local byPay = false
 	local kinds: { Sites.Kind } =
-		{ "Workshop", "Courier", "Repair", "Moving", "Renovation", "Lamp" }
+		{ "Workshop", "Courier", "Repair", "Moving", "Renovation", "Lamp", "Atelier" }
 	local cards: { [string]: TextButton } = {}
 	local order: { number } = {}
 	local amounts: { number } = {}
@@ -50,7 +50,7 @@ function District.start(
 		if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
 			return nil, nil, nil
 		end
-		if kind == "Courier" or kind == "Moving" or kind == "Renovation" then
+		if kind == "Courier" or kind == "Moving" or kind == "Renovation" or kind == "Atelier" then
 			local part, stage = Sites.station(room, kind)
 			local info = Sites.deliveryStep(kind, stage, part)
 			local depot = room:FindFirstChild(kind)
@@ -81,9 +81,11 @@ function District.start(
 				end
 				return nil, nil, nil
 			end
-			if kind == "Renovation" and info and part and depot then
+			if (kind == "Renovation" or kind == "Atelier") and info and part and depot then
 				if stage == "Completed" then
-					return t("nookProject"), t(info.action), 0
+					return t(if kind == "Atelier" then "atelierProject" else "nookProject"),
+						t(info.action),
+						0
 				end
 				local pay = depot:GetAttribute("OfferPay")
 				if type(pay) == "number" then
