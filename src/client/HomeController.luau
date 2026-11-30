@@ -144,13 +144,35 @@ function Controller.start(
 	local inventory, inventoryTitle, inventoryInfo, inventoryBody, inventoryBack =
 		panel("InventoryPanel")
 	local career, careerTitle, careerInfo, careerBody, careerBack = panel("CareerPanel")
-	local paintRecord = text(careerBody, "Paint", 0, 48, 16)
-	local assemblyRecord = text(careerBody, "Assembly", 48, 76, 16)
-	local repairRecord = text(careerBody, "Repair", 124, 44, 16)
-	local transportRecord = text(careerBody, "Transport", 168, 54, 16)
-	local projectRecord = text(careerBody, "Project", 222, 44, 16)
-	local finishRecord = text(careerBody, "Finish", 270, 60, 14)
-	careerBody.CanvasSize = UDim2.fromOffset(0, 336)
+	local paintRecord = text(careerBody, "Paint", 0, 40, 16)
+	local assemblyRecord = text(careerBody, "Assembly", 98, 70, 16)
+	local repairRecord = text(careerBody, "Repair", 226, 70, 16)
+	local transportRecord = text(careerBody, "Transport", 354, 76, 16)
+	local projectRecord = text(careerBody, "Project", 488, 44, 16)
+	local finishRecord = text(careerBody, "Finish", 588, 60, 14)
+	local careerActions: { [string]: TextButton } = {}
+	for _, row in
+		{
+			{ y = 42, actions = { "Painting" } },
+			{ y = 172, actions = { "Workshop" } },
+			{ y = 300, actions = { "Repair", "Lamp" } },
+			{ y = 434, actions = { "Courier", "Moving" } },
+			{ y = 536, actions = { "Renovation" } },
+		}
+	do
+		for index, action in row.actions do
+			local b = button(careerBody, "Go" .. action)
+			b.Position = if index == 1
+				then UDim2.fromOffset(16, row.y)
+				else UDim2.new(0.5, 4, 0, row.y)
+			b.Size = if #row.actions == 1
+				then UDim2.new(1, -32, 0, 44)
+				else UDim2.new(0.5, -20, 0, 44)
+			b.ZIndex = 11
+			careerActions[action] = b
+		end
+	end
+	careerBody.CanvasSize = UDim2.fromOffset(0, 656)
 	inventoryTitle.Visible = false
 	inventoryInfo.Position, inventoryInfo.Size = UDim2.fromOffset(16, 52), UDim2.new(1, -32, 0, 54)
 	local filters = Instance.new("Frame")
@@ -337,6 +359,32 @@ function Controller.start(
 		send("store", packet)
 	end
 
+	local function ownedRoom(s: Types.Snapshot?): Instance?
+		local homes = workspace:FindFirstChild("Homes")
+		local room = if homes and s then homes:FindFirstChild(s.homeName) else nil
+		return if room and room:GetAttribute("OwnerUserId") == player.UserId then room else nil
+	end
+	local function districtAvailable(s: Types.Snapshot?, kind: string): boolean
+		if not s or not s.available or s.onboarding ~= "DONE" then
+			return false
+		end
+		local room = ownedRoom(s)
+		if not room then
+			return false
+		end
+		local station, step = Sites.station(room, kind)
+		return station ~= nil and step ~= nil and (kind ~= "Renovation" or step ~= "Painting")
+	end
+	local function followDistrict(kind: Sites.Kind): boolean
+		if planBlocked() or not districtAvailable(state, kind) then
+			return false
+		end
+		routeTarget, workshopStep = kind, nil
+		exclusive()
+		hidePanels()
+		homePanel.Visible = false
+		return true
+	end
 	local function updateWorkshop(s: Types.Snapshot?): ()
 		workshopGoal = nil
 		local kind = routeTarget
@@ -350,14 +398,8 @@ function Controller.start(
 		then
 			return
 		end
-		local homes = workspace:FindFirstChild("Homes")
-		local room = if homes and s then homes:FindFirstChild(s.homeName) else nil
-		if
-			not s
-			or not s.available
-			or not room
-			or room:GetAttribute("OwnerUserId") ~= player.UserId
-		then
+		local room = ownedRoom(s)
+		if not s or not s.available or not room then
 			routeTarget = nil
 			return
 		end
@@ -481,6 +523,21 @@ function Controller.start(
 					else string.format(t("careerRepair"), record.door)
 				transportRecord.Text =
 					string.format(t("careerTransport"), record.parcel, record.move)
+				repairRecord.Text ..= if record.door == 0 then "\n" .. t("lampUnlock") else ""
+				transportRecord.Text ..= if record.parcel > 0 and record.move == 0
+					then "\n" .. t("careerTryMoving")
+					else ""
+				for kind, actionButton in careerActions do
+					actionButton.Text = t(
+						if kind == "Renovation" and record.nook
+							then "careerSeeProject"
+							else "careerGo" .. kind
+					)
+					actionButton.Active = not planBlocked()
+						and (kind == "Painting" or districtAvailable(s, kind))
+					actionButton.AutoButtonColor = actionButton.Active
+					actionButton.BackgroundTransparency = if actionButton.Active then 0 else 0.55
+				end
 				projectRecord.Text = t(if record.nook then "careerNookDone" else "careerNookOpen")
 				finishRecord.Text =
 					t(if record.level >= 2 then "careerFinishEarned" else "careerFinishGoal")
@@ -725,6 +782,30 @@ function Controller.start(
 			end
 		end)
 	end
+	for kind, action in careerActions do
+		action.Activated:Connect(function()
+			if
+				not screen.Enabled
+				or not career.Visible
+				or not careerBody.Visible
+				or not action.Active
+			then
+				return
+			end
+			local s = state
+			if not s or not s.available or not s.career or planBlocked() then
+				return
+			end
+			if kind == "Painting" then
+				routeTarget = nil
+				hidePanels()
+				homePanel.Visible = false
+				openJobs()
+			elseif followDistrict(kind :: Sites.Kind) then
+				render()
+			end
+		end)
+	end
 	planner = RoomPlanner.start(screen, language, function(catalogId: string, itemId: string?)
 		local current = state
 		if current == nil or not current.available or planBlocked() then
@@ -903,14 +984,9 @@ function Controller.start(
 				or tab == "Moving"
 				or tab == "Renovation"
 			then
-				if planBlocked() or player:GetAttribute("OnboardingStep") ~= "DONE" then
-					return
+				if followDistrict(tab) then
+					render()
 				end
-				routeTarget, workshopStep = tab, nil
-				exclusive()
-				hidePanels()
-				homePanel.Visible = false
-				render()
 				return
 			end
 			builder.stop()

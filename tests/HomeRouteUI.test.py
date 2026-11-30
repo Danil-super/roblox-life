@@ -99,7 +99,7 @@ assert(#lines==128,"Route renderer changed object pool")
 ''')
 
 # Exercise the same room lookup, approach and server-step transition as the HUD.
-start = home.index('\tlocal function updateWorkshop(')
+start = home.index('\tlocal function ownedRoom(')
 resolver = home[start:home.index('\n\tlocal function render()', start)]
 run('assembly desk ownership, arrival and route retirement', r'''
 local routeTarget, workshopStep, workshopGoal
