@@ -5,6 +5,7 @@ local Painting = require("./Painting")
 local Config = require("./EconomyConfig")
 export type Offer = {
 	id: string,
+	rotating: boolean?,
 	titleKey: string,
 	briefKey: string,
 	colorId: string,
@@ -17,13 +18,29 @@ export type Offer = {
 	secondaryColorId: string?,
 }
 local Jobs = {}
+local function neighborhoodOffer(p: Profile.Profile?): string?
+	if not p or not p.onboarding.completed or p.progression.paintingXP < Config.neighborhoodXP then
+		return nil
+	end
+	local count = #Config.neighborhood
+	return Config.neighborhood[(p.userId % count + p.jobs.completedCount % count) % count + 1]
+end
+function Jobs.offerError(p: Profile.Profile, id: string): string?
+	local contract = Config.contracts[id]
+	if not contract or (not contract.offered and neighborhoodOffer(p) ~= id) then
+		return "UnknownOffer"
+	end
+	return if p.progression.paintingXP < contract.minXP then "OfferLocked" else nil
+end
 function Jobs.offers(p: Profile.Profile?): { Offer }
 	local result: { Offer } = {}
+	local neighborhood = neighborhoodOffer(p)
 	for id, contract in Config.contracts do
-		if contract.offered then
+		if contract.offered or id == neighborhood then
 			local reward = Config.rewards[id]
 			table.insert(result, {
 				id = id,
+				rotating = if id == neighborhood then true else nil,
 				titleKey = contract.titleKey,
 				briefKey = contract.briefKey,
 				colorId = contract.colorId,
@@ -73,8 +90,7 @@ local function accept(p: Profile.Profile, id: string, templateId: string): boole
 end
 function Jobs.accept(p: Profile.Profile, id: string, offerId: string?): boolean
 	local templateId = offerId or "paint-tutorial-v1"
-	local contract = Config.contracts[templateId]
-	return contract ~= nil and contract.offered and accept(p, id, templateId)
+	return Jobs.offerError(p, templateId) == nil and accept(p, id, templateId)
 end
 function Jobs.startNook(p: Profile.Profile, id: string): boolean
 	return p.onboarding.completed

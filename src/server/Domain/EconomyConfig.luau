@@ -98,6 +98,51 @@ local contracts: {
 			offered = true,
 		},
 	}
+local neighborhood: { string } = {}
+local commissions = {
+	{
+		id = "paint-local-mila-v1",
+		title = "localMila",
+		brief = "localMilaBrief",
+		color = "rose",
+		client = "residentMila",
+		room = "mint",
+		pay = 270,
+	},
+	{
+		id = "paint-local-lev-v1",
+		title = "localLev",
+		brief = "localLevBrief",
+		color = "warm-white",
+		client = "residentLev",
+		room = "rose",
+		pay = 280,
+	},
+	{
+		id = "paint-local-nina-v1",
+		title = "localNina",
+		brief = "localNinaBrief",
+		color = "mint",
+		client = "residentNina",
+		room = "intro",
+		pay = 295,
+	},
+}
+local neighborhoodXP = 50
+for _, commission in commissions do
+	local id = commission.id
+	table.insert(neighborhood, id)
+	contracts[id] = {
+		titleKey = commission.title,
+		briefKey = commission.brief,
+		colorId = commission.color,
+		clientKey = commission.client,
+		roomStyle = commission.room,
+		minXP = neighborhoodXP,
+		offered = false,
+	}
+	rewards[id] = { dollars = commission.pay, xp = 65, reputation = 1 }
+end
 local catalog: {
 	[string]: {
 		dollars: number,
@@ -168,6 +213,8 @@ local parcel = table.freeze({ dollars = 45, xp = 10, fragile = false })
 local ceramics = table.freeze({ dollars = 65, xp = 15, fragile = true })
 return table.freeze({
 	perfectTipPercent = 20,
+	neighborhood = table.freeze(neighborhood),
+	neighborhoodXP = neighborhoodXP,
 	assemblyPay = table.freeze(assemblyPay),
 	nookPay = table.freeze({ dollars = 360, xp = 90 }),
 	careerXPPerLevel = 100,

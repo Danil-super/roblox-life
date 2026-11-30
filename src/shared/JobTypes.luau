@@ -16,6 +16,7 @@ export type Result = {
 	finish: PaintFinish.Data?,
 }
 export type Offer = {
+	rotating: boolean?,
 	perfectBonus: number?,
 	clientKey: string?,
 	id: string,

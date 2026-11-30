@@ -1073,6 +1073,22 @@ en["districtByWork"] = "By profession"
 ru["districtByWork"] = "По профессии"
 en["districtMoveQuote"] = "№%d · $%d − $%d hire = $%d"
 ru["districtMoveQuote"] = "№%d · $%d − $%d аренды = $%d"
+en["localMila"] = "Local request · Mila’s rose wall"
+ru["localMila"] = "Заказ рядом · розовая стена Милы"
+en["localMilaBrief"] = "Mila wants a dusty rose accent wall. Cover the floor, then paint it."
+ru["localMilaBrief"] =
+	"Мила хочет стену пыльно-розового цвета. Укрой пол и покрась стену."
+en["localLev"] = "Local request · Lev’s light wall"
+ru["localLev"] = "Заказ рядом · светлая стена Льва"
+en["localLevBrief"] =
+	"Lev wants a warm white background. Cover the floor, then paint the tall wall."
+ru["localLevBrief"] =
+	"Лев хочет тёплый белый фон. Укрой пол и покрась высокую стену."
+en["localNina"] = "Local request · Nina’s mint wall"
+ru["localNina"] = "Заказ рядом · мятная стена Нины"
+en["localNinaBrief"] = "Nina wants a mint wall. Cover the floor, then paint the wide panel."
+ru["localNinaBrief"] =
+	"Нина хочет мятную стену. Укрой пол и покрась широкую панель."
 en["offersByPay"] = "Pay ↓"
 ru["offersByPay"] = "Оплата ↓"
 en["offersByXP"] = "Required XP ↑"

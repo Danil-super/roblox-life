@@ -519,22 +519,13 @@ function Service.start(profiles: ProfileService.API): ()
 			local offerId = if type(data.offerId) == "string"
 				then data.offerId
 				else "paint-tutorial-v1"
-			local contract = EconomyConfig.contracts[offerId]
-			if contract == nil or not contract.offered then
-				send(player, ctx, "UnknownOffer", nil, {
+			local refusal = Jobs.offerError(p, offerId)
+			if refusal then
+				send(player, ctx, refusal, nil, {
 					requestId = requestId,
 					jobId = previousJobId,
 					offerId = offerId,
-					error = "UnknownOffer",
-				})
-				return
-			end
-			if p.progression.paintingXP < contract.minXP then
-				send(player, ctx, "OfferLocked", nil, {
-					requestId = requestId,
-					jobId = previousJobId,
-					offerId = offerId,
-					error = "OfferLocked",
+					error = refusal,
 				})
 				return
 			end
