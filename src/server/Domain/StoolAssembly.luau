@@ -1,4 +1,5 @@
 --!strict
+local Plan = require("./DistrictPlan")
 local Assembly = {}
 export type Kit = "stool" | "shelf" | "cabinet"
 export type State = { step: number, mistakes: number, kit: Kit? }
@@ -75,6 +76,29 @@ function Assembly.action(step: number, kit: Kit?): (string, string?)
 		return if kit == "shelf" then "shelfHandover" else "kitHandover", nil
 	end
 	error("Invalid assembly step")
+end
+
+local function makePlan(kit: Kit): { Plan.Step }
+	local actions, assets = {}, {}
+	for step = 1, Assembly.checkStep(kit) do
+		local action = Assembly.action(step, kit)
+		actions[step] = action .. step
+		assets[step] = if action == "kitHex" then "Tool" else kit
+	end
+	table.insert(actions, "Handover")
+	table.insert(assets, "Desk")
+	return Plan.chain(actions, assets)
+end
+local plans: { [Kit]: { Plan.Step } } =
+	{ stool = makePlan("stool"), shelf = makePlan("shelf"), cabinet = makePlan("cabinet") }
+
+function Assembly.commission(userId: number, sequence: number): Kit
+	local slot = Plan.seed(userId, sequence) % 3
+	return if slot == 0 then "stool" elseif slot == 1 then "shelf" else "cabinet"
+end
+
+function Assembly.valid(kit: Kit, assets: Plan.Assets): boolean
+	return Plan.valid(plans[kit], assets)
 end
 function Assembly.canPress(work: State): boolean
 	return work.step >= 3

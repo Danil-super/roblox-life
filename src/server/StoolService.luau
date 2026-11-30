@@ -6,6 +6,7 @@ local Config = require("./Domain/EconomyConfig")
 local Rules = require("./Domain/RoomRules")
 local Assembly = require("./Domain/StoolAssembly")
 local Bench = require("./StoolBench")
+local Plans = require("./Domain/DistrictPlan")
 local Service = {}
 function Service.start(profiles: Profiles.API): ()
 	local function attach(owner: Player): ()
@@ -25,6 +26,7 @@ function Service.start(profiles: Profiles.API): ()
 		local view = Bench.create(desk)
 		local work: Assembly.State = { step = 0, mistakes = 0 }
 		local sequence, generation = 0, 0
+		local commissioned = false
 		local busy = false
 		local prompts: { ProximityPrompt } = {}
 		local function near(actor: Player): boolean
@@ -77,7 +79,36 @@ function Service.start(profiles: Profiles.API): ()
 			view.model:SetAttribute("Kit", current)
 			local action, wrong = Assembly.action(work.step, work.kit)
 			local offer = action == "kitAccept"
-			local quote = Economy.assemblyDollars(current, work.mistakes)
+			local featured: Assembly.Kit?, order = nil, 0
+			if offer and currentProfile then
+				featured, order = Economy.assemblyCommission(currentProfile)
+				if
+					featured
+					and not Assembly.valid(featured, {
+						[featured] = Config.assemblyPay[featured] ~= nil,
+						Desk = home.model:FindFirstChild("Desk") == desk
+							and view.model.Parent == home.model,
+						Tool = view.model:FindFirstChild("HexKey") ~= nil,
+					})
+				then
+					warn("District assembly template unavailable", featured)
+					featured = nil
+				end
+			end
+			view.model:SetAttribute("CommissionKit", featured)
+			view.model:SetAttribute(
+				"CommissionQuote",
+				if featured then Economy.assemblyDollars(featured, 0, true) else nil
+			)
+			view.model:SetAttribute(
+				"CommissionSeed",
+				if featured then Plans.seed(owner.UserId, order) else nil
+			)
+			view.model:SetAttribute(
+				"CommissionId",
+				if featured then "assembly:" .. owner.UserId .. ":" .. order else nil
+			)
+			local quote = Economy.assemblyDollars(current, work.mistakes, commissioned)
 			view.model:SetAttribute("Quote", if offer then nil else quote)
 			view.model:SetAttribute(
 				"RouteAction",
@@ -106,10 +137,12 @@ function Service.start(profiles: Profiles.API): ()
 				local pay = Config.assemblyPay[chosen]
 				local prefix = if chosen == "stool" then "kit" else chosen
 				local paid = work.step == check + 2 and chosen == current
+				local special = offer and chosen == featured
 				local status = feedback
 					or (
-						if paid
-							then prefix .. "Paid"
+						if special
+							then "assemblyCommissionOffer"
+							elseif paid then prefix .. "Paid"
 							elseif offer then prefix .. "Offer"
 							elseif work.step == check + 1 then (if current == "cabinet"
 								then "cabinetInspected"
@@ -126,12 +159,16 @@ function Service.start(profiles: Profiles.API): ()
 				prompt:SetAttribute("CaptionKey", status)
 				prompt:SetAttribute(
 					"Extra",
-					if offer and not paid then pay.cleanBonus else work.mistakes
+					if special
+						then pay.cleanBonus + Config.assemblyCommission.dollars
+						elseif offer and not paid then pay.cleanBonus
+						else work.mistakes
 				)
 				prompt:SetAttribute(
 					"Number",
-					if paid or work.step == check + 1
-						then quote
+					if special
+						then pay.dollars
+						elseif paid or work.step == check + 1 then quote
 						elseif offer then pay.dollars
 						else math.clamp(math.floor((work.step - 3) / 3) + 1, 1, 4)
 				)
@@ -195,7 +232,8 @@ function Service.start(profiles: Profiles.API): ()
 									kit,
 									sequence,
 									work.mistakes,
-									os.time()
+									os.time(),
+									commissioned
 								)
 							end, function()
 								return actor.Character == character and near(actor)
@@ -212,6 +250,16 @@ function Service.start(profiles: Profiles.API): ()
 						end
 						work.step = check + 2
 					else
+						if
+							special
+							and (
+								Economy.assemblyCommission(p) ~= chosen
+								or not view.model:FindFirstChild("HexKey")
+							)
+						then
+							draw(nil)
+							return
+						end
 						if key == "kitPress" then
 							if not Assembly.press(work, Economy.assemblyKinds(p) == 3) then
 								return
@@ -220,6 +268,7 @@ function Service.start(profiles: Profiles.API): ()
 							return
 						end
 						if offer then
+							commissioned = special
 							local kit = work.kit or "stool"
 							sequence = Economy.assemblyCount(p, kit) + 1
 							if chosen ~= current then

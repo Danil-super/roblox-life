@@ -12,6 +12,7 @@ local Profile=require("../src/server/Domain/Profile")
 local Economy=require("../src/server/Domain/Economy")
 local Config=require("../src/server/Domain/EconomyConfig")
 local Rules=require("../src/server/Domain/RoomRules")
+local Plans=require("../src/server/Domain/DistrictPlan")
 local now=0
 local os={clock=function() return now end,time=function()return 100 end}
 local mt={}
@@ -37,7 +38,7 @@ local desk={Position=point(10,3,-8),IsA=function()return true end}
 local model
 local room={FindFirstChild=function(_,n)return if n=="Desk" then desk else model end}
 local home={origin=point(0,0,0),model=room}
-local Bench={create=function()model={Parent=room,Destroy=function(self)self.Parent=nil end,SetAttribute=function(self,k,v)self[k]=v end};return{model=model,draw=function()return{}end}end}
+local Bench={create=function()model={Parent=room,Destroy=function(self)self.Parent=nil end,SetAttribute=function(self,k,v)self[k]=v end,FindFirstChild=function(_,key)return if key=="HexKey" then {} else nil end};return{model=model,draw=function()return{}end}end}
 local root={Position=point(8,3,-6),IsA=function()return true end}
 local hum={Health=100}
 local char={IsDescendantOf=function()return true end,FindFirstChild=function()return root end,FindFirstChildOfClass=function()return hum end}

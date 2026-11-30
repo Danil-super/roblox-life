@@ -1,5 +1,6 @@
 --!strict
 local Config = require("./EconomyConfig")
+local Plan = require("./DistrictPlan")
 local Repair = {}
 export type State = {
 	phase: string,
@@ -7,13 +8,17 @@ export type State = {
 	paired: boolean,
 	position: number,
 	target: number,
+	notches: number,
 	novice: boolean,
 }
 function Repair.paired(sequence: number): boolean
 	return sequence % 3 == 0
 end
-function Repair.pay(sequence: number): typeof(Config.doorPay)
-	return if Repair.paired(sequence) then Config.pairedDoorPay else Config.doorPay
+function Repair.pay(sequence: number, precision: boolean?): typeof(Config.doorPay)
+	return if Repair.paired(sequence)
+		then Config.pairedDoorPay
+		elseif precision then Config.precisionDoorPay
+		else Config.doorPay
 end
 function Repair.new(sequence: number): State
 	local paired = Repair.paired(sequence)
@@ -24,8 +29,47 @@ function Repair.new(sequence: number): State
 		paired = paired,
 		position = 1,
 		target = if hinge then 3 else 2,
+		notches = 3,
 		novice = sequence == 1,
 	}
+end
+
+function Repair.generated(userId: number, sequence: number): State
+	local work = Repair.new(sequence)
+	local seed = Plan.seed(userId, sequence)
+	if not work.paired and (sequence == 4 or (sequence > 4 and seed % 2 == 0)) then
+		work.notches, work.target = 4, 2 + seed % 3
+	end
+	return work
+end
+
+local hingePlan = Plan.chain(
+	{ "Inspect", "Pin", "Align", "Swing", "Handover" },
+	{ "Stand", "Hinge", "Guide", "Stand", "Stand" }
+)
+local latchPlan = Plan.chain(
+	{ "Inspect", "Plate", "Align", "Swing", "Handover" },
+	{ "Stand", "Latch", "Guide", "Stand", "Stand" }
+)
+local pairedPlan = Plan.chain(
+	{ "Inspect", "Pin", "AlignPin", "SwingPin", "Plate", "AlignPlate", "SwingPlate", "Handover" },
+	{ "Stand", "Hinge", "Guide", "Stand", "Latch", "Guide", "Stand", "Stand" }
+)
+
+function Repair.valid(work: State, assets: Plan.Assets): boolean
+	return (work.notches ~= 4 or assets.Scale == true)
+		and Plan.valid(
+			if work.paired then pairedPlan elseif work.hinge then hingePlan else latchPlan,
+			assets
+		)
+end
+
+function Repair.template(work: State): string
+	return if work.paired
+		then "door-paired-v1"
+		elseif work.notches == 4 then "door-precision-v1"
+		elseif work.hinge then "door-hinge-v1"
+		else "door-latch-v1"
 end
 local choices: { [string]: { string } } = {
 	Offer = { "doorAccept" },
@@ -59,7 +103,7 @@ function Repair.advance(s: State, action: string): string?
 	end
 	if s.phase == "Align" then
 		if action == "doorAdjust" then
-			s.position = s.position % 3 + 1
+			s.position = s.position % s.notches + 1
 		elseif s.position == s.target then
 			s.phase = "Open"
 		else

@@ -5,6 +5,7 @@ local Profile = require("./Profile")
 local Move = require("./MovingJob")
 local Repair = require("./DoorRepair")
 local Config = require("./EconomyConfig")
+local Assembly = require("./StoolAssembly")
 type ProfileData = Profile.Profile
 type Receipt = Profile.Receipt
 local Economy = {}
@@ -100,16 +101,32 @@ function Economy.assemblyCount(profile: ProfileData, kit: string): number
 		elseif kit == "shelf" then profile.shelvesBuilt or 0
 		else profile.stoolsBuilt or 0
 end
-function Economy.assemblyDollars(kit: string, mistakes: number): number
+function Economy.assemblyCommission(profile: ProfileData): (Assembly.Kit?, number)
+	local sequence = (profile.stoolsBuilt or 0)
+		+ (profile.shelvesBuilt or 0)
+		+ (profile.cabinetsBuilt or 0)
+		+ 1
+	return if Economy.assemblyKinds(profile) == 3
+		then Assembly.commission(profile.userId, sequence)
+		else nil,
+		sequence
+end
+function Economy.assemblyDollars(kit: string, mistakes: number, commission: boolean?): number
 	local pay = Config.assemblyPay[kit]
-	return pay.dollars + (if mistakes == 0 then pay.cleanBonus else 0)
+	return pay.dollars
+		+ (
+			if mistakes == 0
+				then pay.cleanBonus + (if commission then Config.assemblyCommission.dollars else 0)
+				else 0
+		)
 end
 function Economy.deliverAssembly(
 	profile: ProfileData,
 	kit: string,
 	sequence: number,
 	mistakes: number,
-	now: number
+	now: number,
+	commission: boolean?
 ): boolean
 	if
 		not Profile.integer(sequence, 1, LIMIT)
@@ -119,17 +136,18 @@ function Economy.deliverAssembly(
 		return false
 	end
 	local pay = Config.assemblyPay[kit]
-	if not pay then
+	if not pay or (commission and Economy.assemblyCommission(profile) ~= kit) then
 		return false
 	end
 	local count = Economy.assemblyCount(profile, kit)
 	if sequence ~= count + 1 then
 		return false
 	end
-	local dollars = Economy.assemblyDollars(kit, mistakes)
+	local dollars = Economy.assemblyDollars(kit, mistakes, commission)
+	local xp = pay.xp + (if commission and mistakes == 0 then Config.assemblyCommission.xp else 0)
 	if
 		profile.wallet.dollars + dollars > Config.maxDollars
-		or profile.progression.xp + pay.xp > LIMIT
+		or profile.progression.xp + xp > LIMIT
 		or profile.revision >= 9007199254740991
 	then
 		return false
@@ -142,13 +160,13 @@ function Economy.deliverAssembly(
 		profile.schemaVersion, profile.stoolsBuilt = math.max(4, profile.schemaVersion), sequence
 	end
 	profile.wallet.dollars += dollars
-	profile.progression.xp += pay.xp
+	profile.progression.xp += xp
 	record(profile, {
 		operationId = kit .. ":" .. tostring(sequence),
 		kind = "Reward",
 		subjectId = "assembly-" .. kit .. "-v1",
 		dollarsDelta = dollars,
-		xpDelta = pay.xp,
+		xpDelta = xp,
 		at = now,
 	})
 	return true
@@ -213,12 +231,16 @@ local function settleService(
 	profile: ProfileData,
 	sequence: number,
 	now: number,
-	kind: "parcel" | "door" | "move" | "lamp"
+	kind: "parcel" | "door" | "move" | "lamp",
+	advanced: boolean?
 ): boolean
 	local door = kind == "door"
+	if not Profile.integer(sequence, 1, LIMIT) then
+		return false
+	end
 	local pay = if kind == "move"
-		then Move.order(sequence)
-		elseif door then Repair.pay(sequence)
+		then (if advanced then Move.generated(profile.userId, sequence) else Move.order(sequence))
+		elseif door then Repair.pay(sequence, advanced)
 		elseif kind == "lamp" then Config.lampPay
 		else Config.parcelTerms(sequence)
 	local previous = if kind == "move"
@@ -227,8 +249,7 @@ local function settleService(
 		elseif kind == "lamp" then profile.lampsRepaired
 		else profile.parcelsDelivered
 	if
-		not Profile.integer(sequence, 1, LIMIT)
-		or sequence ~= (previous or 0) + 1
+		sequence ~= (previous or 0) + 1
 		or not Profile.integer(now, 0, 9007199254740991)
 		or profile.revision >= 9007199254740991
 		or profile.wallet.dollars + pay.dollars > Config.maxDollars
@@ -239,7 +260,7 @@ local function settleService(
 	if kind == "move" then
 		profile.schemaVersion, profile.movesCompleted = math.max(9, profile.schemaVersion), sequence
 	elseif kind == "lamp" then
-		profile.schemaVersion, profile.lampsRepaired = 19, sequence
+		profile.schemaVersion, profile.lampsRepaired = math.max(19, profile.schemaVersion), sequence
 		profile.housing.wallFinish = profile.housing.wallFinish or "wallLinen"
 		profile.housing.floorFinish = profile.housing.floorFinish or "floorOak"
 	elseif door then
@@ -269,8 +290,22 @@ function Economy.deliverParcel(profile: ProfileData, sequence: number, now: numb
 	return settleService(profile, sequence, now, "parcel")
 end
 
-function Economy.completeMove(profile: ProfileData, sequence: number, now: number): boolean
-	return settleService(profile, sequence, now, "move")
+function Economy.completeMove(
+	profile: ProfileData,
+	sequence: number,
+	now: number,
+	straps: boolean?
+): boolean
+	if
+		straps
+		and (
+			not Profile.integer(sequence, 1, LIMIT)
+			or not Move.generated(profile.userId, sequence).straps
+		)
+	then
+		return false
+	end
+	return settleService(profile, sequence, now, "move", straps)
 end
 
 function Economy.repairLamp(profile: ProfileData, sequence: number, now: number): boolean
@@ -279,8 +314,22 @@ function Economy.repairLamp(profile: ProfileData, sequence: number, now: number)
 		and settleService(profile, sequence, now, "lamp")
 end
 
-function Economy.repairDoor(profile: ProfileData, sequence: number, now: number): boolean
-	return settleService(profile, sequence, now, "door")
+function Economy.repairDoor(
+	profile: ProfileData,
+	sequence: number,
+	now: number,
+	precision: boolean?
+): boolean
+	if
+		precision
+		and (
+			not Profile.integer(sequence, 1, LIMIT)
+			or Repair.generated(profile.userId, sequence).notches ~= 4
+		)
+	then
+		return false
+	end
+	return settleService(profile, sequence, now, "door", precision)
 end
 
 function Economy.purchase(

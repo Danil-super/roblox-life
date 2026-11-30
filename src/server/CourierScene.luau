@@ -106,7 +106,13 @@ function Scene.parcel(
 	m.PrimaryPart, m.Parent = box, parent
 	return m
 end
-function Scene.cabinet(parent: Instance, frame: CFrame, weld: BasePart?, load: Move.Order): Model
+function Scene.cabinet(
+	parent: Instance,
+	frame: CFrame,
+	weld: BasePart?,
+	load: Move.Order,
+	secured: boolean?
+): Model
 	local m = Instance.new("Model")
 	m.Name = "MovingCabinet"
 	local wood = Color3.fromRGB(172, 116, 75)
@@ -163,6 +169,31 @@ function Scene.cabinet(parent: Instance, frame: CFrame, weld: BasePart?, load: M
 			)
 		end
 	end
+	if secured then
+		for _, side in { -1, 1 } do
+			local x = side * 1.25
+			part(
+				m,
+				"TieDown",
+				Vector3.new(0.15, 0.06, 2.1),
+				frame * CFrame.new(x, 1.54, 0),
+				gold,
+				Enum.Material.Fabric,
+				body
+			)
+			for _, z in { -1.095, 1.02 } do
+				part(
+					m,
+					"TieEnd",
+					Vector3.new(0.15, 3.1, 0.05),
+					frame * CFrame.new(x, 0, z),
+					gold,
+					Enum.Material.Fabric,
+					body
+				)
+			end
+		end
+	end
 	m.PrimaryPart, m.Parent = body, parent
 	return m
 end
@@ -193,6 +224,7 @@ function Scene.van(parent: Instance, frame: CFrame): (VehicleSeat, BasePart)
 	)
 	glass.Transparency = 0.65
 	for _, side in { -1, 1 } do
+		panel("StrapAnchor", Vector3.new(0.24, 0.13, 0.4), CFrame.new(side * 2.07, -0.3, 4.6), gold)
 		panel("CabDoor", Vector3.new(0.18, 1.55, 2.4), CFrame.new(side * 2.27, 0.18, -0.12), blue)
 		panel("Pillar", Vector3.new(0.17, 2.58, 0.17), CFrame.new(side * 2.24, 1.92, -1.22), cream)
 		panel("SideWall", Vector3.new(0.18, 3.6, 4.85), CFrame.new(side * 2.32, 1.45, 3.28), cream)

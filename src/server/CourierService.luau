@@ -7,6 +7,7 @@ local Config = require("./Domain/EconomyConfig")
 local Scene = require("./CourierScene")
 local Profile = require("./Domain/Profile")
 local Move = require("./Domain/MovingJob")
+local Plans = require("./Domain/DistrictPlan")
 local Service = {}
 function Service.start(profiles: Profiles.API)
 	local function attachRoute(owner: Player, moving: boolean)
@@ -83,7 +84,9 @@ function Service.start(profiles: Profiles.API)
 		local rackOffset = if moving then CFrame.new(0, 1.6, 0) else CFrame.new(0, 0.47, 0)
 		local groundOffset = if moving then CFrame.new(0, -1.5, 1.8) else CFrame.new(0, -2.55, 1.1)
 		local settle: (Profile.Profile, number, number) -> boolean = if moving
-			then Economy.completeMove
+			then function(p, order, now)
+				return Economy.completeMove(p, order, now, load.straps)
+			end
 			else Economy.deliverParcel
 		local function count(p: Profile.Profile): number
 			return (if moving then p.movesCompleted else p.parcelsDelivered) or 0
@@ -110,7 +113,13 @@ function Service.start(profiles: Profiles.API)
 					elseif load.tall and not weld then
 						pose *= CFrame.new(0, 0.5, 0)
 					end
-					parcel = Scene.cabinet(parent, pose, weld, load)
+					parcel = Scene.cabinet(
+						parent,
+						pose,
+						weld,
+						load,
+						load.straps and weld == rack and phase == "Loaded"
+					)
 				else
 					parcel =
 						Scene.parcel(parent, frame, weld, terms.fragile, phase == "Pack", address)
@@ -151,6 +160,16 @@ function Service.start(profiles: Profiles.API)
 		end
 		local function docked(): boolean
 			return driven and (seat.Position - destination.Position).Magnitude <= 7
+		end
+		local function moveAssets(): Plans.Assets
+			local van = fleetSeat.Parent
+			return {
+				Depot = depot:IsDescendantOf(folder),
+				Bay = van ~= nil and fleetRack.Parent == van and fleetRack.Name == "Bay",
+				Driver = van ~= nil and fleetSeat:IsDescendantOf(folder),
+				Recipient = nearPost:IsDescendantOf(folder),
+				Straps = van ~= nil and van:FindFirstChild("StrapAnchor") ~= nil,
+			}
 		end
 		local draw: () -> ()
 		local lastStage: string? = nil
@@ -283,7 +302,21 @@ function Service.start(profiles: Profiles.API)
 				releaseRide()
 				local labels: { number }? = nil
 				if moving then
-					load = Move.order(sequence + 1)
+					local quoteSequence = sequence + 1
+					local assets = moveAssets()
+					load = Move.generated(owner.UserId, quoteSequence)
+					if not Move.valid(load, assets) then
+						warn("District move template unavailable", load.id)
+						load = Move.order(quoteSequence)
+						if not Move.valid(load, assets) then
+							folder:SetAttribute("OfferPay", nil)
+							return
+						end
+					end
+					folder:SetAttribute("Template", load.id)
+					folder:SetAttribute("Seed", Plans.seed(owner.UserId, quoteSequence))
+					folder:SetAttribute("OrderId", "move:" .. owner.UserId .. ":" .. quoteSequence)
+					folder:SetAttribute("StrapsRequired", load.straps)
 					folder:SetAttribute("OfferPay", load.dollars)
 					folder:SetAttribute("Tall", load.tall)
 				else
@@ -302,6 +335,10 @@ function Service.start(profiles: Profiles.API)
 				local function accept(personal: boolean)
 					local current = profiles.read(owner)
 					if not current or count(current) ~= sequence then
+						return
+					end
+					if moving and not Move.valid(load, moveAssets()) then
+						draw()
 						return
 					end
 					if personal then
@@ -346,7 +383,10 @@ function Service.start(profiles: Profiles.API)
 				prompt(
 					depot,
 					if moving
-						then (if load.tall then "moveTallAccept" else "moveAccept")
+						then (if load.tall
+							then "moveTallAccept"
+							elseif load.straps then "moveStrapsAccept"
+							else "moveAccept")
 						else "courierAccept",
 					hint,
 					function()
@@ -465,12 +505,21 @@ function Service.start(profiles: Profiles.API)
 							draw()
 							return
 						end
-						phase = "Loaded"
+						phase = if moving and load.straps then "Secure" else "Loaded"
 						cargo(folder, rack.CFrame * rackOffset, rack)
 						draw()
 					end,
 					trip ~= nil
 				)
+			elseif phase == "Secure" then
+				prompt(rack, "moveSecure", "moveStrapsHint", function()
+					if not Move.valid(load, moveAssets()) then
+						return
+					end
+					phase = "Loaded"
+					cargo(folder, rack.CFrame * rackOffset, rack)
+					draw()
+				end)
 			elseif phase == "Loaded" then
 				if not trip and not seat.Occupant then
 					prompt(

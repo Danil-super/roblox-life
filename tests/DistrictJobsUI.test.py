@@ -137,7 +137,7 @@ door.attrs.Phase="Paid";bench.attrs.Step=0;bench.attrs.RouteAction=nil;bench.att
 local count=#selected
 for _,locale in {"en","ru"} do
  lang=locale
- for stage,action in {Tilt="moveTilt",Rent="moveSelect",Pickup="movePickup",Carry="moveLoad",Mount="moveDrive",Ride="moveRide",Unload="moveUnload",Handover="moveSubmit"} do
+ for stage,action in {Tilt="moveTilt",Rent="moveSelect",Pickup="movePickup",Carry="moveLoad",Secure="moveSecure",Mount="moveDrive",Ride="moveRide",Unload="moveUnload",Handover="moveSubmit"} do
   moving.attrs.RouteStage=stage;render();local b=card("Moving")
   assert(b.Active and b.Text:find(t(action),1,true) and b.Text:find("№201",1,true));b.click();assert(selected[#selected]=="Moving")
  end
@@ -158,6 +158,15 @@ assert(card("Lamp").Active and card("Lamp").Text:find("$90",1,true) and Sites.st
 lamp.attrs.Phase="High";lamp.attrs.RouteAction="lampHigh";render()
 assert(card("Lamp").Text:find(t("lampHigh"),1,true))
 card("Lamp").click();assert(selected[#selected]=="Lamp")
+bench.attrs.CommissionKit="shelf";bench.attrs.CommissionQuote=88
+door.attrs.Paired=false;door.attrs.Precision=true;door.attrs.OfferPay=85;door.attrs.Phase="Offer"
+moving.attrs.RouteStage="Offer";moving.attrs.StrapsRequired=true;moving.attrs.OfferPay=145;moving.attrs.Tall=false
+for _,locale in {"en","ru"} do
+ lang=locale;render()
+ assert(card("Workshop").Text:find("$88",1,true) and card("Workshop").Text:find(t("assemblyCommission-shelf"),1,true))
+ assert(card("Repair").Text:find("$85",1,true) and card("Repair").Text:find(t("doorPrecisionBrief"),1,true))
+ assert(card("Moving").Text:find("$145",1,true) and card("Moving").Text:find(t("moveStrapsOrder"),1,true))
+end
 local studio=child(room,"Folder","Atelier")
 local sign=child(studio,"BasePart","Brief")
 local workPoint=child(studio,"BasePart","WorkPoint");workPoint.attrs.ActionKey="atelierFitSupplies"

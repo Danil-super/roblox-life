@@ -70,6 +70,9 @@ function District.start(
 						if info
 							then t(info.action)
 							elseif depot:GetAttribute("Tall") then t("moveWardrobe")
+							elseif depot:GetAttribute("StrapsRequired") then t(
+								"moveStrapsOrder"
+							)
 							elseif depot:GetAttribute("SortRequired") then t(
 								if depot:GetAttribute("Fragile")
 									then "courierSortCeramics"
@@ -111,6 +114,9 @@ function District.start(
 						if nextAction
 							then t(nextAction)
 							elseif door and door:GetAttribute("Paired") then t("doorPairBrief")
+							elseif door and door:GetAttribute("Precision") then t(
+								"doorPrecisionBrief"
+							)
 							else nil,
 						pay
 				end
@@ -121,6 +127,17 @@ function District.start(
 					return "$" .. quote, t(nextAction), quote
 				end
 			else
+				local bench = room:FindFirstChild("StoolBench")
+				local featured = if bench then bench:GetAttribute("CommissionKit") else nil
+				local maximum = if bench then bench:GetAttribute("CommissionQuote") else nil
+				if
+					type(maximum) == "number"
+					and (featured == "stool" or featured == "shelf" or featured == "cabinet")
+				then
+					return string.format(t("assemblyCommissionMax"), maximum),
+						t("assemblyCommission-" .. featured),
+						maximum
+				end
 				local lo, hi = rates:GetAttribute("WorkshopMin"), rates:GetAttribute("WorkshopMax")
 				if type(lo) == "number" and type(hi) == "number" then
 					return "$" .. lo .. "–$" .. hi, nil, lo

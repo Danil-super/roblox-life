@@ -41,6 +41,7 @@ local movingSteps = {
 	Rent = { group = "Pickup", part = "Plate", label = "districtMoving", action = "moveSelect" },
 	Pickup = { group = "Pickup", part = "Plate", label = "districtMoving", action = "movePickup" },
 	Carry = { group = "CargoVan", part = "Bay", label = "moveBay", action = "moveLoad" },
+	Secure = { group = "CargoVan", part = "Bay", label = "moveBay", action = "moveSecure" },
 	Mount = { group = "CargoVan", part = "Driver", label = "moveVan", action = "moveDrive" },
 	Ride = { group = "Recipient", part = "Plate", label = "parcelRecipient", action = "moveRide" },
 	Unload = {

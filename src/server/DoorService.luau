@@ -4,6 +4,7 @@ local Profiles = require("./ProfileService")
 local Repair = require("./Domain/DoorRepair")
 local Economy = require("./Domain/Economy")
 local Scene = require("./DoorScene")
+local Plans = require("./Domain/DistrictPlan")
 local Service = {}
 function Service.start(profiles: Profiles.API)
 	local function attach(owner: Player)
@@ -16,10 +17,20 @@ function Service.start(profiles: Profiles.API)
 		then
 			return
 		end
-		local model, aim, render = Scene.create(home.model, home.origin)
+		local model, aim, render, assets = Scene.create(home.model, home.origin)
 		local sequence = (p.doorsRepaired or 0) + 1
 		local work = Repair.new(sequence)
 		local busy = false
+		local function offer(index: number): Repair.State?
+			local available = assets()
+			local generated = Repair.generated(owner.UserId, index)
+			if Repair.valid(generated, available) then
+				return generated
+			end
+			warn("District repair template unavailable", Repair.template(generated))
+			local fallback = Repair.new(index)
+			return if Repair.valid(fallback, available) then fallback else nil
+		end
 		local function near(actor: Player): boolean
 			local char = actor.Character
 			if
@@ -51,13 +62,24 @@ function Service.start(profiles: Profiles.API)
 			render(work)
 			local phase = work.phase
 			local nextOrder = if phase == "Paid" then sequence + 1 else sequence
-			model:SetAttribute("OfferPay", Repair.pay(nextOrder).dollars)
-			model:SetAttribute("Paired", Repair.paired(nextOrder))
+			local quote = if phase == "Offer" or phase == "Paid" then offer(nextOrder) else work
+			if not quote then
+				model:SetAttribute("OfferPay", nil)
+				return
+			end
+			local quotePay = Repair.pay(nextOrder, quote.notches == 4).dollars
+			model:SetAttribute("OfferPay", quotePay)
+			model:SetAttribute("Paired", quote.paired)
+			model:SetAttribute("Precision", quote.notches == 4)
+			model:SetAttribute("Template", Repair.template(quote))
+			model:SetAttribute("OrderId", "door:" .. owner.UserId .. ":" .. nextOrder)
+			model:SetAttribute("Seed", Plans.seed(owner.UserId, nextOrder))
 			local hint = feedback
 				or (
 					if phase == "Paid"
 						then "doorNextOffer"
 						elseif phase == "Offer" and work.paired then "doorPairedOffer"
+						elseif phase == "Offer" and quote.notches == 4 then "doorPrecisionOffer"
 						elseif phase == "Inspect" and work.paired then "doorPairedInspect"
 						elseif phase == "Diagnose" then (if work.hinge
 							then "doorDroops"
@@ -75,12 +97,12 @@ function Service.start(profiles: Profiles.API)
 				action:SetAttribute("CaptionKey", hint)
 				action:SetAttribute(
 					"Number",
-					if phase == "Align" then work.position else Repair.pay(sequence).dollars
+					if phase == "Align"
+						then work.position
+						elseif phase == "Offer" then quotePay
+						else Repair.pay(sequence, work.notches == 4).dollars
 				)
-				action:SetAttribute(
-					"Extra",
-					if phase == "Paid" then Repair.pay(nextOrder).dollars else work.target
-				)
+				action:SetAttribute("Extra", if phase == "Paid" then quotePay else work.target)
 				action.KeyboardKeyCode = if i == 1 then Enum.KeyCode.E else Enum.KeyCode.F
 				action.GamepadKeyCode = if i == 1
 					then Enum.KeyCode.ButtonX
@@ -122,7 +144,12 @@ function Service.start(profiles: Profiles.API)
 						busy = true
 						if (profile.doorsRepaired or 0) < sequence then
 							profiles.change(actor, function(candidate)
-								return Economy.repairDoor(candidate, sequence, os.time())
+								return Economy.repairDoor(
+									candidate,
+									sequence,
+									os.time(),
+									work.notches == 4
+								)
 							end, function()
 								return actor.Character == character and near(actor)
 							end)
@@ -139,8 +166,17 @@ function Service.start(profiles: Profiles.API)
 						end
 					else
 						if key == "doorAccept" then
-							sequence = (profile.doorsRepaired or 0) + 1
-							work = Repair.new(sequence)
+							local nextIndex = (profile.doorsRepaired or 0) + 1
+							local selected = offer(nextIndex)
+							if
+								not selected
+								or nextIndex ~= nextOrder
+								or Repair.template(selected) ~= Repair.template(quote)
+							then
+								draw(nil)
+								return
+							end
+							sequence, work = nextIndex, selected
 						end
 						message = Repair.advance(work, key)
 					end

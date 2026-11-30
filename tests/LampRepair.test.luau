@@ -59,6 +59,18 @@ assert(Rental.pay(profile, 0), "Rental could not coexist with lamp repair")
 assert(Profile.copy(profile).housing.lease ~= nil, "Rental data lost after lamp repair")
 assert(Economy.repairLamp(profile, 2, 4), "Second lamp failed")
 assert(Profile.copy(profile).lampsRepaired == 2, "Rental downgraded lamp history")
+assert(
+	Profile.startAtelier(profile) and Economy.repairLamp(profile, 3, 5),
+	"Lamp payout failed with a studio project"
+)
+local extended = Profile.copy(profile)
+assert(
+	extended.schemaVersion == 21
+		and extended.lampsRepaired == 3
+		and extended.atelier
+		and extended.housing.lease,
+	"Lamp payout downgraded a v21 profile"
+)
 print(
 	"PASS lamp: both failures, corrected choices, two light tests, payout and rental compatibility"
 )

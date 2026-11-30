@@ -216,10 +216,12 @@ return table.freeze({
 	neighborhood = table.freeze(neighborhood),
 	neighborhoodXP = neighborhoodXP,
 	assemblyPay = table.freeze(assemblyPay),
+	assemblyCommission = table.freeze({ dollars = 18, xp = 6 }),
 	nookPay = table.freeze({ dollars = 360, xp = 90 }),
 	atelierProject = table.freeze({ id = "lev-studio-v1", dollars = 325, xp = 75 }),
 	careerXPPerLevel = 100,
 	pairedDoorPay = table.freeze({ dollars = 100, xp = 25 }),
+	precisionDoorPay = table.freeze({ dollars = 85, xp = 20 }),
 	lampPay = table.freeze({ dollars = 90, xp = 22 }),
 	doorPay = table.freeze({ dollars = 65, xp = 15 }),
 	parcelLabels = function(sequence: number, address: number): { number }?

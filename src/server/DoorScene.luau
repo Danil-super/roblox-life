@@ -47,6 +47,10 @@ function Scene.create(parent: Instance, origin: Vector3)
 	leaf.WorldPivot = base
 	local reference = part(model, "Reference", 0, 0, 0, 0.28, 0.10, 0.10, teal, metal)
 	local slider = part(model, "Adjustment", 0, 0, 0, 0.30, 0.10, 0.10, brass, metal)
+	local scale = {}
+	for index = 1, 4 do
+		scale[index] = part(model, "PrecisionMark" .. index, 0, 0, 0, 0.08, 0.06, 0.10, teal, metal)
+	end
 	local aim = part(model, "WorkPoint", 2.1, 3.2, 1, 0.15, 0.15, 0.15, dark, metal)
 	aim.Transparency = 1
 	model.Parent = parent
@@ -70,9 +74,27 @@ function Scene.create(parent: Instance, origin: Vector3)
 		slider.CFrame = fitting * CFrame.new(-0.10, (s.position - 2) * 0.24, 0.14)
 		reference.Transparency = if s.phase == "Align" then 0 else 1
 		slider.Transparency = reference.Transparency
+		for index, mark in scale do
+			mark.CFrame = fitting * CFrame.new(0.36, (index - 2) * 0.24, 0.14)
+			mark.Transparency = if s.phase == "Align" and s.notches == 4 then 0 else 1
+		end
 		model:SetAttribute("Phase", s.phase)
 		model:SetAttribute("Position", s.position)
 	end
-	return model, aim, draw
+	return model,
+		aim,
+		draw,
+		function()
+			return {
+				Stand = model.Parent == parent and leaf.Parent == model and aim.Parent == model,
+				Hinge = hinge.Parent == leaf,
+				Latch = latch.Parent == leaf,
+				Guide = reference.Parent == model and slider.Parent == model,
+				Scale = scale[1].Parent == model
+					and scale[2].Parent == model
+					and scale[3].Parent == model
+					and scale[4].Parent == model,
+			}
+		end
 end
 return Scene

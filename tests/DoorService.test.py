@@ -11,6 +11,7 @@ local Profile=require("../src/server/Domain/Profile")
 local Repair=require("../src/server/Domain/DoorRepair")
 local Economy=require("../src/server/Domain/Economy")
 local Config=require("../src/server/Domain/EconomyConfig")
+local Plans=require("../src/server/Domain/DistrictPlan")
 local now,blocked,ready=0,false,true
 local os={clock=function()return now end,time=function()return 100 end}
 local mt={__sub=function(a,b)return {Magnitude=math.abs(a.x-b.x)} end}
@@ -40,7 +41,7 @@ local aim={Position=point(2),ClearAllChildren=function()
 end}
 local Scene={create=function()
  model={Parent=home.model,SetAttribute=function(self,key,value) self[key]=value end}
- return model,aim,function(s)phase=s.phase end
+ return model,aim,function(s)phase=s.phase end,function()return {Stand=true,Hinge=true,Latch=true,Guide=true,Scale=true} end
 end}
 local data=Profile.new(18)
 local uncertain,calls=false,0
@@ -88,7 +89,12 @@ steps(latch);assert(phase=="Submit" and calls==2 and data.progression.xp==30)
 use("doorSubmit");uncertain=false;use("doorSubmit")
 local restored=Profile.copy(data)
 assert(calls==3 and restored.doorsRepaired==3 and restored.wallet.dollars==230 and restored.progression.xp==55 and restored.progression.paintingXP==0,"Dual repair lost or duplicated its payment")
-assert(model.OfferPay==65 and not model.Paired and shown.doorAccept.ObjectText=="doorNextOffer","Next offer kept the advanced price")
+assert(model.OfferPay==85 and not model.Paired and model.Precision and shown.doorAccept.ObjectText=="doorNextOffer","Next precision offer quoted incorrectly")
+steps({"doorAccept","doorInspect","doorLatch","doorPlate"})
+use("doorFasten");assert(phase=="Align" and calls==3,"Bad precision setting passed")
+for _=2,Repair.generated(owner.UserId,4).target do use("doorAdjust") end
+steps({"doorFasten","doorOpen","doorClose","doorSubmit"});uncertain=false;use("doorSubmit")
+assert(calls==4 and data.wallet.dollars==315 and data.doorsRepaired==4,"Precision repair was not paid once")
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
     script.write(fixture + body + checks)

@@ -68,4 +68,21 @@ assert(
 	not Economy.completeMove(saved, 2, 110) and saved.movesCompleted == 1,
 	"Capped wallet advanced move"
 )
+assert(
+	not Economy.completeMove(Profile.new(911), 1, 110, true),
+	"Early move could claim the strap bonus"
+)
+local secured = Profile.copy(second)
+assert(Economy.completeMove(secured, 3, 111, true), "Verified secured move refused")
+secured = Profile.copy(secured)
+assert(
+	secured.wallet.dollars == second.wallet.dollars + 145
+		and secured.progression.xp == second.progression.xp + 26
+		and not Economy.completeMove(secured, 3, 112, true),
+	"Generated move payout or replay differs"
+)
+assert(
+	Economy.completeMove(second, 3, 111) and second.wallet.dollars == cash + 240,
+	"Fallback did not pay the base offer"
+)
 print("PASS furniture move: size, rental net, reward, replay and v9 migration")
