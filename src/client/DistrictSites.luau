@@ -60,6 +60,7 @@ local nookSteps = {
 	Busy = { group = "Delivery", part = "", label = "nookRoom", action = "nookBusy" },
 	Painting = { group = "Delivery", part = "", label = "nookRoom", action = "nookPainting" },
 	Painted = { group = "ShelfPoint", part = "", label = "nookRoom", action = "kitUnpack" },
+	LightTest = { group = "ShelfPoint", part = "", label = "nookRoom", action = "lampInspect" },
 	Furnished = { group = "Brief", part = "", label = "nookRoom", action = "nookSubmit" },
 	Completed = { group = "Brief", part = "", label = "nookRoom", action = "nookReviewResult" },
 	Offer = { group = "Brief", part = "", label = "nookRoom", action = "nookAccept" },
@@ -71,7 +72,7 @@ function Sites.deliveryStep(kind: string, stage: unknown, station: BasePart?): S
 	if type(stage) ~= "string" then
 		return nil
 	end
-	if kind == "Renovation" and stage == "Painted" and station then
+	if kind == "Renovation" and (stage == "Painted" or stage == "LightTest") and station then
 		local action = station:GetAttribute("ActionKey")
 		if type(action) == "string" then
 			return { group = "ShelfPoint", part = "", label = "nookRoom", action = action }

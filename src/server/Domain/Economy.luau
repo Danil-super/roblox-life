@@ -158,6 +158,7 @@ function Economy.completeNook(profile: ProfileData, now: number): boolean
 	local pay = Config.nookPay
 	if
 		profile.renovationStage ~= "Furnished"
+		or profile.nookLightTested == false
 		or profile.renovationReceipt
 		or not Profile.integer(now, 0, 9007199254740991)
 		or profile.revision >= 9007199254740991

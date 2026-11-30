@@ -269,6 +269,7 @@ print("Reading nook: ambiguous final write, retry, release and new server restor
 
 local Assembly = require("../src/server/Domain/StoolAssembly")
 local Economy = require("../src/server/Domain/Economy")
+local Lamp = require("../src/server/Domain/LampRepair")
 local work: Assembly.State = { step = 1, kit = "shelf", mistakes = 0 }
 local function mount(candidate: Profile.Profile): boolean
 	return Profile.installNookShelf(candidate, work, "Cool")
@@ -292,13 +293,44 @@ assert(
 local fitted = returning.read()
 assert(
 	fitted
-		and fitted.schemaVersion == 17
+		and fitted.schemaVersion == 20
 		and fitted.readingLight == "Cool"
+		and fitted.nookLightTested == false
 		and fitted.renovationMask == restored.renovationMask
 		and fitted.renovationStage == "Furnished"
 		and fitted.wallet.dollars == restored.wallet.dollars
 		and fitted.shelvesBuilt == restored.shelvesBuilt,
 	"Workshop and project accounting crossed"
+)
+local lamp = Lamp.new(2)
+local function confirmLight(candidate: Profile.Profile): boolean
+	return Profile.finishNookLight(candidate, lamp)
+end
+assert(
+	not returning.transact(handover) and not returning.transact(confirmLight),
+	"Untested light accepted"
+)
+for _, action in { "lampAccept", "lampInspect", "lampTraceControl", "lampFitControl", "lampLow" } do
+	assert(Lamp.advance(lamp, action) == nil, action)
+end
+assert(not returning.transact(confirmLight), "Confirmed after only one brightness test")
+Lamp.advance(lamp, "lampHigh")
+failAfter = true
+assert(
+	not returning.transact(confirmLight) and returning.read() == nil,
+	"Uncertain light confirmation exposed state"
+)
+failAfter = false
+assert(returning.retry(), "Could not reconcile light confirmation")
+local repaired = returning.read()
+assert(
+	repaired
+		and repaired.nookLightTested
+		and repaired.wallet.dollars == fitted.wallet.dollars
+		and repaired.progression.xp == fitted.progression.xp
+		and repaired.lampsRepaired == fitted.lampsRepaired
+		and not returning.transact(confirmLight),
+	"Repair affected payment or could be repeated"
 )
 assert(
 	returning.transact(function(candidate)
@@ -306,7 +338,7 @@ assert(
 	end),
 	"A second job should be independent of project handover"
 )
-local capped = Profile.copy(fitted)
+local capped = Profile.copy(repaired)
 capped.wallet.dollars = 1000000000
 assert(
 	not handover(capped)
@@ -331,8 +363,9 @@ assert(
 		and final.renovationStage == "Completed"
 		and final.renovationReceipt
 		and final.renovationMask == restored.renovationMask
-		and final.schemaVersion == 17
+		and final.schemaVersion == 20
 		and final.readingLight == "Cool"
+		and final.nookLightTested == true
 		and final.wallet.dollars == restored.wallet.dollars + 360
 		and final.progression.xp == restored.progression.xp + 90
 		and final.progression.paintingXP == restored.progression.paintingXP
@@ -342,6 +375,13 @@ assert(
 )
 for _, snapshot in { fitted, final } do
 	local old = Profile.copy(snapshot)
+	old.schemaVersion, old.nookLightTested = 17, nil
+	local legacy = Profile.copy(old)
+	assert(
+		legacy.readingLight == "Cool" and legacy.nookLightTested == nil,
+		"Changed the legacy light"
+	)
+	assert(handover(legacy) == (snapshot.renovationStage == "Furnished"), "Legacy handover changed")
 	old.schemaVersion = if old.renovationStage == "Furnished" then 13 else 14
 	old.housing.wallFinish, old.housing.floorFinish = nil, nil
 	assert(not Profile.decode(old, 3), "Light accepted in a legacy profile")
@@ -372,6 +412,9 @@ assert(
 	"Door fitting downgraded the lamp profile"
 )
 local invalidLight = Profile.copy(fitted)
+invalidLight.nookLightTested = nil
+assert(not Profile.decode(invalidLight, 3), "Missing light checkpoint opened handover")
+invalidLight.nookLightTested = false
 invalidLight.readingLight = nil
 assert(not Profile.decode(invalidLight, 3), "Lost the installed lamp setting")
 invalidLight.readingLight = "Cool"
@@ -386,6 +429,29 @@ assert(
 )
 archived.renovationReceipt = nil
 assert(Profile.decode(archived, 3) == nil, "Completed project lacked permanent receipt")
+local unfinished = Profile.copy(final)
+unfinished.nookLightTested = false
+assert(not Profile.decode(unfinished, 3), "Paid project lacked confirmed light")
+local Rental = require("../src/server/Domain/Rental")
+local renter = Profile.copy(restored)
+renter.wallet.dollars = 1000
+assert(Rental.pay(renter, renter.housing.revision), "Rental before project mount refused")
+assert(
+	Economy.repairDoor(renter, 1, 1010) and Economy.repairLamp(renter, 1, 1011),
+	"Repair before project mount refused"
+)
+assert(
+	renter.schemaVersion == 19 and mount(renter) and confirmLight(renter),
+	"Could not upgrade an existing v19 profile"
+)
+renter = Profile.copy(renter)
+assert(
+	renter.schemaVersion == 20
+		and renter.housing.lease
+		and renter.lampsRepaired == 1
+		and renter.nookLightTested,
+	"Mount and confirmation discarded existing career or housing"
+)
 print(
 	"Reading nook: three joints and load test, wall installation, capped payout, unknown write/reload and receipt eviction"
 )
@@ -444,13 +510,15 @@ assert(
 )
 decorated = Profile.copy(decorated)
 assert(
-	decorated.schemaVersion == 17
+	decorated.schemaVersion == 20
 		and decorated.readingLight == "Warm"
 		and not Profile.setRoomFinish(decorated, "wallNina", 2),
 	"Mint unlocked before handover"
 )
 assert(
-	handover(decorated) and Profile.setRoomFinish(decorated, "wallNina", 2),
+	confirmLight(decorated)
+		and handover(decorated)
+		and Profile.setRoomFinish(decorated, "wallNina", 2),
 	"Paid project did not unlock mint"
 )
 assert(
@@ -464,7 +532,7 @@ assert(
 )
 decorated = Profile.copy(decorated)
 assert(
-	decorated.schemaVersion == 17
+	decorated.schemaVersion == 20
 		and decorated.readingLight == "Warm"
 		and decorated.housing.wallFinish == "wallNina"
 		and decorated.housing.floorFinish == "floorBirch",

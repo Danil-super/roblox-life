@@ -1,5 +1,6 @@
 --!strict
 local Assembly = require("./StoolAssembly")
+local Lamp = require("./LampRepair")
 local Rental = require("./RentalRules")
 local Finishes = require("./RoomFinishes")
 local Config = require("./EconomyConfig")
@@ -57,6 +58,7 @@ export type Profile = {
 	renovationReceipt: Receipt?,
 	renovationMask: string?,
 	readingLight: ReadingLight?,
+	nookLightTested: boolean?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -259,6 +261,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"renovationStage",
 		"renovationMask",
 		"readingLight",
+		"nookLightTested",
 		"renovationReceipt",
 		"userId",
 		"revision",
@@ -274,7 +277,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 19) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 20) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -339,6 +342,19 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		end
 		profile.readingLight = light
 	elseif root.readingLight ~= nil then
+		return nil, "Corrupt"
+	end
+	local tested = root.nookLightTested
+	if version == 20 then
+		if
+			not profile.readingLight
+			or type(tested) ~= "boolean"
+			or (nookVersion == 14 and not tested)
+		then
+			return nil, "Corrupt"
+		end
+		profile.nookLightTested = tested
+	elseif tested ~= nil then
 		return nil, "Corrupt"
 	end
 	if nookVersion == 14 then
@@ -810,7 +826,20 @@ function Profile.installNookShelf(
 	room.wallFinish, room.floorFinish =
 		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
 	profile.schemaVersion, profile.renovationStage, profile.readingLight =
-		math.max(17, profile.schemaVersion), "Furnished", light
+		math.max(20, profile.schemaVersion), "Furnished", light
+	profile.nookLightTested = false
+	return true
+end
+
+function Profile.finishNookLight(profile: Profile, work: Lamp.Work): boolean
+	if
+		profile.renovationStage ~= "Furnished"
+		or profile.nookLightTested ~= false
+		or work.stage ~= "Submit"
+	then
+		return false
+	end
+	profile.nookLightTested = true
 	return true
 end
 

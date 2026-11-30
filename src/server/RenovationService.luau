@@ -111,6 +111,7 @@ function Service.attach(
 	local action: ProximityPrompt? = nil
 	local phase = ""
 	local installShelf: ((Profile.ReadingLight?) -> ())? = nil
+	local finishLight: (() -> ())? = nil
 	local function cargo(frame: CFrame?, weld: BasePart?)
 		if box then
 			box:Destroy()
@@ -150,7 +151,10 @@ function Service.attach(
 		local busy = job ~= nil and job.status ~= "Completed" and job.status ~= "Abandoned"
 		local nextPhase = if saved.renovationStage == "Completed"
 			then "Completed"
-			elseif saved.renovationStage == "Furnished" then "Furnished"
+			elseif saved.renovationStage == "Furnished" then (if saved.nookLightTested
+					== false
+				then "LightTest"
+				else "Furnished")
 			elseif saved.renovationStage == "Painted" then "Painted"
 			elseif saved.renovationStage == "Delivered" then (if busy and job
 				then (if job.templateId == "paint-nook-v1" then "Painting" else "Busy")
@@ -215,7 +219,12 @@ function Service.attach(
 					tin.Orientation = Vector3.new(0, 0, 90)
 				end
 			end
-			if phase == "Painted" or phase == "Furnished" or phase == "Completed" then
+			if
+				phase == "Painted"
+				or phase == "LightTest"
+				or phase == "Furnished"
+				or phase == "Completed"
+			then
 				if not installShelf and not site:FindFirstChild("MountedShelf") then
 					local wall = room.model:FindFirstChild("ReadingNookWall")
 					assert(wall and wall:IsA("BasePart"), "Missing painted nook wall")
@@ -232,7 +241,13 @@ function Service.attach(
 					installShelf(saved.readingLight)
 					installShelf = nil
 				end
-				if phase == "Furnished" then
+				if phase == "LightTest" then
+					finishLight = NookShelf.testLight(owner, profiles, home, site)
+				elseif phase == "Furnished" then
+					if finishLight then
+						finishLight()
+						finishLight = nil
+					end
 					action = prompt(order, "nookSubmit", "nookPrice", false, function(hum)
 						profiles.change(owner, function(candidate)
 							return Economy.completeNook(candidate, os.time())

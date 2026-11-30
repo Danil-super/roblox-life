@@ -1,5 +1,6 @@
 --!strict
 local Assembly = require("./Domain/StoolAssembly")
+local Lamp = require("./Domain/LampRepair")
 local Profile = require("./Domain/Profile")
 local Profiles = require("./ProfileService")
 local OwnerPrompt = require("./OwnerPrompt")
@@ -7,6 +8,89 @@ local Bench = require("./StoolBench")
 local World = require("./World")
 
 local Shelf = {}
+
+function Shelf.testLight(
+	owner: Player,
+	profiles: Profiles.API,
+	home: World.Home,
+	site: Folder
+): () -> ()
+	local point = site:FindFirstChild("ShelfPoint")
+	local mounted = site:FindFirstChild("MountedShelf")
+	local strip = mounted and mounted:FindFirstChild("ReadingLight")
+	local light = strip and strip:FindFirstChildOfClass("PointLight")
+	assert(
+		point and point:IsA("BasePart") and strip and strip:IsA("BasePart") and light,
+		"Mounted shelf light missing"
+	)
+	local near, prompt = OwnerPrompt.bind(profiles, owner, home, site, "RenovationAction")
+	local work = Lamp.new(owner.UserId)
+	work.stage = "Inspect"
+	local function draw(feedback: string?)
+		point:ClearAllChildren()
+		local stage = work.stage
+		local action = if stage == "Submit" then "nookConfirmLight" else Lamp.actions[stage]
+		point:SetAttribute("ActionKey", action)
+		local signal = stage == "Diagnose" or stage == "Replace"
+		local tested = stage == "High" or stage == "Submit"
+		strip.Color = if tested
+			then light.Color
+			elseif signal then (if work.emitter
+				then Color3.fromRGB(255, 187, 80)
+				else Color3.fromRGB(100, 184, 255))
+			else Color3.fromRGB(59, 67, 75)
+		strip.Material = if signal or tested then Enum.Material.Neon else Enum.Material.Metal
+		light.Enabled = tested
+		light.Brightness = if stage == "High" then 0.45 else 1.2
+		local caption = feedback
+			or (
+				if signal
+					then (if work.emitter then "lampAmber" else "lampBlue")
+					elseif stage == "Submit" then "nookLightPassed"
+					else "lampHint" .. stage
+			)
+		local function choice(key: string, alternate: boolean)
+			prompt(point, key, caption, alternate, function(hum)
+				local saved = profiles.read(owner)
+				if not saved or saved.nookLightTested ~= false then
+					return
+				end
+				if stage == "Submit" then
+					if
+						not profiles.change(owner, function(candidate)
+							return Profile.finishNookLight(candidate, work)
+						end, function()
+							return near(point) == hum
+						end)
+						and profiles.read(owner)
+						and point.Parent == site
+					then
+						draw("kitRetry")
+					end
+				else
+					draw(Lamp.advance(work, key))
+				end
+			end)
+		end
+		if stage == "Diagnose" then
+			choice("lampTraceEmitter", false)
+			choice("lampTraceControl", true)
+		elseif stage == "Replace" then
+			choice("lampFitEmitter", false)
+			choice("lampFitControl", true)
+		else
+			choice(action, false)
+		end
+	end
+	draw(nil)
+	return function()
+		point:ClearAllChildren()
+		point:SetAttribute("ActionKey", "nookShelfInstalled")
+		strip.Color, strip.Material = light.Color, Enum.Material.Neon
+		light.Enabled, light.Brightness = true, 1.2
+	end
+end
+
 function Shelf.attach(
 	owner: Player,
 	profiles: Profiles.API,
