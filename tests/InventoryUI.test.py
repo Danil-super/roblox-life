@@ -18,7 +18,9 @@ back = source[a:source.index("\n\treturnButton.Activated", a)]
 header = r'''
 local Goals=require("../src/shared/NavigationGoal")
 local Objective=require("../src/shared/HomeObjective")
-local screen={SetAttribute=function()end}
+local modal=false
+local screen={SetAttribute=function()end,GetAttribute=function()return modal end}
+local rentalNotice={};local rentalPhase="";local noticeUntil=0
 local Inventory=require("../src/shared/FurnitureInventory")
 local Strings=require("../src/shared/Strings")
 local StoreFlow=require("../src/shared/StoreFlow")
@@ -76,6 +78,13 @@ local function hidePanels()inventory.Visible=false;shop.Visible=false end
 local function show(tab)inventory.Visible=tab=="Furniture";shop.Visible=tab=="Shop";listKey=""end
 '''
 checks = r'''
+state.rental={price=300,minutes=120,grace=3600,remaining=3590}
+modal=true;render();assert(not rentalNotice.Visible)
+now=20;modal=false;render();assert(rentalNotice.Visible and rentalNotice.Text==t("rentNoticeGrace"))
+now=35;render();assert(not rentalNotice.Visible)
+state.rental={price=300,minutes=120,grace=3600,remaining=0,returned=true}
+render();assert(rentalNotice.Visible and rentalNotice.Text==t("rentNoticeReturned"))
+state.rental=nil
 career.Visible=true;render();assert(not careerBody.Visible and careerInfo.Text==t("offerWaiting"))
 state.career={xp=105,level=2,toNext=95,reputation=1,paintingXP=50,paint=1,assembly=0,door=3,parcel=1,move=2,nook=true}
 for _,locale in {"ru","en"} do lang=locale;render()

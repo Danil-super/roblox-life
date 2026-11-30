@@ -89,6 +89,16 @@ function Controller.start(
 		l.Parent = parent
 		return l
 	end
+	local rentalNotice = text(screen, "RentalNotice", 88, 44, 14)
+	rentalNotice.AnchorPoint = Vector2.new(0.5, 0)
+	rentalNotice.Position, rentalNotice.Size = UDim2.new(0.5, 0, 0, 88), UDim2.new(0.8, 0, 0, 44)
+	local noticeLimit = Instance.new("UISizeConstraint")
+	noticeLimit.MaxSize, noticeLimit.Parent = Vector2.new(340, 44), rentalNotice
+	rentalNotice.BackgroundColor3, rentalNotice.BackgroundTransparency =
+		Color3.fromRGB(26, 43, 43), 0.08
+	rentalNotice.ZIndex, rentalNotice.Visible = 9, false
+	round(rentalNotice)
+	local noticeUntil, rentalPhase = 0, ""
 	local function button(parent: Instance, name: string): TextButton
 		local b = Instance.new("TextButton")
 		b.Name = name
@@ -420,6 +430,26 @@ function Controller.start(
 		local cue = homeObjective()
 		screen:SetAttribute("HomeObjectiveState", if cue then cue.key else "")
 		planner.render(s, planBlocked())
+		local rental = if s then s.rental else nil
+		local phase = if not rental
+			then rentalPhase
+			elseif rental.remaining > rental.grace then "Active"
+			elseif rental.remaining > 0 then "Grace"
+			elseif rental.returned then "Returned"
+			else ""
+		if phase ~= rentalPhase then
+			rentalPhase = phase
+			noticeUntil = 0
+		end
+		local canNotify = (phase == "Grace" or phase == "Returned")
+			and screen:GetAttribute("ModalOpen") ~= true
+		if canNotify and noticeUntil == 0 then
+			noticeUntil = os.clock() + 12
+		end
+		rentalNotice.Visible = canNotify and os.clock() < noticeUntil
+		if rentalNotice.Visible then
+			rentalNotice.Text = t("rentNotice" .. phase)
+		end
 		if storing or (focus and focus.tab == "Furniture") then
 			inventoryFilter = "All"
 		end
@@ -720,6 +750,22 @@ function Controller.start(
 		if s and s.available and s.nearHome and not planBlocked() then
 			local packet: { [string]: unknown } = { finishId = id, revision = s.revision }
 			send("finish", packet)
+		end
+	end, function()
+		local s = state
+		local rental = if s then s.rental else nil
+		if
+			s
+			and rental
+			and planner.isVisible()
+			and s.available
+			and s.nearHome
+			and not planBlocked()
+			and rental.remaining <= rental.grace
+			and s.dollars >= rental.price
+		then
+			local packet: { [string]: unknown } = { revision = s.revision }
+			send("rent", packet)
 		end
 	end)
 	for _, back in { shopBack, inventoryBack, careerBack } do

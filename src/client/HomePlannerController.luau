@@ -20,7 +20,8 @@ function Planner.start(
 	language: () -> string,
 	navigate: (string, string?) -> (),
 	earn: () -> (),
-	chooseFinish: (string) -> ()
+	chooseFinish: (string) -> (),
+	payRent: () -> ()
 ): API
 	local state: Types.Snapshot? = nil
 	local stateBlocked = true
@@ -98,6 +99,12 @@ function Planner.start(
 		title.Text, back.Text = t("roomPlan"), t("backHome")
 		local plan = if s and s.available then s.plan else nil
 		local finishes = if s and s.available then s.finishes else nil
+		local rental = if s and s.available and not expanded then s.rental else nil
+		local rented = rental ~= nil and rental.remaining > 0
+		local grace = rental ~= nil and rented and rental.remaining <= rental.grace
+		local minutes = if rental
+			then math.ceil(math.max(0, rental.remaining - (if grace then 0 else rental.grace)) / 60)
+			else 0
 		if s and s.available and not finishes then
 			expanded = false
 		end
@@ -117,6 +124,11 @@ function Planner.start(
 			summary.Text = t(if s and s.nearHome then "finishChoose" else "homeErrorGoHome")
 		end
 		nextKey ..= tostring(expanded)
+		if rental and s then
+			nextKey ..= tostring(rented) .. tostring(grace) .. tostring(minutes) .. tostring(
+				rental.returned
+			) .. tostring(s.nearHome)
+		end
 		if finishes and s then
 			nextKey ..= tostring(s.nearHome)
 			for _, sample in finishes do
@@ -153,6 +165,38 @@ function Planner.start(
 				end
 			end)
 			y += 56
+		end
+		if rental and s then
+			local detail = label(body, "Rental", y, 64, 14)
+			detail.Text = if grace
+				then string.format(t("rentGrace"), minutes)
+				elseif rented then string.format(t("rentTime"), minutes)
+				elseif rental.returned then t("rentReturned")
+				else t("rentApartment")
+			y += 68
+			if not rented or grace then
+				local pay = button(body, "PayRent", y)
+				pay.Text = if not s.nearHome
+					then t("homeErrorGoHome")
+					elseif s.dollars < rental.price then string.format(
+						t("rentNeed"),
+						rental.price - s.dollars
+					)
+					else string.format(
+						t(if grace then "rentRenew" else "rentPay"),
+						rental.price,
+						rental.minutes
+					)
+				pay.Active = not blocked and s.nearHome and s.dollars >= rental.price
+				pay.AutoButtonColor, pay.BackgroundTransparency =
+					pay.Active, if pay.Active then 0 else 0.55
+				pay.Activated:Connect(function()
+					if pay.Active and pay.Parent == body and panel.Visible then
+						payRent()
+					end
+				end)
+				y += 56
+			end
 		end
 		if expanded and finishes and s then
 			local surface = ""

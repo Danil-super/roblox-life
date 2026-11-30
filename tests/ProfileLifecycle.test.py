@@ -27,7 +27,8 @@ math.random=function() return 0 end
 local signal = {Connect=function() end}
 local attrs = {}
 local Players = {PlayerAdded=signal,PlayerRemoving=signal,RespawnTime=5}
-local added
+local added, removing
+Players.PlayerRemoving={Connect=function(_,fn)removing=fn end}
 local player = {UserId=1,Parent=Players,CharacterAdded={Connect=function(_,fn) added=fn end}}
 function player:SetAttribute(key,value) attrs[key]=value end
 function player:GetAttribute(key) return attrs[key] end
@@ -56,7 +57,16 @@ local HttpService={GenerateGUID=function() return "token" end}
 local phase, storeBusy, attempts="Loading",false,0
 local observed=0
 local wallet={onboarding={step="INTRO"},wallet={dollars=0},progression={paintingXP=0},housing={roomTemplateId="StarterDormTemplate_v1",roomTemplateVersion=1}}
+local consumed={}
+if scenario=="rental" then
+ wallet.housing.lease={remaining=100}
+ schedule(function()humanoid.Health=0 end,10)
+ schedule(function()humanoid.Health=100 end,20)
+ schedule(function()player.Parent=nil;removing(player)end,43)
+end
 local session={
+    transact=function(mutate) return mutate(wallet) end,
+    close=function() phase="Closed";return true end,
     load=function() phase=if scenario=="late_load" then "Uncertain" else "Ready";return phase=="Ready" end,
     status=function() return phase end,
     retry=function() attempts+=1;if attempts>=4 then phase="Ready";return true end;return false end,
@@ -76,7 +86,10 @@ local Instance={new=function(_,class) return {Event=signal,Fire=function() end} 
 local services={Players=Players,HttpService=HttpService,ReplicatedStorage=ReplicatedStorage}
 local game={BindToClose=function() end,GetService=function(_,name) assert(services[name],name);return services[name] end}
 local dependencies={
- ["./Domain/ProfileStore"]=Store,["./Domain/Profile"]=Profile,["./Domain/RoomRules"]=RoomRules,
+ ["./Domain/Rental"]={consume=function(profile,seconds)
+  assert(scenario=="rental","Unexpected rental charge")
+  table.insert(consumed,seconds);profile.housing.lease.remaining-=seconds;return true
+ end},["./Domain/ProfileStore"]=Store,["./Domain/Profile"]=Profile,["./Domain/RoomRules"]=RoomRules,
  ["./Storage"]=Storage,["./World"]=World,
  ["./Diagnostics"]={emit=function()end,observe=function(_,_,profile)
   assert(phase=="Ready" and not storeBusy and profile==wallet,"Diagnostics received unconfirmed state")
@@ -98,6 +111,11 @@ while #queue>0 do
     assert(ok,tostring(duration))
     if coroutine.status(item.co)~="dead" then table.insert(queue,{co=item.co,at=time+duration}) end
 end
+if scenario=='rental' then
+ assert(phase=='Closed' and #consumed==2 and consumed[1]>=18 and consumed[1]<=20 and consumed[2]>=11 and consumed[2]<=13,table.concat(consumed,','))
+ print('PASS lifecycle rental: paused while dead, saved online time at heartbeat and on disconnect')
+ return
+end
 assert(phase=="Ready" and not storeBusy,"Scenario did not finish in confirmed Ready state")
 assert(attrs.ProfileStatus=="Ready","Ready state was not published")
 assert(observed>0,"Confirmed publish did not initialize diagnostics")
@@ -107,7 +125,7 @@ assert(spawnCount==expectedSpawns,"Character must eventually spawn; expected="..
 print("PASS lifecycle",scenario,"homes",homeCount,"character loads",spawnCount)
 '''
 failed = False
-for scenario in ('late_load', 'respawn'):
+for scenario in ('late_load', 'respawn', 'rental'):
     script = '--!strict\n' + header.replace('SCENARIO', '"'+scenario+'"') + '\nlocal serviceModule=(function()\n' + source + '\nend)()\n' + footer
     with tempfile.NamedTemporaryFile('w', suffix='.luau') as f:
         f.write(script)

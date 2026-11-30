@@ -34,6 +34,7 @@ export type Career = {
 	nook: boolean,
 }
 export type Snapshot = {
+	rental: { price: number, minutes: number, remaining: number, grace: number, returned: boolean }?,
 	career: Career?,
 	finishes: { Finish }?,
 	available: boolean,

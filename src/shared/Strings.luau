@@ -617,6 +617,33 @@ ru["jobErrorUnknownOffer"] =
 en["jobErrorToolLocked"] = "This roller is not available for this step or mastery level."
 ru["jobErrorToolLocked"] =
 	"Этот валик недоступен на этом этапе или уровне мастерства."
+en["rentApartment"] = "Alcove apartment · a separate layout with space for your furniture."
+ru["rentApartment"] =
+	"Квартира с нишей · отдельная планировка и место для твоей мебели."
+en["rentTime"] = "Alcove apartment · %d min of play left before renewal."
+ru["rentTime"] = "Квартира с нишей · до продления %d мин игры."
+en["rentGrace"] = "Renewal window · %d min of play left. Your layout is saved if time runs out."
+ru["rentGrace"] =
+	"На продление осталось %d мин игры. Расстановка сохранится по окончании срока."
+en["rentReturned"] = "Back in your free dorm. Rent again to restore the apartment layout."
+ru["rentReturned"] =
+	"Снова в бесплатной комнате. Следующая аренда восстановит квартиру."
+en["rentPay"] = "Rent apartment · $%d for %d min of play"
+ru["rentPay"] = "Снять квартиру · $%d за %d мин игры"
+en["rentRenew"] = "Renew · $%d for %d min of play"
+ru["rentRenew"] = "Продлить · $%d за %d мин игры"
+en["rentNeed"] = "Earn $%d more to rent"
+ru["rentNeed"] = "Для аренды заработай ещё $%d"
+en["rentNoticeGrace"] = "Apartment renewal is available in Room plan."
+ru["rentNoticeGrace"] = "Квартиру можно продлить в плане комнаты."
+en["rentNoticeReturned"] = "Lease ended. The apartment layout is saved. Your free dorm is ready."
+ru["rentNoticeReturned"] =
+	"Аренда закончилась. Квартира сохранена, бесплатная комната доступна."
+en["homeErrorRentTraining"] = "Place your first piece of furniture to unlock renting."
+ru["homeErrorRentTraining"] =
+	"Установи первый предмет мебели, чтобы открыть аренду."
+en["homeErrorRentActive"] = "The current rental is still active."
+ru["homeErrorRentActive"] = "Текущий срок аренды ещё действует."
 en["roomPlan"] = "Room plan"
 ru["roomPlan"] = "План комнаты"
 en["roomPlanProgress"] = "Furnished: %d / %d"

@@ -4,7 +4,8 @@ local Config = require("./EconomyConfig")
 local Furniture = {}
 export type Pose = { x: number, z: number, rotationY: number }
 type Box = { x: number, z: number, w: number, d: number, angle: number }
-local fixed: { Box & { id: string, labelKey: string? } } = {
+type Region = Box & { id: string, labelKey: string? }
+local fixed: { Region } = {
 	{ id = "Bed", x = -10, z = -6, w = 5, d = 7, angle = 0 },
 	{ id = "Desk", x = 10, z = -8, w = 6, d = 3, angle = 0 },
 	{ id = "Chair", x = 10, z = -4.5, w = 2.5, d = 2.5, angle = 0 },
@@ -14,8 +15,16 @@ local fixed: { Box & { id: string, labelKey: string? } } = {
 for _, region in fixed do
 	table.freeze(region)
 end
-local Layout = table.freeze({ halfWidth = 15.3, halfDepth = 11.3, fixed = table.freeze(fixed) })
-Furniture.layout = Layout
+local function plan(regions: { Region })
+	return table.freeze({ halfWidth = 15.3, halfDepth = 11.3, fixed = table.freeze(regions) })
+end
+local Dorm = plan(fixed)
+local Apartment = plan({ fixed[2], fixed[3], fixed[4], fixed[5] })
+Furniture.layout = Dorm
+function Furniture.layoutFor(profile: Profile.Profile)
+	local lease = profile.housing.lease
+	return if lease and lease.remaining > 0 then Apartment else Dorm
+end
 local MAX = 9007199254740991
 local function finite(n: unknown): boolean
 	return type(n) == "number" and n == n and math.abs(n) <= 10000
@@ -120,15 +129,16 @@ function Furniture.validate(
 	then
 		return nil, "ConstructionBay"
 	end
+	local layout = Furniture.layoutFor(p)
 	local box: Box =
 		{ x = pose.x, z = pose.z, w = spec.width, d = spec.depth, angle = pose.rotationY }
 	if
-		math.abs(box.x) + radius(box, 1, 0) > Layout.halfWidth
-		or math.abs(box.z) + radius(box, 0, 1) > Layout.halfDepth
+		math.abs(box.x) + radius(box, 1, 0) > layout.halfWidth
+		or math.abs(box.z) + radius(box, 0, 1) > layout.halfDepth
 	then
 		return nil, "Bounds"
 	end
-	for _, obstacle in Layout.fixed do
+	for _, obstacle in layout.fixed do
 		if overlaps(box, obstacle) then
 			return nil, "Blocked"
 		end

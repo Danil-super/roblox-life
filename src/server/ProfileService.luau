@@ -7,6 +7,7 @@ local Profile = require("./Domain/Profile")
 local RoomRules = require("./Domain/RoomRules")
 local Storage = require("./Storage")
 local World = require("./World")
+local Rental = require("./Domain/Rental")
 local Recovery = require("./Domain/ProfileRecovery")
 local Diagnostics = require("./Diagnostics")
 export type API = {
@@ -30,6 +31,10 @@ type Context = {
 	lastRetry: number,
 	trace: string,
 	diagnostic: Diagnostics.State?,
+	rentalRemaining: number,
+	rentalElapsed: number,
+	rentalSampleAt: number,
+	rentalPlaying: boolean,
 }
 local Service = {}
 local LEASE_SECONDS, HEARTBEAT_SECONDS = 120, 30
@@ -87,6 +92,12 @@ function Service.start(): API
 		if profile == nil then
 			return
 		end
+		local lease = profile.housing.lease
+		local remaining = if lease then lease.remaining else 0
+		if remaining == 0 or remaining > context.rentalRemaining then
+			context.rentalElapsed, context.rentalPlaying = 0, false
+		end
+		context.rentalRemaining = remaining
 		context.diagnostic = Diagnostics.observe(context.trace, context.diagnostic, profile)
 		local dollars: IntValue = context.dollars or Instance.new("IntValue")
 		if context.dollars == nil then
@@ -124,6 +135,17 @@ function Service.start(): API
 		return false, reason
 	end
 
+	local function checkpoint(context: Context): (boolean, string?)
+		local seconds = math.min(math.floor(context.rentalElapsed), context.rentalRemaining)
+		if seconds == 0 then
+			return context.session.renew()
+		end
+		context.rentalElapsed -= seconds
+		return context.session.transact(function(profile)
+			return Rental.consume(profile, seconds)
+		end)
+	end
+
 	local function close(player: Player, context: Context): ()
 		if context.closing then
 			return
@@ -137,7 +159,12 @@ function Service.start(): API
 			context.busy = true
 			recover(context.session)
 			if context.session.status() == "Ready" then
-				if not context.session.close() then
+				if context.rentalRemaining > 0 and context.rentalElapsed >= 1 then
+					if not checkpoint(context) then
+						recover(context.session)
+					end
+				end
+				if context.session.status() == "Ready" and not context.session.close() then
 					recover(context.session)
 				end
 			end
@@ -247,6 +274,10 @@ function Service.start(): API
 			lastRetry = -math.huge,
 			trace = HttpService:GenerateGUID(false),
 			diagnostic = nil,
+			rentalRemaining = 0,
+			rentalElapsed = 0,
+			rentalSampleAt = os.clock(),
+			rentalPlaying = false,
 		}
 		contexts[player] = context
 		player.CharacterAdded:Connect(function(character: Model)
@@ -367,7 +398,7 @@ function Service.start(): API
 					if context.session.status() == "Uncertain" then
 						saved, reason = recover(context.session)
 					else
-						saved, reason = context.session.renew()
+						saved, reason = checkpoint(context)
 					end
 					if not saved then
 						saved, reason = recover(context.session)
@@ -396,6 +427,20 @@ function Service.start(): API
 					task.spawn(spawnCharacter, player, context)
 				end
 				local character = player.Character
+				local humanoid = if character
+					then character:FindFirstChildOfClass("Humanoid")
+					else nil
+				local playing = context.rentalRemaining > 0
+					and not context.busy
+					and player.Parent == Players
+					and player:GetAttribute("ProfileStatus") == "Ready"
+					and humanoid ~= nil
+					and humanoid.Health > 0
+				local now = os.clock()
+				if playing and context.rentalPlaying then
+					context.rentalElapsed += math.min(now - context.rentalSampleAt, 1)
+				end
+				context.rentalSampleAt, context.rentalPlaying = now, playing
 				local root = if character ~= nil
 					then character:FindFirstChild("HumanoidRootPart")
 					else nil

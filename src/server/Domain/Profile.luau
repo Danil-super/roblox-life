@@ -1,5 +1,6 @@
 --!strict
 local Assembly = require("./StoolAssembly")
+local Rental = require("./RentalRules")
 local Finishes = require("./RoomFinishes")
 local Config = require("./EconomyConfig")
 
@@ -26,6 +27,11 @@ export type Placement = {
 	z: number,
 	rotationY: number,
 	roomTemplateVersion: number,
+}
+type Interior = { wallFinish: string, floorFinish: string, placements: { [string]: Placement } }
+export type Lease = {
+	remaining: number,
+	archive: Interior,
 }
 export type PaintFinish = { columns: number, rows: number, masks: { string } }
 export type Job = {
@@ -56,6 +62,7 @@ export type Profile = {
 	progression: { xp: number, paintingXP: number, reputation: number },
 	inventory: { [string]: Item },
 	housing: {
+		lease: Lease?,
 		wallFinish: string?,
 		floorFinish: string?,
 		roomTemplateId: string,
@@ -264,7 +271,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 17) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 18) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -280,6 +287,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	local housing = asMap(root.housing, {
 		"roomTemplateId",
 		"roomTemplateVersion",
+		"lease",
 		"revision",
 		"placements",
 		"wallFinish",
@@ -321,7 +329,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			elseif stage == "Completed" then 14
 			else -1
 	end
-	if version == 17 then
+	if version == 17 or (version > 17 and root.readingLight ~= nil) then
 		local light = root.readingLight
 		if (nookVersion ~= 13 and nookVersion ~= 14) or (light ~= "Warm" and light ~= "Cool") then
 			return nil, "Corrupt"
@@ -444,10 +452,38 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			paidDollars = item.paidDollars :: number,
 		}
 	end
-	local placements = asMap(housing.placements, nil)
+	local function decodePlacements(rawPlacements: unknown): { [string]: Placement }?
+		local placements = asMap(rawPlacements, nil)
+		if not placements then
+			return nil
+		end
+		local decoded: { [string]: Placement } = {}
+		for id, rawPlacement in placements do
+			local p = asMap(rawPlacement, { "x", "y", "z", "rotationY", "roomTemplateVersion" })
+			if profile.inventory[id] == nil or p == nil then
+				return nil
+			end
+			for _, field in { "x", "y", "z", "rotationY" } do
+				local value = p[field]
+				if type(value) ~= "number" or value ~= value or math.abs(value) > 10000 then
+					return nil
+				end
+			end
+			if not Profile.integer(p.roomTemplateVersion, 1, 1000000) then
+				return nil
+			end
+			decoded[id] = {
+				x = p.x :: number,
+				y = p.y :: number,
+				z = p.z :: number,
+				rotationY = p.rotationY :: number,
+				roomTemplateVersion = p.roomTemplateVersion :: number,
+			}
+		end
+		return decoded
+	end
 	if
-		placements == nil
-		or not Profile.identifier(housing.roomTemplateId)
+		not Profile.identifier(housing.roomTemplateId)
 		or not Profile.integer(housing.roomTemplateVersion, 1, 1000000)
 		or not Profile.integer(housing.revision, 0, 9007199254740991)
 	then
@@ -456,28 +492,11 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	profile.housing.roomTemplateId, profile.housing.roomTemplateVersion =
 		housing.roomTemplateId :: string, housing.roomTemplateVersion :: number
 	profile.housing.revision = housing.revision :: number
-	for id, rawPlacement in placements do
-		local p = asMap(rawPlacement, { "x", "y", "z", "rotationY", "roomTemplateVersion" })
-		if profile.inventory[id] == nil or p == nil then
-			return nil, "Corrupt"
-		end
-		for _, field in { "x", "y", "z", "rotationY" } do
-			local value = p[field]
-			if type(value) ~= "number" or value ~= value or math.abs(value) > 10000 then
-				return nil, "Corrupt"
-			end
-		end
-		if not Profile.integer(p.roomTemplateVersion, 1, 1000000) then
-			return nil, "Corrupt"
-		end
-		profile.housing.placements[id] = {
-			x = p.x :: number,
-			y = p.y :: number,
-			z = p.z :: number,
-			rotationY = p.rotationY :: number,
-			roomTemplateVersion = p.roomTemplateVersion :: number,
-		}
+	local placements = decodePlacements(housing.placements)
+	if not placements then
+		return nil, "Corrupt"
 	end
+	profile.housing.placements = placements
 	for _, field in { "issuedSequence", "settledSequence", "completedCount" } do
 		if not Profile.integer(jobs[field], 0, 9007199254740991) then
 			return nil, "Corrupt"
@@ -594,13 +613,13 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	then
 		return nil, "Corrupt"
 	end
-	if version >= 15 then
-		local wall = if type(housing.wallFinish) == "string"
-			then Finishes.byId[housing.wallFinish]
-			else nil
-		local floor = if type(housing.floorFinish) == "string"
-			then Finishes.byId[housing.floorFinish]
-			else nil
+	local function readInterior(
+		wallId: unknown,
+		floorId: unknown,
+		items: { [string]: Placement }
+	): Interior?
+		local wall = if type(wallId) == "string" then Finishes.byId[wallId] else nil
+		local floor = if type(floorId) == "string" then Finishes.byId[floorId] else nil
 		if
 			not profile.onboarding.completed
 			or not wall
@@ -620,10 +639,38 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 				profile.progression.xp
 			)
 		then
+			return nil
+		end
+		return { wallFinish = wall.id, floorFinish = floor.id, placements = items }
+	end
+	if version >= 15 then
+		local interior = readInterior(housing.wallFinish, housing.floorFinish, placements)
+		if not interior then
 			return nil, "Corrupt"
 		end
-		profile.housing.wallFinish, profile.housing.floorFinish = wall.id, floor.id
+		profile.housing.wallFinish, profile.housing.floorFinish =
+			interior.wallFinish, interior.floorFinish
 	elseif housing.wallFinish ~= nil or housing.floorFinish ~= nil then
+		return nil, "Corrupt"
+	end
+	if version == 18 then
+		local lease = asMap(housing.lease, { "remaining", "archive" })
+		local archive = if lease
+			then asMap(lease.archive, { "wallFinish", "floorFinish", "placements" })
+			else nil
+		local saved = if archive then decodePlacements(archive.placements) else nil
+		local interior = if archive and saved
+			then readInterior(archive.wallFinish, archive.floorFinish, saved)
+			else nil
+		if
+			not lease
+			or not Profile.integer(lease.remaining, 0, Rental.term + Rental.grace)
+			or not interior
+		then
+			return nil, "Corrupt"
+		end
+		profile.housing.lease = { remaining = lease.remaining :: number, archive = interior }
+	elseif housing.lease ~= nil then
 		return nil, "Corrupt"
 	end
 	local recent = root.recentOperations :: { [number]: unknown }
@@ -752,7 +799,8 @@ function Profile.installNookShelf(
 	local room = profile.housing
 	room.wallFinish, room.floorFinish =
 		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
-	profile.schemaVersion, profile.renovationStage, profile.readingLight = 17, "Furnished", light
+	profile.schemaVersion, profile.renovationStage, profile.readingLight =
+		math.max(17, profile.schemaVersion), "Furnished", light
 	return true
 end
 

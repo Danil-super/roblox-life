@@ -10,6 +10,9 @@ local Furniture = require("./Domain/Furniture")
 local RoomRules = require("./Domain/RoomRules")
 local Models = require(RS.Assets.FurnitureModels)
 local Types = require(RS.Shared.HomeTypes)
+local Rental = require("./Domain/Rental")
+local RentalRules = require("./Domain/RentalRules")
+local World = require("./World")
 local HomePlan = require(RS.Shared.HomePlan)
 local Finishes = require("./Domain/RoomFinishes")
 local FinishScene = require("./HomeFinishScene")
@@ -119,6 +122,23 @@ function Service.start(profiles: ProfileService.API): ()
 		local home = profiles.home(player)
 		if home == nil then
 			return
+		end
+		local lease = p.housing.lease
+		local rented = lease ~= nil and lease.remaining > 0
+		local previous = home.model:GetAttribute("Rented")
+		if previous ~= rented then
+			if previous ~= nil and atHome(player) then
+				World.returnHome(player, home)
+			end
+			for _, name in { "BedBase", "Mattress", "Blanket", "Pillow" } do
+				local part = home.model:FindFirstChild(name)
+				if part and part:IsA("BasePart") then
+					part.Transparency = if rented then 1 else 0
+					part.CanCollide, part.CanQuery, part.CanTouch =
+						not rented, not rented, not rented
+				end
+			end
+			home.model:SetAttribute("Rented", rented)
 		end
 		FinishScene.apply(home.model, "wall", p.housing.wallFinish)
 		FinishScene.apply(home.model, "floor", p.housing.floorFinish)
@@ -272,7 +292,16 @@ function Service.start(profiles: ProfileService.API): ()
 				}
 				else nil,
 			finishes = finishes,
-			layout = Furniture.layout,
+			layout = if p then Furniture.layoutFor(p) else Furniture.layout,
+			rental = if p and p.onboarding.completed
+				then {
+					price = RentalRules.price,
+					minutes = math.ceil(RentalRules.term / 60),
+					remaining = if p.housing.lease then p.housing.lease.remaining else 0,
+					grace = RentalRules.grace,
+					returned = p.housing.lease ~= nil and p.housing.lease.remaining == 0,
+				}
+				else nil,
 			available = p ~= nil and not c.saving,
 			dollars = if p then p.wallet.dollars else 0,
 			revision = if p then p.housing.revision else 0,
@@ -459,6 +488,17 @@ function Service.start(profiles: ProfileService.API): ()
 				return receipt ~= nil
 			end, guard)
 			ack = requestId
+		elseif action == "rent" then
+			if type(d.revision) ~= "number" then
+				return
+			end
+			local revision = d.revision
+			c.saving = true
+			ok = profiles.change(player, function(candidate)
+				local accepted, why = Rental.pay(candidate, revision)
+				reason = why
+				return accepted
+			end, guard)
 		elseif action == "finish" then
 			if type(d.finishId) ~= "string" or #d.finishId > 32 or type(d.revision) ~= "number" then
 				return
