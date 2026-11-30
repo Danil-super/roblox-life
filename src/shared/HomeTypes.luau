@@ -29,6 +29,7 @@ export type Career = {
 	assembly: number,
 	assemblyKinds: number?,
 	door: number,
+	lamps: number?,
 	parcel: number,
 	move: number,
 	nook: boolean,

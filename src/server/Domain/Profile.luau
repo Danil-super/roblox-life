@@ -50,6 +50,7 @@ export type Profile = {
 	cabinetsBuilt: number?,
 	parcelsDelivered: number?,
 	doorsRepaired: number?,
+	lampsRepaired: number?,
 	movesCompleted: number?,
 	starterVehicle: ("Bike" | "Scooter")?,
 	renovationStage: ("Materials" | "Delivered" | "Painted" | "Furnished" | "Completed")?,
@@ -238,6 +239,7 @@ local counterVersions: { [string]: number } = {
 	cabinetsBuilt = 6,
 	parcelsDelivered = 7,
 	doorsRepaired = 8,
+	lampsRepaired = 19,
 	movesCompleted = 9,
 }
 function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
@@ -251,6 +253,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"cabinetsBuilt",
 		"parcelsDelivered",
 		"doorsRepaired",
+		"lampsRepaired",
 		"movesCompleted",
 		"starterVehicle",
 		"renovationStage",
@@ -271,7 +274,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 18) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 19) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -390,6 +393,10 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	end
 	profile.movesCompleted = root.movesCompleted :: number?
 	profile.doorsRepaired = root.doorsRepaired :: number?
+	profile.lampsRepaired = root.lampsRepaired :: number?
+	if profile.lampsRepaired and not profile.doorsRepaired then
+		return nil, "Corrupt"
+	end
 	profile.schemaVersion = math.max(3, version)
 	profile.stoolsBuilt, profile.shelvesBuilt =
 		root.stoolsBuilt :: number?, root.shelvesBuilt :: number?
@@ -653,7 +660,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	elseif housing.wallFinish ~= nil or housing.floorFinish ~= nil then
 		return nil, "Corrupt"
 	end
-	if version == 18 then
+	if version == 18 or (version > 18 and housing.lease ~= nil) then
 		local lease = asMap(housing.lease, { "remaining", "archive" })
 		local archive = if lease
 			then asMap(lease.archive, { "wallFinish", "floorFinish", "placements" })
@@ -716,6 +723,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			local built = if kit == "move"
 				then profile.movesCompleted
 				elseif kit == "door" then profile.doorsRepaired
+				elseif kit == "lamp" then profile.lampsRepaired
 				elseif kit == "parcel" then profile.parcelsDelivered
 				elseif kit == "cabinet" then profile.cabinetsBuilt
 				elseif kit == "shelf" then profile.shelvesBuilt
@@ -727,11 +735,13 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 					and kit ~= "cabinet"
 					and kit ~= "parcel"
 					and kit ~= "door"
+					and kit ~= "lamp"
 					and kit ~= "move"
 				)
 				or r.subjectId ~= (if kit == "move"
 					then "furniture-move-v1"
 					elseif kit == "door" then "door-repair-v1"
+					elseif kit == "lamp" then "lamp-repair-v1"
 					elseif kit == "parcel" then "bike-parcel-v1"
 					else "assembly-" .. kit .. "-v1")
 				or not Profile.integer(tonumber(serial), 1, built or 0)

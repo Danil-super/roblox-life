@@ -185,16 +185,18 @@ local function settleService(
 	profile: ProfileData,
 	sequence: number,
 	now: number,
-	kind: "parcel" | "door" | "move"
+	kind: "parcel" | "door" | "move" | "lamp"
 ): boolean
 	local door = kind == "door"
 	local pay = if kind == "move"
 		then Move.order(sequence)
 		elseif door then Repair.pay(sequence)
+		elseif kind == "lamp" then Config.lampPay
 		else Config.parcelTerms(sequence)
 	local previous = if kind == "move"
 		then profile.movesCompleted
 		elseif door then profile.doorsRepaired
+		elseif kind == "lamp" then profile.lampsRepaired
 		else profile.parcelsDelivered
 	if
 		not Profile.integer(sequence, 1, LIMIT)
@@ -208,6 +210,10 @@ local function settleService(
 	end
 	if kind == "move" then
 		profile.schemaVersion, profile.movesCompleted = math.max(9, profile.schemaVersion), sequence
+	elseif kind == "lamp" then
+		profile.schemaVersion, profile.lampsRepaired = 19, sequence
+		profile.housing.wallFinish = profile.housing.wallFinish or "wallLinen"
+		profile.housing.floorFinish = profile.housing.floorFinish or "floorOak"
 	elseif door then
 		profile.schemaVersion, profile.doorsRepaired = math.max(8, profile.schemaVersion), sequence
 	else
@@ -222,6 +228,7 @@ local function settleService(
 		subjectId = if kind == "move"
 			then "furniture-move-v1"
 			elseif door then "door-repair-v1"
+			elseif kind == "lamp" then "lamp-repair-v1"
 			else "bike-parcel-v1",
 		dollarsDelta = pay.dollars,
 		xpDelta = pay.xp,
@@ -236,6 +243,12 @@ end
 
 function Economy.completeMove(profile: ProfileData, sequence: number, now: number): boolean
 	return settleService(profile, sequence, now, "move")
+end
+
+function Economy.repairLamp(profile: ProfileData, sequence: number, now: number): boolean
+	return profile.onboarding.completed
+		and (profile.doorsRepaired or 0) > 0
+		and settleService(profile, sequence, now, "lamp")
 end
 
 function Economy.repairDoor(profile: ProfileData, sequence: number, now: number): boolean

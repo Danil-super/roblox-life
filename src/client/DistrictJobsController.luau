@@ -33,13 +33,14 @@ function District.start(
 	list.Name, list.Position, list.Size =
 		"List", UDim2.fromOffset(8, 48), UDim2.new(1, -16, 1, -108)
 	list.BackgroundTransparency, list.BorderSizePixel, list.ScrollBarThickness, list.CanvasSize, list.Parent =
-		1, 0, 4, UDim2.fromOffset(0, 370), page
+		1, 0, 4, UDim2.fromOffset(0, 444), page
 	local back = button(page, "Back")
 	back.Position, back.Size = UDim2.new(0, 16, 1, -54), UDim2.new(0.5, -20, 0, 44)
 	local sort = button(page, "Sort")
 	sort.Position, sort.Size = UDim2.new(0.5, 4, 1, -54), back.Size
 	local byPay = false
-	local kinds: { Sites.Kind } = { "Workshop", "Courier", "Repair", "Moving", "Renovation" }
+	local kinds: { Sites.Kind } =
+		{ "Workshop", "Courier", "Repair", "Moving", "Renovation", "Lamp" }
 	local cards: { [string]: TextButton } = {}
 	local order: { number } = {}
 	local amounts: { number } = {}
@@ -90,7 +91,7 @@ function District.start(
 				end
 			end
 		end
-		if kind == "Repair" or kind == "Workshop" then
+		if kind == "Repair" or kind == "Workshop" or kind == "Lamp" then
 			local station, stage = Sites.station(room, kind)
 			if not station then
 				return nil, nil, nil
@@ -99,8 +100,9 @@ function District.start(
 			if not nextAction and not Sites.canStart(room, kind) then
 				return nil, nil, nil
 			end
-			if kind == "Repair" then
-				local door = room:FindFirstChild("RepairDoor")
+			if kind == "Repair" or kind == "Lamp" then
+				local door =
+					room:FindFirstChild(if kind == "Lamp" then "LampBench" else "RepairDoor")
 				local pay = if door then door:GetAttribute("OfferPay") else nil
 				if type(pay) == "number" then
 					return "$" .. pay,
@@ -160,6 +162,7 @@ function District.start(
 				.. (
 					if pay
 						then pay .. " · " .. (step or t("districtDirections"))
+						elseif kind == "Lamp" then t("lampUnlock")
 						else t("districtBusy")
 				)
 			b.Active, b.AutoButtonColor, b.BackgroundTransparency =

@@ -286,6 +286,7 @@ function Service.start(profiles: ProfileService.API): ()
 						+ (p.shelvesBuilt or 0)
 						+ (p.cabinetsBuilt or 0),
 					door = p.doorsRepaired or 0,
+					lamps = p.lampsRepaired or 0,
 					parcel = p.parcelsDelivered or 0,
 					move = p.movesCompleted or 0,
 					nook = p.renovationReceipt ~= nil,

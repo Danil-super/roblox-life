@@ -344,6 +344,7 @@ function Controller.start(
 			kind ~= "Workshop"
 			and kind ~= "Courier"
 			and kind ~= "Repair"
+			and kind ~= "Lamp"
 			and kind ~= "Moving"
 			and kind ~= "Renovation"
 		then
@@ -380,6 +381,7 @@ function Controller.start(
 			elseif courierStep then courierStep.label
 			elseif kind == "Courier" then "districtCourier"
 			elseif kind == "Moving" then "districtMoving"
+			elseif kind == "Lamp" then "districtLamp"
 			else "districtRepair"
 		local root = if player.Character
 			then player.Character:FindFirstChild("HumanoidRootPart")
@@ -474,7 +476,9 @@ function Controller.start(
 						then t("careerPressEarned")
 						else string.format(t("careerPressGoal"), record.assemblyKinds))
 				end
-				repairRecord.Text = string.format(t("careerRepair"), record.door)
+				repairRecord.Text = if record.lamps ~= nil and record.door > 0
+					then string.format(t("careerRepairAndLamp"), record.door, record.lamps)
+					else string.format(t("careerRepair"), record.door)
 				transportRecord.Text =
 					string.format(t("careerTransport"), record.parcel, record.move)
 				projectRecord.Text = t(if record.nook then "careerNookDone" else "careerNookOpen")
@@ -895,6 +899,7 @@ function Controller.start(
 				tab == "Workshop"
 				or tab == "Courier"
 				or tab == "Repair"
+				or tab == "Lamp"
 				or tab == "Moving"
 				or tab == "Renovation"
 			then

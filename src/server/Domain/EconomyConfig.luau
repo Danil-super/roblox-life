@@ -219,6 +219,7 @@ return table.freeze({
 	nookPay = table.freeze({ dollars = 360, xp = 90 }),
 	careerXPPerLevel = 100,
 	pairedDoorPay = table.freeze({ dollars = 100, xp = 25 }),
+	lampPay = table.freeze({ dollars = 90, xp = 22 }),
 	doorPay = table.freeze({ dollars = 65, xp = 15 }),
 	parcelLabels = function(sequence: number, address: number): { number }?
 		if sequence % 3 ~= 0 then

@@ -1,6 +1,6 @@
 --!strict
 local Sites = {}
-export type Kind = "Workshop" | "Courier" | "Repair" | "Moving" | "Renovation"
+export type Kind = "Workshop" | "Courier" | "Repair" | "Lamp" | "Moving" | "Renovation"
 type Step = { group: string, part: string, label: string, action: string }
 local courierSteps: { [string]: Step } = {
 	Sort = { group = "Pickup", part = "Plate", label = "districtCourier", action = "courierSort" },
@@ -90,8 +90,8 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 		step = if bench then bench:GetAttribute("Step") else nil
 		part = room:FindFirstChild("Desk")
 		offset = Vector3.new(-2.7, 0, 2.4)
-	elseif kind == "Repair" then
-		local door = room:FindFirstChild("RepairDoor")
+	elseif kind == "Repair" or kind == "Lamp" then
+		local door = room:FindFirstChild(if kind == "Lamp" then "LampBench" else "RepairDoor")
 		step = if door then door:GetAttribute("Phase") else nil
 		part = if door then door:FindFirstChild("WorkPoint") else nil
 		offset = Vector3.new(0, 0, 2)
@@ -144,6 +144,10 @@ local repairActions: { [string]: string } = {
 function Sites.workAction(room: Instance, kind: string, stage: unknown): string?
 	if kind == "Repair" and type(stage) == "string" then
 		return repairActions[stage]
+	elseif kind == "Lamp" then
+		local device = room:FindFirstChild("LampBench")
+		local action = if device then device:GetAttribute("RouteAction") else nil
+		return if type(action) == "string" then action else nil
 	elseif kind == "Workshop" and type(stage) == "number" and stage > 0 then
 		local bench = room:FindFirstChild("StoolBench")
 		local action = if bench then bench:GetAttribute("RouteAction") else nil

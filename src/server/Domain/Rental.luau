@@ -45,7 +45,7 @@ function Rental.pay(profile: Profile.Profile, revision: number): (boolean, strin
 	current.remaining = Rules.term + Rules.grace
 	room.lease = current
 	profile.wallet.dollars -= Rules.price
-	profile.schemaVersion = 18
+	profile.schemaVersion = math.max(18, profile.schemaVersion)
 	room.revision += 1
 	return true, nil
 end

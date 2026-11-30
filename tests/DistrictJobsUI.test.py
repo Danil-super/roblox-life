@@ -47,6 +47,7 @@ child(child(moving,"Model","Pickup"),"BasePart","Plate");child(child(moving,"Mod
 local van=child(moving,"Model","CargoVan");child(van,"BasePart","Bay");child(van,"BasePart","Driver")
 local nook=child(room,"Folder","Renovation");local brief=child(nook,"BasePart","Brief");local kit=child(child(nook,"Part","Depot"),"BasePart","Plate");local mat=child(nook,"BasePart","Delivery");local shelfPoint=child(nook,"BasePart","ShelfPoint");shelfPoint.attrs.ActionKey="shelfLeft";nook.attrs.Phase="Offer"
 local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";door.attrs.OfferPay=65;child(door,"BasePart","WorkPoint")
+child(room,"BasePart","Lamp")
 local jobs=Instance.new("Frame");local heading=child(jobs,"TextLabel","Heading")
 local rates=Instance.new("RemoteEvent");local stateEvent=rates
 """
@@ -150,6 +151,14 @@ for _,locale in {"en","ru"} do
 end
 count=#selected
 courier.attrs.RouteStage="unknown";card("Courier").click();render();assert(not card("Courier").Active)
+assert(not card("Lamp").Active and card("Lamp").Text:find(t("lampUnlock"),1,true),"Lamp opened before a door was paid")
+local lamp=child(room,"Model","LampBench");local lampPoint=child(lamp,"BasePart","WorkPoint")
+lamp.attrs.OfferPay=90;lamp.attrs.Phase="Offer";render()
+assert(card("Lamp").Active and card("Lamp").Text:find("$90",1,true) and Sites.station(room,"Lamp")==lampPoint)
+lamp.attrs.Phase="High";lamp.attrs.RouteAction="lampHigh";render()
+assert(card("Lamp").Text:find(t("lampHigh"),1,true))
+card("Lamp").click();assert(selected[#selected]=="Lamp")
+count=#selected
 room.attrs.OwnerUserId=9;card("Repair").click();render();assert(not card("Repair").Active)
 room.attrs.OwnerUserId=1;door.attrs.OfferPay=nil;card("Repair").click();assert(#selected==count)
 bench.attrs.Step=1;render();assert(not card("Workshop").Active)
