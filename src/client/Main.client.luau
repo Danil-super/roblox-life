@@ -139,7 +139,8 @@ effectsButton.TextSize, effectsButton.TextWrapped = 14, true
 local effectsHint =
 	text(apps, "PaintEffectsHint", UDim2.fromOffset(20, 312), UDim2.new(1, -40, 0, 52), 13)
 effectsHint.TextColor3 = muted
-local visitButton = button(apps, "Visits", UDim2.fromOffset(20, 372), UDim2.new(1, -40, 0, 44))
+local visitButton = button(apps, "Visits", UDim2.fromOffset(20, 372), UDim2.new(0.5, -24, 0, 44))
+local giftButton = button(apps, "Gifts", UDim2.new(0.5, 4, 0, 372), UDim2.new(0.5, -24, 0, 44))
 local openHousing: (string) -> () = function(_tab: string): () end
 local hideHousing: () -> () = function(): () end
 local travelGoal: () -> Goals.Goal? = function(): Goals.Goal?
@@ -215,6 +216,26 @@ local visits = require("./VisitController").start(
 		panel.Visible = true
 	end
 )
+local giftPanel = card("GiftPanel", UDim2.fromScale(0.5, 0.5), UDim2.new(1, -32, 1, -24))
+local gifts = require("./GiftController").start(
+	giftPanel,
+	giftButton,
+	function(key: string)
+		return Strings.text(language, key)
+	end,
+	text,
+	button,
+	function()
+		jobs.suspend()
+		housing.hide()
+		nookResult.hide()
+		visits.hide()
+		panel.Visible = false
+	end,
+	function()
+		panel.Visible = true
+	end
+)
 local recovery = ProfileRecovery.start(screen, function(): string
 	return language
 end, function()
@@ -222,6 +243,7 @@ end, function()
 	housing.hide()
 	nookResult.hide()
 	visits.hide()
+	gifts.hide()
 	panel.Visible = false
 end, function()
 	toggleLanguage()
@@ -329,6 +351,7 @@ local function render(): ()
 	homeLights.render()
 	nookResult.render()
 	visits.render()
+	gifts.render()
 	renderStool()
 	worldSigns.render()
 	preparationPrompts.render()
@@ -349,6 +372,7 @@ local function togglePhone(): ()
 	jobs.hide()
 	housing.hide()
 	visits.hide()
+	gifts.hide()
 	panel.Visible = not panel.Visible
 end
 homeButton.Activated:Connect(togglePhone)

@@ -11,6 +11,11 @@ type Receipt = Profile.Receipt
 local Economy = {}
 local LIMIT = 1000000000
 
+local function totalFunds(profile: ProfileData): number
+	local outgoing = profile.giftOutgoing
+	return profile.wallet.dollars + (if outgoing then outgoing.dollars else 0)
+end
+
 local function record(profile: ProfileData, receipt: Receipt): Receipt
 	table.insert(profile.recentOperations, table.clone(receipt))
 	if #profile.recentOperations > Config.maxRecentOperations then
@@ -60,7 +65,7 @@ function Economy.completeJob(
 		+ (if perfect == true then Economy.perfectTip(job.templateId) else 0)
 	if
 		profile.revision >= 9007199254740991
-		or profile.wallet.dollars + dollars > Config.maxDollars
+		or totalFunds(profile) + dollars > Config.maxDollars
 		or profile.progression.xp + reward.xp > LIMIT
 		or profile.progression.paintingXP + reward.xp > LIMIT
 		or profile.progression.reputation + reward.reputation > LIMIT
@@ -146,7 +151,7 @@ function Economy.deliverAssembly(
 	local dollars = Economy.assemblyDollars(kit, mistakes, commission)
 	local xp = pay.xp + (if commission and mistakes == 0 then Config.assemblyCommission.xp else 0)
 	if
-		profile.wallet.dollars + dollars > Config.maxDollars
+		totalFunds(profile) + dollars > Config.maxDollars
 		or profile.progression.xp + xp > LIMIT
 		or profile.revision >= 9007199254740991
 	then
@@ -180,7 +185,7 @@ function Economy.completeNook(profile: ProfileData, now: number): boolean
 		or profile.renovationReceipt
 		or not Profile.integer(now, 0, 9007199254740991)
 		or profile.revision >= 9007199254740991
-		or profile.wallet.dollars + pay.dollars > Config.maxDollars
+		or totalFunds(profile) + pay.dollars > Config.maxDollars
 		or profile.progression.xp + pay.xp > LIMIT
 	then
 		return false
@@ -208,7 +213,7 @@ function Economy.completeAtelier(profile: ProfileData, now: number): boolean
 		or project.receipt
 		or not Profile.integer(now, 0, 9007199254740991)
 		or profile.revision >= 9007199254740991
-		or profile.wallet.dollars + pay.dollars > Config.maxDollars
+		or totalFunds(profile) + pay.dollars > Config.maxDollars
 		or profile.progression.xp + pay.xp > LIMIT
 	then
 		return false
@@ -252,7 +257,7 @@ local function settleService(
 		sequence ~= (previous or 0) + 1
 		or not Profile.integer(now, 0, 9007199254740991)
 		or profile.revision >= 9007199254740991
-		or profile.wallet.dollars + pay.dollars > Config.maxDollars
+		or totalFunds(profile) + pay.dollars > Config.maxDollars
 		or profile.progression.xp + pay.xp > LIMIT
 	then
 		return false
@@ -349,7 +354,7 @@ function Economy.purchase(
 		return nil, "InvalidRequest"
 	end
 	local operationId = "purchase:" .. requestId
-	local count = 0
+	local count = if profile.giftIncoming then 1 else 0
 	for ownedId, item in profile.inventory do
 		count += 1
 		if item.purchaseOperationId == operationId then

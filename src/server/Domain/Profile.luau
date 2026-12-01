@@ -36,6 +36,15 @@ export type Lease = {
 	archive: Interior,
 }
 export type PaintFinish = { columns: number, rows: number, masks: { string } }
+export type Gift = {
+	id: string,
+	sender: number,
+	recipient: number,
+	item: string,
+	dollars: number,
+	modelVersion: number,
+	expires: number,
+}
 export type Job = {
 	id: string,
 	sequence: number,
@@ -68,6 +77,9 @@ export type Profile = {
 	readingLight: ReadingLight?,
 	nookLightTested: boolean?,
 	atelier: Atelier?,
+	giftSequence: number?,
+	giftOutgoing: Gift?,
+	giftIncoming: Gift?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -118,6 +130,10 @@ function Profile.identifier(value: unknown): boolean
 		and string.match(value, "^[%w_:%-]+$") ~= nil
 end
 
+function Profile.giftId(value: unknown): boolean
+	return type(value) == "string" and #value == 32 and string.match(value, "^[a-f0-9]+$") ~= nil
+end
+
 local function purchaseOperation(value: unknown): boolean
 	if type(value) ~= "string" or string.sub(value, 1, 9) ~= "purchase:" then
 		return false
@@ -151,6 +167,33 @@ local function asMap(raw: unknown, allowed: { string }?): Data?
 		data[key] = value
 	end
 	return data
+end
+
+local function decodeGift(raw: unknown): Gift?
+	local gift =
+		asMap(raw, { "id", "sender", "recipient", "item", "dollars", "modelVersion", "expires" })
+	if
+		not gift
+		or not Profile.giftId(gift.id)
+		or not Profile.integer(gift.sender, 1, 9007199254740991)
+		or not Profile.integer(gift.recipient, 1, 9007199254740991)
+		or gift.sender == gift.recipient
+		or not Profile.identifier(gift.item)
+		or not Profile.integer(gift.dollars, 1, Config.maxDollars)
+		or not Profile.integer(gift.modelVersion, 1, 1000000)
+		or not Profile.integer(gift.expires, 1, 9007199254740991)
+	then
+		return nil
+	end
+	return {
+		id = gift.id :: string,
+		sender = gift.sender :: number,
+		recipient = gift.recipient :: number,
+		item = gift.item :: string,
+		dollars = gift.dollars :: number,
+		modelVersion = gift.modelVersion :: number,
+		expires = gift.expires :: number,
+	}
 end
 
 local function receipt(raw: unknown): Receipt?
@@ -273,6 +316,9 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"readingLight",
 		"nookLightTested",
 		"atelier",
+		"giftSequence",
+		"giftOutgoing",
+		"giftIncoming",
 		"renovationReceipt",
 		"userId",
 		"revision",
@@ -288,7 +334,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 22) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 23) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -480,6 +526,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		reputation = progression.reputation :: number,
 	}
 	local purchaseIds: { [string]: boolean } = {}
+	local inventoryCount = 0
 	for id, rawItem in inventory do
 		local item = asMap(rawItem, {
 			"catalogItemId",
@@ -493,7 +540,11 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			not Profile.identifier(id)
 			or item == nil
 			or not Profile.identifier(item.catalogItemId)
-			or not purchaseOperation(item.purchaseOperationId)
+			or not (purchaseOperation(item.purchaseOperationId) or (version >= 23 and string.sub(
+				id,
+				1,
+				5
+			) == "gift:" and Profile.giftId(string.sub(id, 6)) and item.purchaseOperationId == id and item.paidDollars == 0))
 			or not Profile.integer(item.modelVersion, 1, 1000000)
 			or not Profile.integer(item.acquiredAt, 0, 9007199254740991)
 			or not Profile.integer(item.paidDollars, 0, Config.maxDollars)
@@ -516,6 +567,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			return nil, "Corrupt"
 		end
 		purchaseIds[operationId] = true
+		inventoryCount += 1
 		profile.inventory[id] = {
 			doorFitted = if item.doorFitted == true then true else nil,
 			catalogItemId = item.catalogItemId :: string,
@@ -680,13 +732,37 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		profile.onboarding =
 			{ step = onboarding.step :: string, completed = onboarding.completed :: boolean }
 	end
-	if version == 22 then
+	if version == 22 or (version > 22 and housing.access ~= nil) then
 		local mode = Access.decode(housing.access)
 		if not mode or not profile.onboarding.completed then
 			return nil, "Corrupt"
 		end
 		profile.housing.access = mode :: Access.Mode
 	elseif housing.access ~= nil then
+		return nil, "Corrupt"
+	end
+	if version >= 23 then
+		local outgoing = decodeGift(root.giftOutgoing)
+		local incoming = decodeGift(root.giftIncoming)
+		if
+			not profile.onboarding.completed
+			or not Profile.integer(root.giftSequence, 0, 1000000000)
+			or (root.giftOutgoing ~= nil and (not outgoing or outgoing.sender ~= userId or root.giftSequence == 0 or profile.wallet.dollars + outgoing.dollars > Config.maxDollars))
+			or (
+				root.giftIncoming ~= nil
+				and (
+					not incoming
+					or incoming.recipient ~= userId
+					or inventoryCount >= Config.maxItems
+					or profile.inventory["gift:" .. incoming.id] ~= nil
+				)
+			)
+		then
+			return nil, "Corrupt"
+		end
+		profile.giftSequence, profile.giftOutgoing, profile.giftIncoming =
+			root.giftSequence :: number, outgoing, incoming
+	elseif root.giftSequence ~= nil or root.giftOutgoing ~= nil or root.giftIncoming ~= nil then
 		return nil, "Corrupt"
 	end
 	if

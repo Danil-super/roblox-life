@@ -20,6 +20,7 @@ local calls, writes, transforms = 0, 0, 0
 local fail = SCENARIO == "transport"
 local saved = nil
 local capturedIds, capturedMetadata = nil, nil
+local journal = SCENARIO == "gifts"
 local current = {value=1}
 local info = {GetMetadata=function() return {marker="preserved"} end}
 local backend = {UpdateAsync=function(_self,key,transform)
@@ -33,7 +34,7 @@ end}
 local DataStoreService = {GetDataStore=function(_self,name)
     calls += 1
     local expected = if studio then "NeighborhoodFixer_P0_StudioQA_v1" else "NeighborhoodFixer_P0_v1"
-    assert(name==expected,"Wrong DataStore namespace")
+    assert(name==(if journal then expected.."_Gifts" else expected),"Wrong DataStore namespace")
     return backend
 end}
 local RunService = {IsStudio=function() return studio end}
@@ -50,12 +51,22 @@ end}
 local game = {GameId=universeId,PlaceId=456}
 '''
 scenarios = {
+    "gifts": r'''
+local adapter=Storage.giftJournal()
+local ok,value=adapter.update("gift:0123456789abcdef0123456789abcdef",function()return "Accepted" end)
+assert(ok and value=="Accepted" and writes==1 and calls==1)
+assert(capturedIds==nil and capturedMetadata==nil,"Journal assigned profile metadata")
+''',
     "preview": r'''
 assert(Storage.preview and calls==0,"Preview accessed cloud")
 local adapter=Storage.create()
 assert(adapter.update("player:123",function(old) assert(old==nil,"Fresh preview not empty");return {value=2} end),"Preview write")
 local ok,value=adapter.update("player:123",function(old) assert(old.value==2,"Preview lost data");return old end)
 assert(ok and value.value==2 and calls==0,"Preview used cloud or lost data")
+local gifts=Storage.giftJournal()
+assert(gifts.update("gift:one",function(old) assert(old==nil);return "Refund" end))
+local journalOk,decision=gifts.update("gift:one",function(old)return old end)
+assert(journalOk and decision=="Refund" and calls==0,"Preview journal accessed cloud or lost its result")
 ''',
     "blocked": r'''
 assert(Storage.blocked=="CloudTestWrongExperience" and not Storage.preview,"Wrong experience did not block")

@@ -128,6 +128,54 @@ en["streetShop"], ru["streetShop"] = "Furniture", "Мебель"
 en["streetMyHome"], ru["streetMyHome"] = "My home", "Мой дом"
 en["streetPrivateHome"], ru["streetPrivateHome"] = "Private home", "Частная комната"
 en["visitsTitle"], ru["visitsTitle"] = "Guests", "Гости"
+en["giftsTitle"], ru["giftsTitle"] = "Gifts", "Подарки"
+en["giftUnlock"], ru["giftUnlock"] =
+	"Finish your first room to send and receive gifts.",
+	"Обустрой первую комнату, чтобы дарить и получать подарки."
+en["giftNobody"], ru["giftNobody"] =
+	"No other players on this server yet.",
+	"На сервере пока нет других игроков."
+en["giftChoosePlayer"], ru["giftChoosePlayer"] =
+	"Who is the gift for?", "Кому отправить подарок?"
+en["giftChooseItem"], ru["giftChooseItem"] =
+	"Choose a new gift.", "Выбери подарок из магазина."
+en["giftQuote"], ru["giftQuote"] =
+	"%s for %s · $%d. We'll reserve this amount for 90 seconds.",
+	"%s для %s · $%d. Сумма будет зарезервирована на 90 секунд."
+en["giftSend"], ru["giftSend"] = "Confirm gift", "Подтвердить подарок"
+en["giftChooseAgain"], ru["giftChooseAgain"] = "Choose again", "Выбрать заново"
+en["giftFrom"], ru["giftFrom"] =
+	"%s offers you a gift · %s", "%s дарит тебе подарок · %s"
+en["giftAccept"], ru["giftAccept"] = "Accept gift", "Принять подарок"
+en["giftDecline"], ru["giftDecline"] = "Decline", "Отклонить"
+en["giftSending"], ru["giftSending"] =
+	"Confirming the reservation…", "Подтверждаем резерв суммы…"
+en["giftRetry"], ru["giftRetry"] = "Retry this gift", "Повторить отправку"
+en["giftReceiving"], ru["giftReceiving"] =
+	"Confirming the gift…", "Подтверждаем получение подарка…"
+en["giftReserved"], ru["giftReserved"] =
+	"%s for %s · $%d reserved.", "%s для %s · $%d в резерве."
+en["giftArrived"], ru["giftArrived"] =
+	"A gift is waiting in your phone.", "В телефоне ждёт подарок."
+en["giftUnavailable"], ru["giftUnavailable"] =
+	"The player or gift is unavailable. Try again shortly.",
+	"Игрок или подарок сейчас недоступен. Попробуй чуть позже."
+en["giftCannotBuy"], ru["giftCannotBuy"] =
+	"This item or amount is unavailable.",
+	"Предмет недоступен или не хватает денег."
+en["giftCannotReceive"], ru["giftCannotReceive"] =
+	"Could not accept. Check your inventory space and try again.",
+	"Не удалось принять. Проверь место на складе и попробуй снова."
+en["giftReceived"], ru["giftReceived"] =
+	"The gift is in your furniture inventory.",
+	"Подарок добавлен на склад мебели."
+en["giftSent"], ru["giftSent"] =
+	"Your gift was accepted.", "Твой подарок приняли."
+en["giftClosed"], ru["giftClosed"] =
+	"The gift offer has closed.", "Предложение подарка закрыто."
+en["giftReturned"], ru["giftReturned"] =
+	"The reserved dollars were returned.",
+	"Зарезервированные доллары вернулись."
 en["streetVisitPublic"], ru["streetVisitPublic"] =
 	"Open for visits", "Открыто для гостей"
 en["streetVisitFriends"], ru["streetVisitFriends"] =
