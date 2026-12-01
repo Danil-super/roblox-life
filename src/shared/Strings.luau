@@ -884,15 +884,28 @@ en["guideWaitAction"] = "Please wait"
 ru["guideWaitAction"] = "Подожди"
 en["guideCount"] = "First cycle: %d / %d steps completed"
 ru["guideCount"] = "Первый цикл: пройдено %d из %d шагов"
-en["guideFinished"] = "You have learned the basics!"
-ru["guideFinished"] = "Ты освоил основу!"
-en["guideFreedom"] = "Pick your next project or keep furnishing your room."
-ru["guideFreedom"] =
-	"Выбери следующее дело или продолжай обустраивать комнату."
+en["guideNextTitle"], ru["guideNextTitle"] = "What’s next?", "Что дальше?"
+en["guideFreedom"] = "Choose a job or keep furnishing your room."
+ru["guideFreedom"] = "Выбери работу или обустрой комнату."
 en["guidePainting"] = "Painting jobs"
 ru["guidePainting"] = "Заказы на покраску"
 en["guideWorkshop"] = "Find the assembly desk"
 ru["guideWorkshop"] = "К столу сборки"
+en["guidePaintingChoice"], ru["guidePaintingChoice"] =
+	"Compare jobs and rewards", "Сравни заказы и награды"
+en["guideWorkshopChoice"], ru["guideWorkshopChoice"] =
+	"Build a stool at home", "Собери табурет дома"
+en["guideCourier"], ru["guideCourier"] = "Parcel delivery", "Доставка посылки"
+en["guideCourierChoice"], ru["guideCourierChoice"] =
+	"Take a parcel to a neighbor", "Отвези посылку соседу"
+en["guideRepair"], ru["guideRepair"] = "Door repair", "Ремонт двери"
+en["guideRepairChoice"], ru["guideRepairChoice"] =
+	"Diagnose and fix the door", "Найди причину и почини дверь"
+en["guideReviewSteps"], ru["guideReviewSteps"] =
+	"Review the tutorial", "Посмотреть обучение"
+en["guideActivityUnavailable"], ru["guideActivityUnavailable"] =
+	"This worksite is loading. Try again in a moment.",
+	"Место работы загружается. Попробуй ещё раз."
 en["workshopDesk"] = "Assembly desk"
 ru["workshopDesk"] = "Стол сборки"
 en["workshopPrompt"] = "Use the prompt at the desk"

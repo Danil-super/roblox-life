@@ -21,6 +21,7 @@ function Controller.start(
 )
 	local player = Players.LocalPlayer
 	local active = false
+	local firstPlacement = false
 	local disposed = false
 	local guides: Guides.API? = nil
 	local pinned = false
@@ -345,6 +346,7 @@ function Controller.start(
 		if created == nil then
 			return
 		end
+		firstPlacement = s.onboarding == "PLACE"
 		item = owned
 		snapshot = s
 		ghost = created
@@ -685,7 +687,10 @@ function Controller.start(
 				local nextIntent, outcome = PlacementFlow.observe(intent, s)
 				pending = nextIntent
 				if outcome == "Confirmed" then
-					stop()
+					local showNext = firstPlacement
+						and s.onboarding == "DONE"
+						and screen:GetAttribute("ShowHints") ~= false
+					stop(not showNext)
 					return
 				end
 				if outcome == "Rejected" then

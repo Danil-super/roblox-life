@@ -412,7 +412,7 @@ function Controller.start(
 		interaction.hide()
 		jobs.Visible, results.Visible, homePanel.Visible = false, false, false
 		map.hide()
-	end, function(target: string)
+	end, function(target: string): boolean
 		if target == "Jobs" then
 			stopTravel()
 			homePanel.Visible, jobs.Visible = false, true
@@ -425,7 +425,12 @@ function Controller.start(
 			activate()
 		else
 			homeAction(target)
+			if Goals.isDistrict(target) then
+				local goal = travelGoal()
+				return goal ~= nil and goal.kind == target
+			end
 		end
+		return true
 	end)
 	local function activateObjective(): ()
 		if currentHomeCue() then

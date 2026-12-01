@@ -19,17 +19,18 @@ local function progress()return data end
 local hum={Health=100}
 local char={FindFirstChildOfClass=function()return hum end}
 local player={Character=char,GetAttribute=function()return status end}
-local others={}
-local screen={GetAttribute=function()return hints end,FindFirstChild=function(_,name)return others[name]end}
+local modal=false
+local screen={Enabled=true,GetAttribute=function(_,key)return if key=="ModalOpen"then modal else hints end}
 local function hide()panel.Visible=false;selected=nil end
-local function show()shown+=1;panel.Visible=true end
+local function show()shown+=1;panel.Visible=true;pending=false;announced=true end
 '''
 checks='''
 observe("Done");step(false);assert(shown==0,"Completed profile auto-replayed guide on join")
 lastStatus=nil;observe("Active");observe("Waiting");observe("Done")
 step(true);assert(shown==0 and pending,"Build/paint mode interrupted by completion")
-others.ResultsPanel={Visible=true,IsA=function()return true end};step(false);assert(shown==0,"Payment result was hidden")
-others.ResultsPanel=nil;hum.Health=0;step(false);assert(shown==0,"Dead avatar got a modal")
+modal=true;step(false);assert(shown==0 and pending,"Another app was interrupted by completion")
+modal=false;screen.Enabled=false;step(false);assert(shown==0 and pending,"Hidden HUD consumed completion")
+screen.Enabled=true;hum.Health=0;step(false);assert(shown==0,"Dead avatar got a modal")
 hum.Health=100;status="Loading";data=nil;step(false);assert(shown==0,"Unconfirmed profile got completion")
 status="Ready";data={status="Done"};step(false);assert(shown==1 and not pending and announced,"Confirmed completion missing")
 hide();observe("Done");step(false);assert(shown==1 and not panel.Visible,"Sync repeated completion")
@@ -49,7 +50,11 @@ local clicked
 local primary={Active=true,Activated={Connect=function(_,fn)clicked=fn end}}
 local targets={}
 local function dismiss()panel.Visible=false end
-local function navigate(t)table.insert(targets,t)end
+local rejected=nil
+local function navigate(t)
+ if t==rejected then return false end
+ table.insert(targets,t);return true
+end
 '''
 checks2='''
 clicked();clicked();assert(#targets==1 and targets[1]=="Jobs","Guide duplicated/skipped first action")
@@ -61,28 +66,60 @@ assert(targets[4]=="Room","Completed cycle did not lead to room plan")
 panel.Visible=true;selected="paint";clicked();assert(targets[5]=="Current" and data.completed==7,"Replay reset guide")
 panel.Visible=true;data=nil;clicked();assert(#targets==5,"Unavailable guide navigated")
 '''
-start=source.index('\t\tif p and p.status == "Done" then',source.index('list:ClearAllChildren()'))
-choices=source[start:source.index('\n\t\tif p then',start)]
+start=source.index('\t\tif choices then',source.index('list:ClearAllChildren()'))
+choices=source[start:source.index('\n\t\telseif p then',start)]+'\nend'
 choice_test=header2+"""
 local list={Visible=true}
 local buttons={}
-local function button(_,name)
- local b={Activated={Connect=function(_,fn)buttons[name]=fn end}}
+local review,unavailable=false,false
+local reviewing=false
+local state=nil
+local function render()end
+local function button(parent,name)
+ local b={Parent=parent}
+ b.Activated={Connect=function(_,fn)b.click=fn end}
+ buttons[name]=b
  return b
 end
 local UDim2={new=function(...)return {...}end}
+local Vector2={zero={0,0}}
 local function t(k)return k end
-local p=data
+local choices=data.status=="Done"
 """+choices+"""
 assert(not buttons.Workshop and not buttons.NewJob)
-p={status="Done"};data=p
+data={status="Done"};choices=true
 """+choices+"""
-list.Visible=false;buttons.Workshop();assert(#targets==0)
-list.Visible=true;data=nil;buttons.Workshop();assert(#targets==0)
-data=p;buttons.Workshop();buttons.Workshop();assert(#targets==1 and targets[1]=="Workshop")
-panel.Visible=true;buttons.NewJob();assert(#targets==2 and targets[2]=="Jobs")
+list.Visible=false;buttons.Workshop.click();assert(#targets==0)
+list.Visible=true;data=nil;buttons.Workshop.click();assert(#targets==0)
+data={status="Done"};buttons.Workshop.click();buttons.Workshop.click();assert(#targets==1 and targets[1]=="Workshop")
+panel.Visible=true;buttons.NewJob.click();assert(#targets==2 and targets[2]=="Jobs")
+panel.Visible=true;rejected="Courier";buttons.Courier.click();assert(#targets==2 and panel.Visible and unavailable)
+rejected=nil;buttons.Courier.click();assert(#targets==3 and targets[3]=="Courier")
+panel.Visible=true;buttons.Repair.click();assert(#targets==4 and targets[4]=="Repair")
+panel.Visible=true;buttons.Repair.Parent=nil;buttons.Repair.click();assert(#targets==4 and panel.Visible)
+buttons.ReviewSteps.click();assert(reviewing and not unavailable and #targets==4,"Tutorial review triggered a route")
 """
-for name,body in [('completion',header+observe+step+checks),('actions',header2+selection+callback+checks2),('activity choices',choice_test)]:
+build=(ROOT/'src/client/BuildController.luau').read_text()
+a=build.index('\t\t\t\tif outcome == "Confirmed" then')
+b=build.index('\n\t\t\t\tif outcome == "Rejected"',a)
+confirmation="""
+local function confirm(firstPlacement,onboarding,hints)
+ local outcome,s="Confirmed",{onboarding=onboarding}
+ local screen={GetAttribute=function(_,key)assert(key=="ShowHints");return hints end}
+ local exitToInventory
+ local function stop(toInventory)exitToInventory=toInventory end
+ local function respond()
+"""+build[a:b]+"""
+ end
+ respond()
+ return exitToInventory
+end
+assert(confirm(true,"DONE",true)==false,"First placement did not make room for the guide")
+assert(confirm(true,"DONE",false)==true,"Hidden hints unexpectedly closed the furniture inventory")
+assert(confirm(false,"DONE",true)==true,"Repeat placements stopped returning to inventory")
+assert(confirm(true,"PLACE",true)==true,"Unconfirmed onboarding interrupted the inventory")
+"""
+for name,body in [('completion',header+observe+step+checks),('actions',header2+selection+callback+checks2),('activity choices',choice_test),('placement transition',confirmation)]:
  with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as f:
   f.write(body);f.flush();subprocess.run([str(ROOT/'.tools/bin/luau'),f.name],cwd=ROOT,check=True)
  print('PASS FirstStepsUI:',name)
