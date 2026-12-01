@@ -6,6 +6,7 @@ local Move = require("./MovingJob")
 local Repair = require("./DoorRepair")
 local Config = require("./EconomyConfig")
 local Assembly = require("./StoolAssembly")
+local Team = require("./TeamProject")
 type ProfileData = Profile.Profile
 type Receipt = Profile.Receipt
 local Economy = {}
@@ -335,6 +336,44 @@ function Economy.repairDoor(
 		return false
 	end
 	return settleService(profile, sequence, now, "door", precision)
+end
+
+function Economy.settleTeam(
+	profile: ProfileData,
+	id: string,
+	ticket: string,
+	units: number,
+	now: number
+): boolean
+	local link = profile.team
+	if
+		not link
+		or link.id ~= id
+		or link.ticket ~= ticket
+		or not Profile.integer(units, 0, Team.units)
+		or not Profile.integer(now, 0, 9007199254740991)
+	then
+		return false
+	end
+	local dollars, xp = units * Team.dollarsPerUnit, units * Team.xpPerUnit
+	if totalFunds(profile) + dollars > Config.maxDollars or profile.progression.xp + xp > LIMIT then
+		return false
+	end
+	profile.team = nil
+	if units == 0 then
+		return true
+	end
+	profile.wallet.dollars += dollars
+	profile.progression.xp += xp
+	profile.teamReceipt = record(profile, {
+		operationId = "team:" .. id,
+		kind = "Reward",
+		subjectId = Team.template,
+		dollarsDelta = dollars,
+		xpDelta = xp,
+		at = now,
+	})
+	return true
 end
 
 function Economy.purchase(

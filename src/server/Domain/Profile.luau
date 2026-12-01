@@ -5,6 +5,7 @@ local Rental = require("./RentalRules")
 local Finishes = require("./RoomFinishes")
 local Config = require("./EconomyConfig")
 local Access = require("./RoomAccess")
+local Team = require("./TeamProject")
 
 export type Receipt = {
 	operationId: string,
@@ -45,6 +46,7 @@ export type Gift = {
 	modelVersion: number,
 	expires: number,
 }
+export type TeamLink = { id: string, origin: string, ticket: string, starter: boolean, at: number }
 export type Job = {
 	id: string,
 	sequence: number,
@@ -80,6 +82,9 @@ export type Profile = {
 	giftSequence: number?,
 	giftOutgoing: Gift?,
 	giftIncoming: Gift?,
+	teamSequence: number?,
+	team: TeamLink?,
+	teamReceipt: Receipt?,
 	userId: number,
 	revision: number,
 	wallet: { dollars: number },
@@ -231,6 +236,15 @@ local function receipt(raw: unknown): Receipt?
 	}
 end
 
+local function teamReceipt(r: Receipt): boolean
+	return r.kind == "Reward"
+		and string.sub(r.operationId, 1, 5) == "team:"
+		and Team.key(string.sub(r.operationId, 6))
+		and r.subjectId == Team.template
+		and Profile.integer(r.xpDelta / Team.xpPerUnit, 1, Team.units)
+		and r.dollarsDelta == r.xpDelta / Team.xpPerUnit * Team.dollarsPerUnit
+end
+
 local function paintFinish(raw: unknown): PaintFinish?
 	local data = asMap(raw, { "columns", "rows", "masks" })
 	if
@@ -319,6 +333,9 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"giftSequence",
 		"giftOutgoing",
 		"giftIncoming",
+		"teamSequence",
+		"team",
+		"teamReceipt",
 		"renovationReceipt",
 		"userId",
 		"revision",
@@ -334,7 +351,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 23) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 24) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -741,7 +758,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	elseif housing.access ~= nil then
 		return nil, "Corrupt"
 	end
-	if version >= 23 then
+	if version == 23 or (version > 23 and root.giftSequence ~= nil) then
 		local outgoing = decodeGift(root.giftOutgoing)
 		local incoming = decodeGift(root.giftIncoming)
 		if
@@ -763,6 +780,48 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		profile.giftSequence, profile.giftOutgoing, profile.giftIncoming =
 			root.giftSequence :: number, outgoing, incoming
 	elseif root.giftSequence ~= nil or root.giftOutgoing ~= nil or root.giftIncoming ~= nil then
+		return nil, "Corrupt"
+	end
+	if version == 24 then
+		if
+			not profile.onboarding.completed
+			or not Profile.integer(root.teamSequence, 1, 1000000000)
+		then
+			return nil, "Corrupt"
+		end
+		profile.teamSequence = root.teamSequence :: number
+		if root.team ~= nil then
+			local link = asMap(root.team, { "id", "origin", "ticket", "starter", "at" })
+			if
+				not link
+				or not Team.key(link.id)
+				or not Team.key(link.origin)
+				or not Team.key(link.ticket)
+				or type(link.starter) ~= "boolean"
+				or not Profile.integer(link.at, 1, 9007199254740991)
+			then
+				return nil, "Corrupt"
+			end
+			profile.team = {
+				id = link.id :: string,
+				origin = link.origin :: string,
+				ticket = link.ticket :: string,
+				starter = link.starter :: boolean,
+				at = link.at :: number,
+			}
+		end
+		if root.teamReceipt ~= nil then
+			local saved = receipt(root.teamReceipt)
+			if
+				not saved
+				or not teamReceipt(saved)
+				or (profile.team and saved.operationId == "team:" .. profile.team.id)
+			then
+				return nil, "Corrupt"
+			end
+			profile.teamReceipt = saved
+		end
+	elseif root.teamSequence ~= nil or root.team ~= nil or root.teamReceipt ~= nil then
 		return nil, "Corrupt"
 	end
 	if
@@ -857,6 +916,13 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 				or item.catalogItemId ~= r.subjectId
 				or item.paidDollars ~= -r.dollarsDelta
 				or item.acquiredAt ~= r.at
+			then
+				return nil, "Corrupt"
+			end
+		elseif version == 24 and teamReceipt(r) then
+			if
+				profile.teamReceipt == nil
+				or (profile.team and r.operationId == "team:" .. profile.team.id)
 			then
 				return nil, "Corrupt"
 			end
@@ -1113,6 +1179,26 @@ function Profile.setRoomAccess(profile: Profile, mode: Access.Mode): boolean
 	room.wallFinish, room.floorFinish =
 		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
 	room.access, profile.schemaVersion = mode, math.max(22, profile.schemaVersion)
+	return true
+end
+
+function Profile.joinTeam(profile: Profile, sequence: number, link: TeamLink): boolean
+	if
+		not profile.onboarding.completed
+		or profile.team ~= nil
+		or not Profile.integer(sequence, 1, 1000000000)
+		or (profile.teamSequence or 0) + 1 ~= sequence
+		or not Team.key(link.id)
+		or not Team.key(link.origin)
+		or not Team.key(link.ticket)
+		or not Profile.integer(link.at, 1, 9007199254740991)
+	then
+		return false
+	end
+	local room = profile.housing
+	room.wallFinish, room.floorFinish =
+		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
+	profile.schemaVersion, profile.teamSequence, profile.team = 24, sequence, table.clone(link)
 	return true
 end
 

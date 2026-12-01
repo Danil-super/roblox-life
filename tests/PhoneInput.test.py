@@ -18,6 +18,7 @@ local jobs={hide=function()calls+=1 end,isWorking=function()return working end}
 local housing={hide=function()calls+=1 end}
 local visits={hide=function()end}
 local gifts={hide=function()end}
+local teams={hide=function()end}
 local panel={Visible=false}
 local nookPanel={Visible=false};local nookResult={hide=function()nookPanel.Visible=false end}
 local clicked,key

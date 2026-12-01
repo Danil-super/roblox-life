@@ -128,6 +128,64 @@ en["streetShop"], ru["streetShop"] = "Furniture", "Мебель"
 en["streetMyHome"], ru["streetMyHome"] = "My home", "Мой дом"
 en["streetPrivateHome"], ru["streetPrivateHome"] = "Private home", "Частная комната"
 en["visitsTitle"], ru["visitsTitle"] = "Guests", "Гости"
+en["teamTitle"], ru["teamTitle"] = "Team", "Команда"
+en["teamUnlock"], ru["teamUnlock"] =
+	"Finish your first room to take a team contract.",
+	"Обустрой первую комнату, чтобы открыть командные заказы."
+en["teamContract"], ru["teamContract"] =
+	"The reading workshop", "Читальная мастерская"
+en["teamCreate"], ru["teamCreate"] = "Create a team", "Создать команду"
+en["teamOffer"], ru["teamOffer"] =
+	"Reading workshop · Stool and lamp · Split $%d by contribution",
+	"Читальная мастерская · Табурет и светильник · $%d делятся по вкладу"
+en["teamStart"], ru["teamStart"] =
+	"Start workshop contract", "Начать заказ мастерской"
+en["teamLeave"], ru["teamLeave"] = "Leave the team", "Выйти из команды"
+en["teamEnter"], ru["teamEnter"] = "Go to the workshop", "В мастерскую"
+en["teamInvited"], ru["teamInvited"] =
+	"Open Team to see your invitation.",
+	"В телефоне ждёт приглашение в команду."
+en["teamInvitationSent"], ru["teamInvitationSent"] =
+	"Invitation sent.", "Приглашение отправлено."
+en["teamInvitation"], ru["teamInvitation"] =
+	"%s invites you to a team.", "%s приглашает тебя в команду."
+en["teamAccept"], ru["teamAccept"] = "Join team", "Вступить в команду"
+en["teamAssembly"], ru["teamAssembly"] =
+	"Stool · left bench", "Табурет · левый верстак"
+en["teamLamp"], ru["teamLamp"] =
+	"Lamp · right bench", "Светильник · правый верстак"
+en["teamClaim"], ru["teamClaim"] = "Take task · %s", "Взять задачу · %s"
+en["teamRelease"], ru["teamRelease"] = "Release task", "Освободить задачу"
+en["teamProgress"], ru["teamProgress"] = "%s\n%d/%d · %s", "%s\n%d/%d · %s"
+en["teamDone"], ru["teamDone"] = "Ready", "Готово"
+en["teamFree"], ru["teamFree"] = "Available", "Свободно"
+en["teamOffline"], ru["teamOffline"] = "Offline teammate", "Участник офлайн"
+en["teamLeader"], ru["teamLeader"] = "Leader", "Лидер"
+en["teamContribution"], ru["teamContribution"] = "%s · Contribution %d", "%s · Вклад %d"
+en["teamFinish"], ru["teamFinish"] = "Hand over the project", "Сдать проект"
+en["teamLeaderSubmit"], ru["teamLeaderSubmit"] =
+	"Both tasks are ready. Hand over at the centre desk.",
+	"Обе задачи готовы. Сдай проект у центрального стола."
+en["teamAwaitSubmit"], ru["teamAwaitSubmit"] =
+	"Both tasks are ready. The leader can hand over the project.",
+	"Обе задачи готовы. Лидер может сдать проект."
+en["teamProcessing"], ru["teamProcessing"] =
+	"Confirming the saved contract…",
+	"Подтверждаем сохранённый заказ…"
+en["teamPaused"], ru["teamPaused"] =
+	"Work resumes on the team's original server.",
+	"Работу можно продолжить на исходном сервере команды."
+en["teamClosed"], ru["teamClosed"] = "The contract is closed.", "Заказ закрыт."
+en["teamBusy"], ru["teamBusy"] =
+	"The team is saving. Try again shortly.",
+	"Команда сохраняется. Попробуй чуть позже."
+en["teamSubmitted"], ru["teamSubmitted"] =
+	"The workshop is ready.", "Мастерская готова."
+en["teamPaid"], ru["teamPaid"] =
+	"Your project share has been paid.", "Твоя доля оплаты зачислена."
+en["teamLastPay"], ru["teamLastPay"] =
+	"Last project share · $%d · %d XP",
+	"Доля за прошлый проект · $%d · %d опыта"
 en["giftsTitle"], ru["giftsTitle"] = "Gifts", "Подарки"
 en["giftUnlock"], ru["giftUnlock"] =
 	"Finish your first room to send and receive gifts.",

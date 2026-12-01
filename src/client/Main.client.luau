@@ -112,14 +112,14 @@ local apps = Instance.new("ScrollingFrame")
 apps.Name = "Apps"
 apps.Position = UDim2.fromOffset(0, 104)
 apps.Size = UDim2.new(1, 0, 1, -184)
-apps.CanvasSize = UDim2.fromOffset(0, 508)
+apps.CanvasSize = UDim2.fromOffset(0, 560)
 apps.BackgroundTransparency = 1
 apps.BorderSizePixel = 0
 apps.ScrollBarThickness = 4
 apps.Parent = panel
 local description =
-	text(apps, "Description", UDim2.fromOffset(20, 424), UDim2.new(1, -40, 0, 38), 13)
-local status = text(apps, "Storage", UDim2.fromOffset(20, 466), UDim2.new(1, -40, 0, 36), 13)
+	text(apps, "Description", UDim2.fromOffset(20, 476), UDim2.new(1, -40, 0, 38), 13)
+local status = text(apps, "Storage", UDim2.fromOffset(20, 518), UDim2.new(1, -40, 0, 36), 13)
 status.TextColor3 = muted
 local returnButton = button(panel, "ReturnHome", UDim2.new(0, 20, 1, -72), UDim2.new(1, -40, 0, 52))
 local jobsButton = button(apps, "Jobs", UDim2.fromOffset(20, 0), UDim2.new(0.5, -24, 0, 44))
@@ -141,6 +141,7 @@ local effectsHint =
 effectsHint.TextColor3 = muted
 local visitButton = button(apps, "Visits", UDim2.fromOffset(20, 372), UDim2.new(0.5, -24, 0, 44))
 local giftButton = button(apps, "Gifts", UDim2.new(0.5, 4, 0, 372), UDim2.new(0.5, -24, 0, 44))
+local teamButton = button(apps, "Team", UDim2.fromOffset(20, 424), UDim2.new(1, -40, 0, 44))
 local openHousing: (string) -> () = function(_tab: string): () end
 local hideHousing: () -> () = function(): () end
 local travelGoal: () -> Goals.Goal? = function(): Goals.Goal?
@@ -183,6 +184,7 @@ hideHousing = function(): ()
 	housing.hide()
 end
 local nookPanel = card("NookResultPanel", UDim2.fromScale(0.5, 0.5), UDim2.fromScale(1, 1))
+local hideTeam: () -> () = function() end
 local nookResult = require("./NookResultController").start(
 	nookPanel,
 	function(key: string): string
@@ -193,6 +195,7 @@ local nookResult = require("./NookResultController").start(
 	function()
 		jobs.suspend()
 		housing.hide()
+		hideTeam()
 		panel.Visible = false
 	end
 )
@@ -236,6 +239,28 @@ local gifts = require("./GiftController").start(
 		panel.Visible = true
 	end
 )
+local teamPanel = card("TeamPanel", UDim2.fromScale(0.5, 0.5), UDim2.new(1, -32, 1, -24))
+local teams = require("./TeamController").start(
+	teamPanel,
+	teamButton,
+	function(key: string)
+		return Strings.text(language, key)
+	end,
+	text,
+	button,
+	function()
+		jobs.suspend()
+		housing.hide()
+		nookResult.hide()
+		visits.hide()
+		gifts.hide()
+		panel.Visible = false
+	end,
+	function()
+		panel.Visible = true
+	end
+)
+hideTeam = teams.hide
 local recovery = ProfileRecovery.start(screen, function(): string
 	return language
 end, function()
@@ -244,6 +269,7 @@ end, function()
 	nookResult.hide()
 	visits.hide()
 	gifts.hide()
+	teams.hide()
 	panel.Visible = false
 end, function()
 	toggleLanguage()
@@ -352,6 +378,7 @@ local function render(): ()
 	nookResult.render()
 	visits.render()
 	gifts.render()
+	teams.render()
 	renderStool()
 	worldSigns.render()
 	preparationPrompts.render()
@@ -373,6 +400,7 @@ local function togglePhone(): ()
 	housing.hide()
 	visits.hide()
 	gifts.hide()
+	teams.hide()
 	panel.Visible = not panel.Visible
 end
 homeButton.Activated:Connect(togglePhone)

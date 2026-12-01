@@ -44,11 +44,17 @@ function Controller.start(
 		end
 		local grade = Finish.evaluate(result.finish)
 		title.Text, pay.Text =
-			t(if layout then "atelierRoom" else "nookResultTitle"),
+			t(
+				if layout == "team"
+					then "teamContract"
+					elseif layout then "atelierRoom"
+					else "nookResultTitle"
+			),
 			string.format(t("nookResultPay"), result.dollars, result.xp)
 		before.Text, after.Text = t("resultBefore"), t("resultAfter")
-		quality.Text = if layout
-			then t("atelierDone" .. layout)
+		quality.Text = if layout == "team"
+			then t("teamSubmitted")
+			elseif layout then t("atelierDone" .. layout)
 			elseif grade then string.format(t("finish" .. grade.grade), grade.percent)
 			else ""
 		close.Text = t("closeClient")

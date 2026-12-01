@@ -18,6 +18,7 @@ function Controller.start(screen: ScreenGui): ()
 		RoomPlanPanel = true,
 		VisitPanel = true,
 		GiftPanel = true,
+		TeamPanel = true,
 		ClientPanel = true,
 		GuidePanel = true,
 		AbandonPanel = true,

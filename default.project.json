@@ -36,6 +36,9 @@
       "GiftCommand": {
         "$className": "RemoteEvent"
       },
+      "TeamCommand": {
+        "$className": "RemoteEvent"
+      },
       "HomeState": {
         "$className": "RemoteEvent"
       },

@@ -41,6 +41,7 @@ function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 				or instance.Name == "CourierAction"
 				or instance.Name == "DoorAction"
 				or instance.Name == "DividerAction"
+				or instance.Name == "TeamAction"
 			)
 		then
 			prompts[instance] = true

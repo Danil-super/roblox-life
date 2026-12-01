@@ -11,7 +11,7 @@ Gifts.seconds = 90
 Gifts.catalog = table.freeze({ "side-table-v1", "floor-plant-v1", "floor-lamp-v1", "bookcase-v1" })
 
 local function upgrade(profile: Data)
-	profile.schemaVersion = 23
+	profile.schemaVersion = math.max(23, profile.schemaVersion)
 	profile.giftSequence = profile.giftSequence or 0
 	local room = profile.housing
 	room.wallFinish, room.floorFinish =

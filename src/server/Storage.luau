@@ -73,4 +73,8 @@ function Storage.giftJournal(): Store.Adapter
 	return adapter(Storage.name .. "_Gifts", false)
 end
 
+function Storage.teamJournal(): Store.Adapter
+	return adapter(Storage.name .. "_Teams", false)
+end
+
 return Storage
