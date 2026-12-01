@@ -10,6 +10,7 @@ a = source.index("\tlocal careerActions:")
 construction = source[a:source.index("\n\tlocal returnButton", a)]
 a = source.index("\tlocal function ownedRoom(")
 helper = source[source.index('\tlocal function homeObjective('):source.index('\tlocal function thumbnail(')]
+catalog = source[source.index('\tlocal function firstProduct('):source.index('\n\tlocal function t(')]
 render = source[a:source.index("\n\tfor _, entry in sections do", a)]
 a = source.index("\tfor _, entry in sections do", a + len(render))
 callbacks = source[a:source.index("\n\tplanner = RoomPlanner.start", a)]
@@ -178,6 +179,6 @@ assert(state.dollars==70 and state.revision==2,"Filters mutated money or housing
 print("PASS InventoryUI: actual tabs/render/callbacks, counts, empty/unknown, focus, scroll and pending intent")
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
-    script.write(header + helper + construction + render + callbacks + back + checks)
+    script.write(header + catalog + helper + construction + render + callbacks + back + checks)
     script.flush()
     subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)

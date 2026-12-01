@@ -62,6 +62,20 @@ function Controller.start(
 		end
 		return if best then best.id else nil
 	end
+	local function shopCatalog(s: Types.Snapshot): { Types.Product }
+		if s.onboarding == "BUY" then
+			local first = firstProduct(s)
+			for index, product in s.catalog do
+				if product.id == first and index > 1 then
+					local ordered = table.clone(s.catalog)
+					table.remove(ordered, index)
+					table.insert(ordered, 1, product)
+					return ordered
+				end
+			end
+		end
+		return s.catalog
+	end
 	local function t(key: string): string
 		return Strings.text(language(), key)
 	end
@@ -228,19 +242,15 @@ function Controller.start(
 		if tab == "Room" then
 			planner.show()
 		end
-		local current = state
 		if
 			tab == "Shop"
 			and focus == nil
-			and current
-			and current.available
-			and current.onboarding == "BUY"
-			and purchase == nil
+			and (
+				player:GetAttribute("OnboardingStep") == "BUY"
+				or (state and state.onboarding == "BUY")
+			)
 		then
-			local productId = firstProduct(current)
-			if productId then
-				focus = { tab = "Shop", id = productId }
-			end
+			shopBody.CanvasPosition = Vector2.zero
 		end
 		listKey = ""
 		send("sync", nil)
@@ -616,6 +626,7 @@ function Controller.start(
 			.. tostring(s.available)
 			.. tostring(s.nearHome)
 			.. tostring(s.nearShop)
+			.. s.onboarding
 			.. s.dollars
 			.. s.revision
 			.. (
@@ -635,7 +646,7 @@ function Controller.start(
 		listKey = key
 		shopBody:ClearAllChildren()
 		inventoryBody:ClearAllChildren()
-		for index, product in s.catalog do
+		for index, product in shopCatalog(s) do
 			local card = row(shopBody, product.id, index, product.id, 156)
 			local title = text(card, "Name", 4, 46, 15)
 			title.Position = UDim2.fromOffset(84, 4)
