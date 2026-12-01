@@ -198,20 +198,26 @@ function Scene.cabinet(
 	return m
 end
 
-function Scene.van(parent: Instance, frame: CFrame): (VehicleSeat, BasePart)
+function Scene.van(parent: Instance, frame: CFrame, compact: boolean?): (VehicleSeat, BasePart)
 	local m = Instance.new("Model")
 	m.Name = "CargoVan"
 	local seat = Instance.new("VehicleSeat")
+	seat:SetAttribute("RoadVan", true)
 	seat.Name, seat.CFrame, seat.Size, seat.Color =
 		"Driver", frame, Vector3.new(1.6, 0.5, 1.65), rubber
 	seat.Anchored, seat.CanCollide, seat.CanTouch, seat.HeadsUpDisplay = true, false, false, false
 	seat.MaxSpeed, seat.Torque, seat.Parent = 0, 0, m
-	local blue = Color3.fromRGB(56, 104, 130)
+	local blue = if compact then green else Color3.fromRGB(56, 104, 130)
 	local cream = Color3.fromRGB(233, 222, 189)
 	local function panel(name: string, size: Vector3, offset: CFrame, color: Color3): Part
 		return part(m, name, size, frame * offset, color, Enum.Material.SmoothPlastic, seat)
 	end
-	local bed = panel("Bay", Vector3.new(4.4, 0.20, 4.8), CFrame.new(0, -0.5, 3.25), blue)
+	local bed = panel(
+		"Bay",
+		if compact then Vector3.new(4.1, 0.20, 3.6) else Vector3.new(4.4, 0.20, 4.8),
+		CFrame.new(0, -0.5, 3.25),
+		blue
+	)
 	panel("Chassis", Vector3.new(4.85, 0.7, 8.5), CFrame.new(0, -0.8, 1.65), rubber)
 	panel("Hood", Vector3.new(4.7, 1.05, 1.65), CFrame.new(0, 0.05, -1.85), blue)
 	panel("CabRoof", Vector3.new(4.85, 0.22, 2.5), CFrame.new(0, 3.25, -0.1), cream)
@@ -224,7 +230,14 @@ function Scene.van(parent: Instance, frame: CFrame): (VehicleSeat, BasePart)
 	)
 	glass.Transparency = 0.65
 	for _, side in { -1, 1 } do
-		panel("StrapAnchor", Vector3.new(0.24, 0.13, 0.4), CFrame.new(side * 2.07, -0.3, 4.6), gold)
+		if not compact then
+			panel(
+				"StrapAnchor",
+				Vector3.new(0.24, 0.13, 0.4),
+				CFrame.new(side * 2.07, -0.3, 4.6),
+				gold
+			)
+		end
 		panel("CabDoor", Vector3.new(0.18, 1.55, 2.4), CFrame.new(side * 2.27, 0.18, -0.12), blue)
 		panel("Pillar", Vector3.new(0.17, 2.58, 0.17), CFrame.new(side * 2.24, 1.92, -1.22), cream)
 		panel("SideWall", Vector3.new(0.18, 3.6, 4.85), CFrame.new(side * 2.32, 1.45, 3.28), cream)

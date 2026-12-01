@@ -2,6 +2,8 @@
 local Plan = require("./DistrictPlan")
 local Move = {}
 Move.rent = 30
+Move.compactPrice = 450
+Move.compactUnlock = 1
 local cabinet = table.freeze({
 	id = "move-cabinet-v1",
 	width = 4,
@@ -33,7 +35,7 @@ local securedCabinet = table.freeze({
 	straps = true,
 })
 export type Order = typeof(cabinet)
-local slots = { Bike = { 1.22, 1.5, 1.26 }, Van = { 4.4, 3.6, 4.8 } }
+local slots = { Bike = { 1.22, 1.5, 1.26 }, Van = { 4.4, 3.6, 4.8 }, Compact = { 4.1, 3.25, 3.6 } }
 
 function Move.order(sequence: number): Order
 	return if sequence % 2 == 0 then wardrobe else cabinet
@@ -68,9 +70,16 @@ function Move.valid(load: Order, assets: Plan.Assets): boolean
 end
 
 function Move.fits(vehicle: string, load: Order, sideways: boolean): boolean
+	if vehicle == "Compact" and load.straps then
+		return false
+	end
 	local slot = slots[vehicle]
 	local width = if sideways then load.height else load.width
 	local height = if sideways then load.width else load.height
 	return slot ~= nil and width <= slot[1] and height <= slot[2] and load.depth <= slot[3]
+end
+
+function Move.canUseCompact(load: Order): boolean
+	return Move.fits("Compact", load, false) or Move.fits("Compact", load, true)
 end
 return table.freeze(Move)

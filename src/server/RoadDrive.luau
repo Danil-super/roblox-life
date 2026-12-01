@@ -1,5 +1,6 @@
 --!strict
 local RunService = game:GetService("RunService")
+local VanMotion = require("./Domain/VanMotion")
 local Drive = {}
 function Drive.bind(
 	owner: Player,
@@ -16,6 +17,7 @@ function Drive.bind(
 	local input = Instance.new("RemoteEvent")
 	input.Name, input.Parent = "RideInput", seat
 	local throttle, steer, lastInput = 0, 0, -math.huge
+	local isVan = seat:GetAttribute("RoadVan") == true
 	local ride: RBXScriptConnection? = nil
 	local function allowed(): boolean
 		local hum = seat.Occupant
@@ -47,6 +49,7 @@ function Drive.bind(
 			local forward = seat.CFrame.LookVector
 			local angle = math.atan2(-forward.X, -forward.Z)
 			local elapsed = 0
+			local velocity = 0
 			ride = RunService.Heartbeat:Connect(function(dt)
 				elapsed += dt
 				if elapsed < 0.04 then
@@ -58,13 +61,25 @@ function Drive.bind(
 					not allowed()
 					or owner:GetAttribute("ProfileStatus") ~= "Ready"
 					or os.clock() - lastInput > 0.5
-					or throttle == 0
 				then
+					velocity = 0
 					return
 				end
-				angle -= steer * throttle * 2.2 * step
+				local distance, rotation
+				if isVan then
+					velocity, distance, rotation =
+						VanMotion.step(velocity, throttle, steer, speed, step)
+				elseif throttle ~= 0 then
+					distance, rotation = speed * throttle * step, steer * throttle * 2.2 * step
+				else
+					return
+				end
+				if distance == 0 then
+					return
+				end
+				angle -= rotation
 				local direction = CFrame.Angles(0, angle, 0)
-				local pos = seat.Position - base + direction.LookVector * (speed * throttle * step)
+				local pos = seat.Position - base + direction.LookVector * distance
 				pos = Vector3.new(math.clamp(pos.X, minX, maxX), 2.02, math.clamp(pos.Z, 33, 43))
 				local previous = seat.Position
 				seat.CFrame = CFrame.new(base + pos) * direction

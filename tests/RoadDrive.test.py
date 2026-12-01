@@ -8,6 +8,7 @@ source = (root / "src/server/RoadDrive.luau").read_text()
 source = source.replace("(seat.Position - previous).Magnitude", "vector.magnitude(seat.Position - previous)")  # CLI vectors lack Roblox property aliases.
 source = source[source.index("local Drive = {}"):source.rindex("return Drive")]
 fixture = """
+local VanMotion=require("../src/server/Domain/VanMotion")
 local function signal()
  local s={}
  function s:Connect(cb)
@@ -31,10 +32,10 @@ local CFrame={
 }
 """
 checks = """
-local function trial(minX,maxX,speed)
+local function trial(minX,maxX,speed,van)
  local occupant=signal()
  local owner={UserId=1, Character={}, status="Ready",GetAttribute=function(self)return self.status end}
- local seat={Destroying=signal(),SetAttribute=function()end,
+ local seat={Destroying=signal(),SetAttribute=function()end,GetAttribute=function(_,key)return key=="RoadVan" and van end,
   GetPropertyChangedSignal=function()return occupant end}
  local base=vector.create(0,0,128)
  seat.CFrame={Position=base+vector.create(5,2.02,35),LookVector=vector.create(1,0,0)}
@@ -48,10 +49,18 @@ local function trial(minX,maxX,speed)
  input({},1,0);tick(.1);input(owner,0/0,0);tick(.1);input(owner,1,2);tick(.1)
  assert(steps==0,"Foreign or invalid input moved vehicle")
  input(owner,1,0);tick(.1)
- assert(steps==1 and math.abs(travel-.1*speed)<.001 and math.abs(seat.Position.X-(5+.1*speed))<.001,"Speed mismatch")
- tick(.55);assert(steps==1,"Stale input moved vehicle")
- loaded=false;input(owner,1,0);tick(.1);assert(steps==1,"Job condition ignored")
- loaded=true;owner.status="Saving";input(owner,1,0);tick(.1);assert(steps==1,"Saving profile drove")
+ local first=if van then .085 else .1*speed
+ assert(steps==1 and math.abs(travel-first)<.001 and math.abs(seat.Position.X-(5+first))<.001,"Speed mismatch")
+ if van then
+  for _=1,7 do input(owner,1,0);tick(.1) end
+  local beforeCoast=travel
+  input(owner,0,0);tick(.1)
+  assert(travel>beforeCoast,"Van stopped instantly after neutral input")
+ end
+ local beforeTimeout=steps
+ tick(.55);assert(steps==beforeTimeout,"Stale input moved vehicle")
+ loaded=false;input(owner,1,0);tick(.1);assert(steps==beforeTimeout,"Job condition ignored")
+ loaded=true;owner.status="Saving";input(owner,1,0);tick(.1);assert(steps==beforeTimeout,"Saving profile drove")
  owner.status="Ready";local before=seat.Position.Z;input(owner,1,1);tick(.1);assert(seat.Position.Z~=before,"Steering ignored")
  for _=1,250 do input(owner,1,0);tick(.1) end
  assert(seat.Position.X<=maxX and seat.Position.Z>=base.Z+33 and seat.Position.Z<=base.Z+43,"Escaped road bounds")
@@ -62,9 +71,10 @@ local function trial(minX,maxX,speed)
 end
 trial(1,54,14)
 trial(-53,245,22)
+trial(1,54,14,true)
 """
 with tempfile.NamedTemporaryFile("w",suffix=".luau",dir=root / ".tools") as script:
     script.write(fixture + source + checks)
     script.flush()
     subprocess.run([str(root / ".tools/bin/luau"),script.name],check=True)
-print("PASS road driving: owner, live profile, cargo gate, steering, bounds and cleanup")
+print("PASS road driving: owner, live profile, cargo gate, van coasting, steering, bounds and cleanup")

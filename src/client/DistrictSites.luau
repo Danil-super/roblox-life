@@ -36,13 +36,21 @@ courierSteps.OwnCarry =
 	{ group = "PersonalRide", part = "Rack", label = "personalRack", action = "courierStrap" }
 courierSteps.OwnMount =
 	{ group = "PersonalRide", part = "Saddle", label = "personalRide", action = "courierOwnMount" }
-local movingSteps = {
+local movingSteps: { [string]: Step } = {
 	Tilt = { group = "CargoVan", part = "Bay", label = "moveBay", action = "moveTilt" },
 	Rent = { group = "Pickup", part = "Plate", label = "districtMoving", action = "moveSelect" },
 	Pickup = { group = "Pickup", part = "Plate", label = "districtMoving", action = "movePickup" },
 	Carry = { group = "CargoVan", part = "Bay", label = "moveBay", action = "moveLoad" },
 	Secure = { group = "CargoVan", part = "Bay", label = "moveBay", action = "moveSecure" },
 	Mount = { group = "CargoVan", part = "Driver", label = "moveVan", action = "moveDrive" },
+	OwnTilt = { group = "CompactVan", part = "Bay", label = "moveBay", action = "moveTilt" },
+	OwnCarry = { group = "CompactVan", part = "Bay", label = "moveBay", action = "moveLoad" },
+	OwnMount = {
+		group = "CompactVan",
+		part = "Driver",
+		label = "moveOwnVan",
+		action = "garageDrive",
+	},
 	Ride = { group = "Recipient", part = "Plate", label = "parcelRecipient", action = "moveRide" },
 	Unload = {
 		group = "Recipient",
@@ -124,6 +132,9 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 			if info or step == "Offer" or step == "Paid" then
 				local parent = if info and info.group == "PersonalRide"
 					then room:FindFirstChild("PersonalTransport")
+					elseif info and info.group == "CompactVan" then room:FindFirstChild(
+						"PersonalGarage"
+					)
 					else depot
 				local groupName = if info then info.group else "Pickup"
 				local across = kind == "Courier"

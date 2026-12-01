@@ -63,8 +63,15 @@ function District.start(
 						if type(rent) ~= "number" then
 							return nil, nil, nil
 						end
-						price =
-							string.format(t("districtMoveQuote"), address, pay + rent, rent, pay)
+						price = if depot:GetAttribute("OwnVanEligible") == true
+							then string.format(t("districtOwnVanQuote"), pay + rent, pay)
+							else string.format(
+								t("districtMoveQuote"),
+								address,
+								pay + rent,
+								rent,
+								pay
+							)
 					end
 					return price,
 						if info

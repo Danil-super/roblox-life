@@ -85,7 +85,7 @@ function Service.start(profiles: Profiles.API)
 		local groundOffset = if moving then CFrame.new(0, -1.5, 1.8) else CFrame.new(0, -2.55, 1.1)
 		local settle: (Profile.Profile, number, number) -> boolean = if moving
 			then function(p, order, now)
-				return Economy.completeMove(p, order, now, load.straps)
+				return Economy.completeMove(p, order, now, load.straps, trip ~= nil)
 			end
 			else Economy.deliverParcel
 		local function count(p: Profile.Profile): number
@@ -178,7 +178,7 @@ function Service.start(profiles: Profiles.API)
 					and moving
 					and load.tall
 					and not sideways
-				then "Tilt"
+				then (if trip then "OwnTilt" else "Tilt")
 				elseif phase == "Carry" and trip then "OwnCarry"
 				elseif phase ~= "Loaded" then phase
 				elseif docked() then "Unload"
@@ -212,11 +212,18 @@ function Service.start(profiles: Profiles.API)
 			p:SetAttribute("Number", address)
 			p:SetAttribute(
 				"Extra",
-				labelAddress or (if moving then load.dollars else terms.dollars)
+				labelAddress
+					or (
+						if moving
+							then load.dollars + (if trip or key == "moveOwnVan"
+								then Move.rent
+								else 0)
+							else terms.dollars
+					)
 			)
 			if moving then
 				p:SetAttribute("Gross", load.dollars + Move.rent)
-				p:SetAttribute("Rent", Move.rent)
+				p:SetAttribute("Rent", if trip then 0 else Move.rent)
 			end
 			p.HoldDuration, p.MaxActivationDistance, p.RequiresLineOfSight, p.AutoLocalize =
 				0.25, 7.5, false, false
@@ -251,10 +258,17 @@ function Service.start(profiles: Profiles.API)
 			p.Parent = target
 		end
 		local function usePersonal(vehicleKind: string?): boolean
-			local parking = home.model:FindFirstChild("PersonalTransport")
-			local model = if parking then parking:FindFirstChild("PersonalRide") else nil
-			local ownSeat = if model then model:FindFirstChild("Saddle") else nil
-			local ownRack = if model then model:FindFirstChild("Rack") else nil
+			local parking =
+				home.model:FindFirstChild(if moving then "PersonalGarage" else "PersonalTransport")
+			local model = if parking
+				then parking:FindFirstChild(if moving then "CompactVan" else "PersonalRide")
+				else nil
+			local ownSeat = if model
+				then model:FindFirstChild(if moving then "Driver" else "Saddle")
+				else nil
+			local ownRack = if model
+				then model:FindFirstChild(if moving then "Bay" else "Rack")
+				else nil
 			if
 				not vehicleKind
 				or not model
@@ -295,7 +309,10 @@ function Service.start(profiles: Profiles.API)
 			table.clear(prompts)
 			folder:SetAttribute("Phase", phase)
 			if trip then
-				seat:SetAttribute("ParcelInHands", if phase == "Handover" then true else nil)
+				seat:SetAttribute(
+					"ParcelInHands",
+					if phase == "Handover" or (moving and phase == "Carry") then true else nil
+				)
 			end
 			publishStage()
 			if phase == "Offer" or phase == "Paid" then
@@ -319,6 +336,12 @@ function Service.start(profiles: Profiles.API)
 					folder:SetAttribute("StrapsRequired", load.straps)
 					folder:SetAttribute("OfferPay", load.dollars)
 					folder:SetAttribute("Tall", load.tall)
+					folder:SetAttribute(
+						"OwnVanEligible",
+						home.model:GetAttribute("CompactVanReady") == true
+							and Move.canUseCompact(load)
+					)
+					folder:SetAttribute("Rent", Move.rent)
 				else
 					local nextOrder = sequence + 1
 					terms = Config.parcelTerms(nextOrder)
@@ -399,6 +422,8 @@ function Service.start(profiles: Profiles.API)
 					end, true)
 				end
 			elseif phase == "Rent" then
+				local owns = home.model:GetAttribute("CompactVanReady") == true
+				local suitable = owns and Move.canUseCompact(load)
 				local function choose(vehicleKind: string)
 					if
 						not (
@@ -407,25 +432,40 @@ function Service.start(profiles: Profiles.API)
 						)
 					then
 						folder:SetAttribute("TooSmall", true)
-					else
+					elseif vehicleKind ~= "Compact" or usePersonal("Compact") then
 						phase = "Pickup"
+						folder:SetAttribute(
+							"OfferPay",
+							load.dollars + (if trip then Move.rent else 0)
+						)
+						folder:SetAttribute("Rent", if trip then 0 else Move.rent)
 					end
 					draw()
 				end
+				local rentalOnly = owns and not suitable
+				if not rentalOnly then
+					prompt(
+						depot,
+						if suitable then "moveOwnVan" else "moveBike",
+						if suitable
+							then "moveOwnOffer"
+							elseif folder:GetAttribute("TooSmall") then "moveTooBig"
+							elseif load.tall then "moveTallSize"
+							else "moveDimensions",
+						function()
+							choose(if suitable then "Compact" else "Bike")
+						end
+					)
+				end
 				prompt(
 					depot,
-					"moveBike",
-					if folder:GetAttribute("TooSmall")
-						then "moveTooBig"
-						elseif load.tall then "moveTallSize"
-						else "moveDimensions",
+					"moveRent",
+					if rentalOnly then "moveRentalStraps" else "moveTerms",
 					function()
-						choose("Bike")
-					end
+						choose("Van")
+					end,
+					not rentalOnly
 				)
-				prompt(depot, "moveRent", "moveTerms", function()
-					choose("Van")
-				end, true)
 			elseif phase == "Sort" then
 				for i, box in dispatchBoxes do
 					local carton = box.PrimaryPart
@@ -466,7 +506,9 @@ function Service.start(profiles: Profiles.API)
 					depot,
 					if moving then "movePickup" else "courierPickup",
 					if moving
-						then (if load.tall then "moveTallSize" else "moveDimensions")
+						then (if load.tall
+							then (if trip then "moveOwnTallSize" else "moveTallSize")
+							else "moveDimensions")
 						elseif trip then "courierToOwnRack"
 						else "courierToRack",
 					function(root)
@@ -483,7 +525,10 @@ function Service.start(profiles: Profiles.API)
 					prompt(
 						rack,
 						"moveTilt",
-						if blocked then "moveRoofBlocked" else "moveTallSize",
+						if blocked
+							then "moveRoofBlocked"
+							elseif trip then "moveOwnTallSize"
+							else "moveTallSize",
 						function(root)
 							sideways, blocked = true, false
 							cargo(folder, root.CFrame * handOffset, root)
@@ -500,7 +545,10 @@ function Service.start(profiles: Profiles.API)
 						elseif trip then "courierToOwnRack"
 						else "courierToRack",
 					function()
-						if moving and not Move.fits("Van", load, sideways) then
+						if
+							moving
+							and not Move.fits(if trip then "Compact" else "Van", load, sideways)
+						then
 							blocked = true
 							draw()
 							return
@@ -509,7 +557,7 @@ function Service.start(profiles: Profiles.API)
 						cargo(folder, rack.CFrame * rackOffset, rack)
 						draw()
 					end,
-					trip ~= nil
+					trip ~= nil and not moving
 				)
 			elseif phase == "Secure" then
 				prompt(rack, "moveSecure", "moveStrapsHint", function()
@@ -557,7 +605,9 @@ function Service.start(profiles: Profiles.API)
 				prompt(
 					destination,
 					if moving then "moveSubmit" else "courierSubmit",
-					if moving then "moveTerms" else "courierOffer",
+					if moving
+						then (if trip then "moveOwnOffer" else "moveTerms")
+						else "courierOffer",
 					function(root)
 						if not docked() then
 							return
@@ -583,7 +633,7 @@ function Service.start(profiles: Profiles.API)
 						local saved = profiles.read(owner)
 						if saved and count(saved) == sequence then
 							phase = "Paid"
-							if moving then
+							if moving and seat == fleetSeat then
 								seat.CFrame = start
 							end
 							cargo(folder, destination.CFrame * groundOffset, nil)
@@ -605,11 +655,13 @@ function Service.start(profiles: Profiles.API)
 				draw()
 			end
 		end)
-		local ready = home.model:GetAttributeChangedSignal("PersonalRideReady"):Connect(function()
-			if not moving and (phase == "Offer" or phase == "Paid") then
-				draw()
-			end
-		end)
+		local ready = home.model
+			:GetAttributeChangedSignal(if moving then "CompactVanReady" else "PersonalRideReady")
+			:Connect(function()
+				if phase == "Offer" or phase == "Paid" or (moving and phase == "Rent") then
+					draw()
+				end
+			end)
 		local leaving = owner.CharacterRemoving:Connect(function()
 			if phase == "Carry" then
 				sideways, blocked = false, false

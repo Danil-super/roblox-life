@@ -29,6 +29,7 @@ local RaycastParams={new=function()return {} end}
 local Enum={RaycastFilterType={Exclude=1}}
 local destination={Position=point(0),CFrame=1}
 local seat={Position=point(3)}
+local fleetSeat=seat
 local phase,sequence,busy,driven="Handover",1,false,false
 local CFrame={new=function()return 1 end}
 local moving=MOVING
@@ -200,6 +201,7 @@ local function node(class)
  return n
 end
 local owner={UserId=17};local home={model=node("Model")}
+local moving=false
 local parking=node("Folder");local model=node("Model")
 home.model.children.PersonalTransport=parking;parking.children.PersonalRide=model
 local saddle=node("VehicleSeat");local ownRack=node("BasePart")
@@ -233,6 +235,7 @@ for _,kind in {"Bike","Scooter"} do
 end
 """
 starter = (root / "src/server/StarterVehicleService.luau").read_text()
+starter = starter[starter.index("local function attach(owner:"):]
 update_mount = starter[starter.index("local function updateMount()"):starter.index('seat:GetAttributeChangedSignal("ParcelInHands")')]
 handover_flag = service[service.index('if trip then', service.index('folder:SetAttribute("Phase", phase)')):service.index('publishStage()', service.index('folder:SetAttribute("Phase", phase)'))]
 mount_cases = """

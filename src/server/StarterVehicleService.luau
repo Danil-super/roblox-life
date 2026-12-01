@@ -5,14 +5,98 @@ local Profile = require("./Domain/Profile")
 local Scene = require("./CourierScene")
 local OwnerPrompt = require("./OwnerPrompt")
 local Drive = require("./RoadDrive")
+local Move = require("./Domain/MovingJob")
+local Economy = require("./Domain/Economy")
+local World = require("./World")
 local Service = {}
 
 function Service.start(profiles: Profiles.API)
+	local function garage(owner: Player, home: World.Home, profile: Profile.Profile)
+		if
+			not profile.onboarding.completed
+			or (profile.movesCompleted or 0) < Move.compactUnlock
+		then
+			return
+		end
+		local existing = home.model:FindFirstChild("PersonalGarage")
+		local folder: Instance = existing or Instance.new("Folder")
+		if not existing then
+			folder.Name, folder.Parent = "PersonalGarage", home.model
+		end
+		local near, prompt = OwnerPrompt.bind(profiles, owner, home, folder, "TransportAction")
+		if not profile.ownsCompact then
+			if not existing then
+				local post = Scene.post(folder, "Sale", home.origin + Vector3.new(10, 0, 27), "VAN")
+				prompt(post, "garageBuy", "garagePrice", false, function(hum)
+					profiles.change(owner, Economy.buyCompact, function()
+						return near(post) == hum
+					end)
+				end, Move.compactPrice)
+			end
+			return
+		end
+		if folder:FindFirstChild("CompactVan") then
+			return
+		end
+		local post = folder:FindFirstChild("Sale")
+		if post then
+			post:Destroy()
+		end
+		local start = CFrame.new(home.origin + Vector3.new(-16, 2.02, 40))
+			* CFrame.Angles(0, -math.pi / 2, 0)
+		local parking = Scene.post(folder, "Parking", home.origin + Vector3.new(-17, 0, 30), "VAN")
+		local seat = Scene.van(folder, start, true)
+		local model = assert(seat.Parent, "Personal van model missing")
+		model.Name = "CompactVan"
+		model:SetAttribute("Kind", "Compact")
+		local function free(): boolean
+			return not seat:GetAttribute("ParcelInHands") and Scene.handsFree(home.model, "")
+		end
+		local mount = prompt(seat, "garageDrive", "garageOwn", false, function(hum)
+			if not hum.SeatPart and not seat.Occupant and free() then
+				seat:Sit(hum)
+			end
+		end)
+		local function updateMount()
+			mount.Parent = if seat.Occupant or seat:GetAttribute("ParcelInHands") then nil else seat
+		end
+		local function recall()
+			if not seat.Occupant and not seat:FindFirstChild("ParcelTravel") then
+				seat.CFrame = start
+			end
+		end
+		prompt(parking, "garageRecall", "garageOwn", false, recall)
+		seat:GetAttributeChangedSignal("ParcelInHands"):Connect(updateMount)
+		Drive.bind(
+			owner,
+			seat,
+			Vector3.new(0, 0, home.origin.Z),
+			-53,
+			245,
+			14,
+			free,
+			function(distance)
+				local trip = seat:FindFirstChild("ParcelTravel")
+				if trip and trip:IsA("BindableEvent") then
+					trip:Fire(distance)
+				end
+			end,
+			updateMount
+		)
+		local respawn = owner.CharacterAdded:Connect(recall)
+		folder.Destroying:Once(function()
+			respawn:Disconnect()
+			mount:Destroy()
+		end)
+		home.model:SetAttribute("CompactVanReady", true)
+	end
+
 	local function attach(owner: Player)
 		local home, profile = profiles.home(owner), profiles.read(owner)
 		if not home or not profile then
 			return
 		end
+		garage(owner, home, profile)
 		local existing = home.model:FindFirstChild("PersonalTransport")
 		local folder: Instance = existing or Instance.new("Folder")
 		if not existing then

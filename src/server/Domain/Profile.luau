@@ -6,6 +6,7 @@ local Finishes = require("./RoomFinishes")
 local Config = require("./EconomyConfig")
 local Access = require("./RoomAccess")
 local Team = require("./TeamProject")
+local Move = require("./MovingJob")
 
 export type Receipt = {
 	operationId: string,
@@ -73,6 +74,7 @@ export type Profile = {
 	lampsRepaired: number?,
 	movesCompleted: number?,
 	starterVehicle: ("Bike" | "Scooter")?,
+	ownsCompact: boolean?,
 	renovationStage: ("Materials" | "Delivered" | "Painted" | "Furnished" | "Completed")?,
 	renovationReceipt: Receipt?,
 	renovationMask: string?,
@@ -325,6 +327,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"lampsRepaired",
 		"movesCompleted",
 		"starterVehicle",
+		"ownsCompact",
 		"renovationStage",
 		"renovationMask",
 		"readingLight",
@@ -351,7 +354,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 24) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 25) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -782,7 +785,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	elseif root.giftSequence ~= nil or root.giftOutgoing ~= nil or root.giftIncoming ~= nil then
 		return nil, "Corrupt"
 	end
-	if version == 24 then
+	if version == 24 or (version > 24 and root.teamSequence ~= nil) then
 		if
 			not profile.onboarding.completed
 			or not Profile.integer(root.teamSequence, 1, 1000000000)
@@ -822,6 +825,18 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			profile.teamReceipt = saved
 		end
 	elseif root.teamSequence ~= nil or root.team ~= nil or root.teamReceipt ~= nil then
+		return nil, "Corrupt"
+	end
+	if version == 25 then
+		if
+			root.ownsCompact ~= true
+			or not profile.onboarding.completed
+			or (profile.movesCompleted or 0) < Move.compactUnlock
+		then
+			return nil, "Corrupt"
+		end
+		profile.ownsCompact = true
+	elseif root.ownsCompact ~= nil then
 		return nil, "Corrupt"
 	end
 	if
@@ -919,7 +934,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			then
 				return nil, "Corrupt"
 			end
-		elseif version == 24 and teamReceipt(r) then
+		elseif version >= 24 and teamReceipt(r) then
 			if
 				profile.teamReceipt == nil
 				or (profile.team and r.operationId == "team:" .. profile.team.id)
@@ -1198,7 +1213,8 @@ function Profile.joinTeam(profile: Profile, sequence: number, link: TeamLink): b
 	local room = profile.housing
 	room.wallFinish, room.floorFinish =
 		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
-	profile.schemaVersion, profile.teamSequence, profile.team = 24, sequence, table.clone(link)
+	profile.schemaVersion, profile.teamSequence, profile.team =
+		math.max(24, profile.schemaVersion), sequence, table.clone(link)
 	return true
 end
 

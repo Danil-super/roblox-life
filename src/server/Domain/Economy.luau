@@ -238,7 +238,8 @@ local function settleService(
 	sequence: number,
 	now: number,
 	kind: "parcel" | "door" | "move" | "lamp",
-	advanced: boolean?
+	advanced: boolean?,
+	personalVan: boolean?
 ): boolean
 	local door = kind == "door"
 	if not Profile.integer(sequence, 1, LIMIT) then
@@ -249,6 +250,7 @@ local function settleService(
 		elseif door then Repair.pay(sequence, advanced)
 		elseif kind == "lamp" then Config.lampPay
 		else Config.parcelTerms(sequence)
+	local dollars = pay.dollars + (if kind == "move" and personalVan then Move.rent else 0)
 	local previous = if kind == "move"
 		then profile.movesCompleted
 		elseif door then profile.doorsRepaired
@@ -258,7 +260,7 @@ local function settleService(
 		sequence ~= (previous or 0) + 1
 		or not Profile.integer(now, 0, 9007199254740991)
 		or profile.revision >= 9007199254740991
-		or totalFunds(profile) + pay.dollars > Config.maxDollars
+		or totalFunds(profile) + dollars > Config.maxDollars
 		or profile.progression.xp + pay.xp > LIMIT
 	then
 		return false
@@ -275,7 +277,7 @@ local function settleService(
 		profile.schemaVersion, profile.parcelsDelivered =
 			math.max(7, profile.schemaVersion), sequence
 	end
-	profile.wallet.dollars += pay.dollars
+	profile.wallet.dollars += dollars
 	profile.progression.xp += pay.xp
 	record(profile, {
 		operationId = kind .. ":" .. tostring(sequence),
@@ -285,7 +287,7 @@ local function settleService(
 			elseif door then "door-repair-v1"
 			elseif kind == "lamp" then "lamp-repair-v1"
 			else "bike-parcel-v1",
-		dollarsDelta = pay.dollars,
+		dollarsDelta = dollars,
 		xpDelta = pay.xp,
 		at = now,
 	})
@@ -300,8 +302,20 @@ function Economy.completeMove(
 	profile: ProfileData,
 	sequence: number,
 	now: number,
-	straps: boolean?
+	straps: boolean?,
+	personalVan: boolean?
 ): boolean
+	if
+		personalVan
+		and (
+			not profile.ownsCompact
+			or straps
+			or not Profile.integer(sequence, 1, LIMIT)
+			or not Move.canUseCompact(Move.order(sequence))
+		)
+	then
+		return false
+	end
 	if
 		straps
 		and (
@@ -311,7 +325,24 @@ function Economy.completeMove(
 	then
 		return false
 	end
-	return settleService(profile, sequence, now, "move", straps)
+	return settleService(profile, sequence, now, "move", straps, personalVan)
+end
+
+function Economy.buyCompact(profile: ProfileData): boolean
+	if
+		profile.ownsCompact
+		or not profile.onboarding.completed
+		or (profile.movesCompleted or 0) < Move.compactUnlock
+		or profile.wallet.dollars < Move.compactPrice
+	then
+		return false
+	end
+	local room = profile.housing
+	room.wallFinish, room.floorFinish =
+		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
+	profile.wallet.dollars -= Move.compactPrice
+	profile.ownsCompact, profile.schemaVersion = true, 25
+	return true
 end
 
 function Economy.repairLamp(profile: ProfileData, sequence: number, now: number): boolean

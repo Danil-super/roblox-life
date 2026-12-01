@@ -1233,6 +1233,8 @@ en["districtByWork"] = "By profession"
 ru["districtByWork"] = "По профессии"
 en["districtMoveQuote"] = "№%d · $%d − $%d hire = $%d"
 ru["districtMoveQuote"] = "№%d · $%d − $%d аренды = $%d"
+en["districtOwnVanQuote"] = "Own van $%d · hire $%d"
+ru["districtOwnVanQuote"] = "Свой фургон $%d · аренда $%d"
 en["localMila"] = "Local request · Mila’s rose wall"
 ru["localMila"] = "Заказ рядом · розовая стена Милы"
 en["localMilaBrief"] = "Mila wants a dusty rose accent wall. Cover the floor, then paint it."
@@ -1681,6 +1683,23 @@ en["moveBike"] = "Try bicycle rack"
 ru["moveBike"] = "Примерить багажник велосипеда"
 en["moveRent"] = "Hire cargo van"
 ru["moveRent"] = "Арендовать фургон"
+en["moveOwnVan"], ru["moveOwnVan"] = "Use your van", "Взять свой фургон"
+en["moveOwnOffer"], ru["moveOwnOffer"] =
+	"№%d · full payout $%d", "№%d · полная выплата $%d"
+en["moveRentalStraps"], ru["moveRentalStraps"] =
+	"№%d · tie-downs required · net $%d", "№%d · нужны ремни · на руки $%d"
+en["moveOwnTallSize"], ru["moveOwnTallSize"] =
+	"Wardrobe 3×4×2 · bay height 3.25", "Шкаф 3×4×2 · высота кузова 3,25"
+en["garageBuy"], ru["garageBuy"] =
+	"Buy compact van", "Купить компактный фургон"
+en["garagePrice"], ru["garagePrice"] =
+	"Compact van · $%d", "Компактный фургон · $%d"
+en["garageOwn"], ru["garageOwn"] =
+	"Your van · W/S to drive · A/D to steer",
+	"Твой фургон · W/S — ход · A/D — поворот"
+en["garageDrive"], ru["garageDrive"] = "Drive your van", "Сесть за руль фургона"
+en["garageRecall"], ru["garageRecall"] =
+	"Return van to parking", "Вернуть фургон на парковку"
 en["moveDimensions"] = "Cabinet 4×3×2 studs · choose a vehicle"
 ru["moveDimensions"] = "Шкаф 4×3×2 · выбери транспорт"
 en["moveTooBig"] = "Cabinet exceeds rack · choose van"
