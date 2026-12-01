@@ -9,6 +9,7 @@ local ProfileRecovery = require("./ProfileRecoveryController")
 local StoolPrompts = require("./StoolPrompts")
 local HomeLights = require("./HomeLightsController")
 local WorldSigns = require("./WorldSignsController")
+local StreetActivity = require("./StreetActivity")
 local PreparationPrompts = require("./PreparationPrompts")
 local Strings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Strings"))
 local Layout = require(ReplicatedStorage.Shared.HudLayout)
@@ -285,6 +286,7 @@ end)
 local worldSigns = WorldSigns.start(screen, function(): string
 	return language
 end)
+StreetActivity.start(screen)
 local preparationPrompts = PreparationPrompts.start(screen, function(): string
 	return language
 end)
