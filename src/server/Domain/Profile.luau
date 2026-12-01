@@ -4,6 +4,7 @@ local Lamp = require("./LampRepair")
 local Rental = require("./RentalRules")
 local Finishes = require("./RoomFinishes")
 local Config = require("./EconomyConfig")
+local Access = require("./RoomAccess")
 
 export type Receipt = {
 	operationId: string,
@@ -73,6 +74,7 @@ export type Profile = {
 	progression: { xp: number, paintingXP: number, reputation: number },
 	inventory: { [string]: Item },
 	housing: {
+		access: Access.Mode?,
 		lease: Lease?,
 		wallFinish: string?,
 		floorFinish: string?,
@@ -286,7 +288,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 21) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 22) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -302,6 +304,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	local housing = asMap(root.housing, {
 		"roomTemplateId",
 		"roomTemplateVersion",
+		"access",
 		"lease",
 		"revision",
 		"placements",
@@ -366,7 +369,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	elseif tested ~= nil then
 		return nil, "Corrupt"
 	end
-	if version == 21 then
+	if version == 21 or (version > 21 and root.atelier ~= nil) then
 		local project = asMap(root.atelier, { "stage", "layout", "receipt" })
 		if not project then
 			return nil, "Corrupt"
@@ -677,6 +680,15 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		profile.onboarding =
 			{ step = onboarding.step :: string, completed = onboarding.completed :: boolean }
 	end
+	if version == 22 then
+		local mode = Access.decode(housing.access)
+		if not mode or not profile.onboarding.completed then
+			return nil, "Corrupt"
+		end
+		profile.housing.access = mode :: Access.Mode
+	elseif housing.access ~= nil then
+		return nil, "Corrupt"
+	end
 	if
 		(
 			(profile.renovationStage ~= nil or profile.atelier ~= nil)
@@ -871,7 +883,8 @@ function Profile.startAtelier(profile: Profile): boolean
 	local room = profile.housing
 	room.wallFinish, room.floorFinish =
 		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
-	profile.schemaVersion, profile.atelier = 21, { stage = "Assemble" }
+	profile.schemaVersion, profile.atelier =
+		math.max(21, profile.schemaVersion), { stage = "Assemble" }
 	return true
 end
 
@@ -1010,6 +1023,21 @@ function Profile.copy(profile: Profile): Profile
 	local copy, reason = Profile.decode(profile, profile.userId)
 	assert(copy ~= nil, reason or "Invalid profile")
 	return copy
+end
+
+function Profile.setRoomAccess(profile: Profile, mode: Access.Mode): boolean
+	local room = profile.housing
+	if
+		not profile.onboarding.completed
+		or not Access.decode(mode)
+		or (room.access or "Private") == mode
+	then
+		return false
+	end
+	room.wallFinish, room.floorFinish =
+		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
+	room.access, profile.schemaVersion = mode, math.max(22, profile.schemaVersion)
+	return true
 end
 
 return table.freeze(Profile)

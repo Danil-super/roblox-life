@@ -286,6 +286,9 @@ function Service.start(): API
 				return
 			end
 			humanoid.Died:Once(function()
+				if player.Character == character then
+					World.forgetVisit(player.UserId)
+				end
 				task.delay(Players.RespawnTime, function(): ()
 					if player.Character ~= character or context.closing then
 						return
@@ -448,6 +451,11 @@ function Service.start(): API
 					continue
 				end
 				local home = context.home
+				if humanoid and humanoid.Health > 0 then
+					World.updateVisit(root.Position, player.UserId)
+				else
+					World.forgetVisit(player.UserId)
+				end
 				if home ~= nil and World.isPrivateIntrusion(root.Position, player.UserId) then
 					World.returnHome(player, home)
 				end

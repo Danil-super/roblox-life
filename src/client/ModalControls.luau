@@ -16,6 +16,7 @@ function Controller.start(screen: ScreenGui): ()
 		BuildToolbar = true,
 		ProfilePanel = true,
 		RoomPlanPanel = true,
+		VisitPanel = true,
 		ClientPanel = true,
 		GuidePanel = true,
 		AbandonPanel = true,

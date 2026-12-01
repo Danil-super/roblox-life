@@ -32,7 +32,7 @@ Players.PlayerRemoving={Connect=function(_,fn)removing=fn end}
 local player = {UserId=1,Parent=Players,CharacterAdded={Connect=function(_,fn) added=fn end}}
 function player:SetAttribute(key,value) attrs[key]=value end
 function player:GetAttribute(key) return attrs[key] end
-local spawnCount, homeCount = 0, 0
+local spawnCount, homeCount, visitRevocations = 0, 0, 0
 local humanoid
 function player:LoadCharacterAsync()
     spawnCount+=1
@@ -81,6 +81,7 @@ local World={
     createHome=function() homeCount+=1;return {model={Destroy=function() end},ownerId=1,spawn={}} end,
     isIntruding=function() return false end,
     returnHome=function() return true end,
+    forgetVisit=function(userId) assert(userId==player.UserId);visitRevocations+=1 end,
 }
 local Instance={new=function(_,class) return {Event=signal,Fire=function() end} end}
 local services={Players=Players,HttpService=HttpService,ReplicatedStorage=ReplicatedStorage}
@@ -122,6 +123,7 @@ assert(observed>0,"Confirmed publish did not initialize diagnostics")
 assert(homeCount==1,"Recovered profile must create exactly one home; actual="..homeCount)
 local expectedSpawns=if scenario=="late_load" then 1 else 2
 assert(spawnCount==expectedSpawns,"Character must eventually spawn; expected="..expectedSpawns..", actual="..spawnCount)
+assert(visitRevocations==(if scenario=="respawn" then 1 else 0),"Death did not immediately release the visit")
 print("PASS lifecycle",scenario,"homes",homeCount,"character loads",spawnCount)
 '''
 failed = False

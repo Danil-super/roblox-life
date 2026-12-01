@@ -30,6 +30,9 @@
       "HomeCommand": {
         "$className": "RemoteEvent"
       },
+      "VisitCommand": {
+        "$className": "RemoteEvent"
+      },
       "HomeState": {
         "$className": "RemoteEvent"
       },

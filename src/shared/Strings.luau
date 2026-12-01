@@ -127,6 +127,60 @@ en["streetClients"], ru["streetClients"] = "Clients", "Заказчики"
 en["streetShop"], ru["streetShop"] = "Furniture", "Мебель"
 en["streetMyHome"], ru["streetMyHome"] = "My home", "Мой дом"
 en["streetPrivateHome"], ru["streetPrivateHome"] = "Private home", "Частная комната"
+en["visitsTitle"], ru["visitsTitle"] = "Guests", "Гости"
+en["streetVisitPublic"], ru["streetVisitPublic"] =
+	"Open for visits", "Открыто для гостей"
+en["streetVisitFriends"], ru["streetVisitFriends"] =
+	"Roblox friends only", "Для друзей Roblox"
+en["streetVisitInviteOnly"], ru["streetVisitInviteOnly"] =
+	"By invitation", "По приглашению"
+en["visitHomeRules"], ru["visitHomeRules"] =
+	"Change who can enter in Guests.", "Настрой вход в разделе «Гости»."
+en["visitPolicy"], ru["visitPolicy"] =
+	"Who can enter your home?", "Кто может войти домой?"
+en["visitPrivate"], ru["visitPrivate"] =
+	"Private · only you", "Закрыто · только ты"
+en["visitFriends"], ru["visitFriends"] = "Roblox friends", "Друзья Roblox"
+en["visitInviteOnly"], ru["visitInviteOnly"] = "By invitation", "По приглашению"
+en["visitPublic"], ru["visitPublic"] =
+	"Open to players on this server", "Открыто для игроков на сервере"
+en["visitAt"], ru["visitAt"] = "Visiting %s", "В гостях у %s"
+en["visitFrom"], ru["visitFrom"] = "%s invited you home", "%s приглашает в гости"
+en["visitPlayer"], ru["visitPlayer"] = "Player", "Игрок"
+en["visitAccept"], ru["visitAccept"] = "Accept invitation", "Принять приглашение"
+en["visitDecline"], ru["visitDecline"] = "Decline", "Отклонить"
+en["visitLeave"], ru["visitLeave"] = "Leave the apartment", "Выйти из квартиры"
+en["visitInviteHelp"], ru["visitInviteHelp"] =
+	"Invite someone from this server", "Пригласи игрока с этого сервера"
+en["visitInvite"], ru["visitInvite"] = "Invite %s", "Пригласить %s"
+en["visitKick"], ru["visitKick"] = "Ask %s to leave", "Попросить %s выйти"
+en["visitUnlock"], ru["visitUnlock"] =
+	"Finish the first room setup to host guests.",
+	"Установи первый предмет дома, чтобы принимать гостей."
+en["visitDenied"], ru["visitDenied"] =
+	"You can't enter this apartment right now.",
+	"Сейчас войти в эту квартиру нельзя."
+en["visitFull"], ru["visitFull"] =
+	"This apartment is full.", "В этой квартире уже три гостя."
+en["visitArrived"], ru["visitArrived"] =
+	"You're visiting. To leave, open Home → Guests.",
+	"Ты в гостях. Выход — Дом → Гости."
+en["visitLeft"], ru["visitLeft"] =
+	"You left the apartment.", "Ты вышел из квартиры."
+en["visitClosedNotice"], ru["visitClosedNotice"] =
+	"Your visit has ended.", "Посещение завершено."
+en["visitSaved"], ru["visitSaved"] =
+	"Access settings saved.", "Настройки доступа сохранены."
+en["visitSaveFailed"], ru["visitSaveFailed"] =
+	"Access change could not be confirmed.",
+	"Изменение доступа пока не подтверждено."
+en["visitInvited"], ru["visitInvited"] =
+	"You have an invitation. Open Home → Guests.",
+	"Тебя пригласили. Открой Дом → Гости."
+en["visitSent"], ru["visitSent"] =
+	"Invitation sent for 90 seconds.", "Приглашение действует 90 секунд."
+en["visitExpired"], ru["visitExpired"] =
+	"The invitation expired.", "Срок приглашения истёк."
 en["streetMyClient"], ru["streetMyClient"] = "My client", "Мой заказчик"
 en["streetClientDoor"], ru["streetClientDoor"] = "Client", "Заказчик"
 en["lightOn"], ru["lightOn"] = "Turn on", "Зажечь"

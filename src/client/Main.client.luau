@@ -112,14 +112,14 @@ local apps = Instance.new("ScrollingFrame")
 apps.Name = "Apps"
 apps.Position = UDim2.fromOffset(0, 104)
 apps.Size = UDim2.new(1, 0, 1, -184)
-apps.CanvasSize = UDim2.fromOffset(0, 456)
+apps.CanvasSize = UDim2.fromOffset(0, 508)
 apps.BackgroundTransparency = 1
 apps.BorderSizePixel = 0
 apps.ScrollBarThickness = 4
 apps.Parent = panel
 local description =
-	text(apps, "Description", UDim2.fromOffset(20, 372), UDim2.new(1, -40, 0, 38), 13)
-local status = text(apps, "Storage", UDim2.fromOffset(20, 414), UDim2.new(1, -40, 0, 36), 13)
+	text(apps, "Description", UDim2.fromOffset(20, 424), UDim2.new(1, -40, 0, 38), 13)
+local status = text(apps, "Storage", UDim2.fromOffset(20, 466), UDim2.new(1, -40, 0, 36), 13)
 status.TextColor3 = muted
 local returnButton = button(panel, "ReturnHome", UDim2.new(0, 20, 1, -72), UDim2.new(1, -40, 0, 52))
 local jobsButton = button(apps, "Jobs", UDim2.fromOffset(20, 0), UDim2.new(0.5, -24, 0, 44))
@@ -139,6 +139,7 @@ effectsButton.TextSize, effectsButton.TextWrapped = 14, true
 local effectsHint =
 	text(apps, "PaintEffectsHint", UDim2.fromOffset(20, 312), UDim2.new(1, -40, 0, 52), 13)
 effectsHint.TextColor3 = muted
+local visitButton = button(apps, "Visits", UDim2.fromOffset(20, 372), UDim2.new(1, -40, 0, 44))
 local openHousing: (string) -> () = function(_tab: string): () end
 local hideHousing: () -> () = function(): () end
 local travelGoal: () -> Goals.Goal? = function(): Goals.Goal?
@@ -195,12 +196,32 @@ local nookResult = require("./NookResultController").start(
 	end
 )
 local toggleLanguage: () -> () = function(): () end
+local visitPanel = card("VisitPanel", UDim2.fromScale(0.5, 0.5), UDim2.new(1, -32, 1, -24))
+local visits = require("./VisitController").start(
+	visitPanel,
+	visitButton,
+	function(key: string)
+		return Strings.text(language, key)
+	end,
+	text,
+	button,
+	function()
+		jobs.suspend()
+		housing.hide()
+		nookResult.hide()
+		panel.Visible = false
+	end,
+	function()
+		panel.Visible = true
+	end
+)
 local recovery = ProfileRecovery.start(screen, function(): string
 	return language
 end, function()
 	jobs.suspend()
 	housing.hide()
 	nookResult.hide()
+	visits.hide()
 	panel.Visible = false
 end, function()
 	toggleLanguage()
@@ -265,7 +286,10 @@ local function render(): ()
 	local function t(key: string): string
 		return Strings.text(language, key)
 	end
-	title.Text, heading.Text, private.Text = t("title"), t("room"), t("private")
+	title.Text, heading.Text, private.Text =
+		t("title"),
+		t("room"),
+		t(if player:GetAttribute("OnboardingStep") == "DONE" then "visitHomeRules" else "private")
 	balance.Text = if dollars ~= nil and (ready or state == "Saving")
 		then string.format("$%d", dollars.Value)
 		else "$—"
@@ -304,6 +328,7 @@ local function render(): ()
 	recovery.render()
 	homeLights.render()
 	nookResult.render()
+	visits.render()
 	renderStool()
 	worldSigns.render()
 	preparationPrompts.render()
@@ -323,6 +348,7 @@ local function togglePhone(): ()
 	end
 	jobs.hide()
 	housing.hide()
+	visits.hide()
 	panel.Visible = not panel.Visible
 end
 homeButton.Activated:Connect(togglePhone)
