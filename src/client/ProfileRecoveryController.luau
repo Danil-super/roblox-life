@@ -101,6 +101,7 @@ function Controller.start(
 		end
 		local status = player:GetAttribute("ProfileStatus")
 		local avatarLoading = status == "Ready" and not characterReady()
+		local avatarDelayed = avatarLoading and player:GetAttribute("AvatarLoadDelayed") == true
 		local wasVisible = panel.Visible
 		lang.Text = if language() == "ru" then "EN" else "RU"
 		if status == "Error" then
@@ -132,12 +133,17 @@ function Controller.start(
 		local code = if type(rawCode) == "string" then rawCode else "Unavailable"
 		message.Text = t(
 			if avatarLoading
-				then "characterLoading"
+				then (if exiting
+					then "characterLeaving"
+					elseif avatarDelayed then "characterLoadingDelayed"
+					else "characterLoading")
 				elseif recovering then "profileRecovering"
 				elseif loading then "profileLoading"
 				else "profileReason" .. code
 		)
-		retry.Visible, exit.Visible = not avatarLoading, not avatarLoading
+		retry.Visible, exit.Visible = not avatarLoading, not avatarLoading or avatarDelayed
+		exit.Position = UDim2.new(if avatarLoading then 0 else 0.5, 12, 1, -60)
+		exit.Size = UDim2.new(if avatarLoading then 1 else 0.5, -24, 0, 48)
 		retry.Text = t(
 			if loading
 				then "profileRetrying"
@@ -152,7 +158,7 @@ function Controller.start(
 		retry.AutoButtonColor, retry.BackgroundTransparency =
 			retry.Active, if retry.Active then 0 else 0.6
 		exit.Text = t("profileExit")
-		exit.Active = not exiting and (status == "Error" or status == "Loading")
+		exit.Active = not exiting and (status == "Error" or status == "Loading" or avatarDelayed)
 		exit.AutoButtonColor, exit.BackgroundTransparency =
 			exit.Active, if exit.Active then 0 else 0.6
 	end
@@ -225,7 +231,9 @@ function Controller.start(
 			end
 		end)
 	)
-	for _, name in { "ProfileErrorCode", "ProfileRecoveryAllowed", "ProfileCanRetry" } do
+	for _, name in
+		{ "ProfileErrorCode", "ProfileRecoveryAllowed", "ProfileCanRetry", "AvatarLoadDelayed" }
+	do
 		table.insert(connections, player:GetAttributeChangedSignal(name):Connect(render))
 	end
 	screen.Destroying:Once(function()

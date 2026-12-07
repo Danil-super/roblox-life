@@ -20,6 +20,7 @@ local function characterReady()return avatarReady end
 local function restoreCamera()end
 local panel,screen={Visible=false},{Parent={}}
 local heading,message={},{ }
+local UDim2={new=function()return {}end}
 local lang={}
 local function language()return "en"end
 local onRetry,onExit
@@ -74,6 +75,15 @@ assert(not retry.Active and heading.Text=="profileRecoveringTitle")
 delayed[1]();assert(retry.Active,"Dropped request left UI stuck")
 onRetry();assert(#requests==2)
 onExit();onExit();assert(#requests==3 and requests[3]=="exit")
+''',
+    "delayed_avatar_leave_and_late_completion": '''
+attrs.ProfileStatus="Ready";attrs.AvatarLoadDelayed=true;avatarReady=false;render()
+assert(panel.Visible and message.Text=="characterLoadingDelayed" and exit.Visible and exit.Active and not retry.Visible)
+onRetry();onExit();onExit();assert(#requests==1 and requests[1]=="exit","Slow avatar sent a retry or repeated an exit")
+assert(message.Text=="characterLeaving","Pending avatar exit had no feedback")
+attrs.AvatarLoadDelayed=false;avatarReady=true;render()
+assert(not panel.Visible and not exiting and not exit.Active)
+onExit();assert(#requests==1,"A stale leave click changed the playable session")
 ''',
 }
 for name, assertions in cases.items():

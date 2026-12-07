@@ -666,6 +666,12 @@ en["characterLoading"] =
 	"Your profile is ready. Waiting for your character to appear. You can leave through the Roblox menu."
 ru["characterLoading"] =
 	"Профиль готов. Ждём появления персонажа. Выйти можно через меню Roblox."
+en["characterLoadingDelayed"] =
+	"Your character is taking longer to load. You can wait or leave and rejoin."
+ru["characterLoadingDelayed"] =
+	"Персонаж загружается дольше обычного. Можно подождать или выйти и зайти снова."
+en["characterLeaving"] = "Closing your session…"
+ru["characterLeaving"] = "Завершаем сессию…"
 en["profileRecoveringTitle"] = "Restoring your session"
 ru["profileRecoveringTitle"] = "Восстанавливаем сессию"
 en["profileRecovering"] =

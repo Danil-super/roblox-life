@@ -32,10 +32,21 @@ Players.PlayerRemoving={Connect=function(_,fn)removing=fn end}
 local player = {UserId=1,Parent=Players,CharacterAdded={Connect=function(_,fn) added=fn end}}
 function player:SetAttribute(key,value) attrs[key]=value end
 function player:GetAttribute(key) return attrs[key] end
-local spawnCount, homeCount, visitRevocations = 0, 0, 0
+local spawnCount, homeCount, visitRevocations, kicks = 0, 0, 0, 0
 local humanoid
+function player:Kick()
+    kicks+=1
+    self.Parent=nil
+    removing(self)
+end
 function player:LoadCharacterAsync()
     spawnCount+=1
+    if scenario=="spawn_retry" then
+        if spawnCount==1 then error("Avatar temporarily unavailable") end
+        task.wait(4)
+    end
+    if scenario=="avatar_delayed" or scenario=="avatar_exit" then task.wait(20) end
+    if scenario=="avatar_usable" then task.wait(14) end
     humanoid={Health=100}
     humanoid.IsA=function() return true end
     humanoid.Died={Once=function(_,fn)
@@ -44,15 +55,18 @@ function player:LoadCharacterAsync()
     local thisHumanoid=humanoid
     self.Character={
         WaitForChild=function(_,name) return if name=="Humanoid" then thisHumanoid else nil end,
-        FindFirstChild=function(_,name) return if name=="Humanoid" then thisHumanoid else nil end,
+        FindFirstChild=function(_,name) return if name=="Humanoid" then thisHumanoid elseif scenario=="avatar_usable" and name=="HumanoidRootPart" then {IsA=function()return true end} else nil end,
         FindFirstChildOfClass=function() return thisHumanoid end,
         IsDescendantOf=function() return true end,
     }
     added(self.Character)
+    if scenario=="avatar_usable" then task.wait(6) end
 end
 function Players:GetPlayers() return {player} end
 local remote={OnServerEvent=signal,IsA=function() return true end}
-local ReplicatedStorage={WaitForChild=function() return remote end}
+local profileCommand
+local profileRemote={OnServerEvent={Connect=function(_,fn)profileCommand=fn end},IsA=function()return true end}
+local ReplicatedStorage={WaitForChild=function(_,name) return if name=="ProfileCommand" then profileRemote else remote end}
 local HttpService={GenerateGUID=function() return "token" end}
 local phase, storeBusy, attempts="Loading",false,0
 local observed=0
@@ -80,6 +94,8 @@ local Storage={create=function() return {} end,preview=true}
 local World={
     createHome=function() homeCount+=1;return {model={Destroy=function() end},ownerId=1,spawn={}} end,
     isIntruding=function() return false end,
+    isPrivateIntrusion=function() return false end,
+    updateVisit=function() end,
     returnHome=function() return true end,
     forgetVisit=function(userId) assert(userId==player.UserId);visitRevocations+=1 end,
 }
@@ -103,6 +119,35 @@ local warn=print
 '''
 footer = r'''
 serviceModule.start()
+if scenario=="spawn_retry" then
+ schedule(function() assert(attrs.ProfileStatus=="Error","Engine failure was not represented") end,1)
+ schedule(function() assert(attrs.ProfileStatus=="Ready" and not player.Character and spawnCount==2,"A retry with a confirmed profile stayed on the old error") end,4)
+ schedule(function() assert(attrs.ProfileStatus=="Ready" and player.Character and spawnCount==2,"Successful avatar retry waited for the 30s storage heartbeat") end,8)
+end
+if scenario=="avatar_delayed" or scenario=="avatar_exit" or scenario=="avatar_usable" then
+ schedule(function()
+  profileCommand(player,"exit")
+  assert(kicks==0 and spawnCount==1 and attrs.AvatarLoadDelayed~=true,"Standard wait allowed early exit or duplicate spawn")
+ end,3)
+ schedule(function()
+  assert(attrs.ProfileStatus=="Ready" and attrs.AvatarLoadDelayed==true and spawnCount==1,"Slow avatar did not report the active attempt")
+  if scenario=="avatar_exit" then profileCommand(player,"exit") end
+ end,13)
+ if scenario=="avatar_delayed" then
+  schedule(function()
+   assert(attrs.AvatarLoadDelayed~=true and player.Character and spawnCount==1,"Finished attempt left a slow banner")
+   profileCommand(player,"exit")
+   assert(kicks==0, "Expired avatar exit kicked a playable character")
+  end,22)
+ end
+ if scenario=="avatar_usable" then
+  schedule(function()
+   assert(attrs.AvatarLoadDelayed==true and player.Character,"Playable avatar fixture lost pending API call")
+   profileCommand(player,"exit")
+   assert(kicks==0,"Late exit kicked a playable character while the API was still finishing")
+  end,15)
+ end
+end
 while #queue>0 do
     table.sort(queue,function(a,b) return a.at<b.at end)
     local item=table.remove(queue,1)
@@ -111,6 +156,11 @@ while #queue>0 do
     local ok,duration=coroutine.resume(item.co)
     assert(ok,tostring(duration))
     if coroutine.status(item.co)~="dead" then table.insert(queue,{co=item.co,at=time+duration}) end
+end
+if scenario=="avatar_exit" then
+ assert(kicks==1 and phase=="Closed" and spawnCount==1,"Slow exit did not close the same profile or started a second avatar request")
+ print("PASS lifecycle delayed avatar exit releases its confirmed session")
+ return
 end
 if scenario=='rental' then
  assert(phase=='Closed' and #consumed==2 and consumed[1]>=18 and consumed[1]<=20 and consumed[2]>=11 and consumed[2]<=13,table.concat(consumed,','))
@@ -121,13 +171,13 @@ assert(phase=="Ready" and not storeBusy,"Scenario did not finish in confirmed Re
 assert(attrs.ProfileStatus=="Ready","Ready state was not published")
 assert(observed>0,"Confirmed publish did not initialize diagnostics")
 assert(homeCount==1,"Recovered profile must create exactly one home; actual="..homeCount)
-local expectedSpawns=if scenario=="late_load" then 1 else 2
+local expectedSpawns=if scenario=="late_load" or scenario=="avatar_delayed" or scenario=="avatar_usable" then 1 else 2
 assert(spawnCount==expectedSpawns,"Character must eventually spawn; expected="..expectedSpawns..", actual="..spawnCount)
 assert(visitRevocations==(if scenario=="respawn" then 1 else 0),"Death did not immediately release the visit")
 print("PASS lifecycle",scenario,"homes",homeCount,"character loads",spawnCount)
 '''
 failed = False
-for scenario in ('late_load', 'respawn', 'rental'):
+for scenario in ('late_load', 'respawn', 'rental', 'spawn_retry', 'avatar_delayed', 'avatar_exit', 'avatar_usable'):
     script = '--!strict\n' + header.replace('SCENARIO', '"'+scenario+'"') + '\nlocal serviceModule=(function()\n' + source + '\nend)()\n' + footer
     with tempfile.NamedTemporaryFile('w', suffix='.luau') as f:
         f.write(script)

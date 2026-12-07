@@ -25,7 +25,7 @@ type Context = {
 	lastHomeRequest: number,
 	dollars: IntValue?,
 	spawnRequested: boolean,
-	spawning: boolean,
+	spawnStartedAt: number?,
 	nextSpawnAt: number,
 	failure: string?,
 	lastRetry: number,
@@ -38,6 +38,19 @@ type Context = {
 }
 local Service = {}
 local LEASE_SECONDS, HEARTBEAT_SECONDS = 120, 30
+local AVATAR_DELAY_SECONDS = 12
+
+local function characterReady(player: Player): boolean
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	return character ~= nil
+		and character:IsDescendantOf(workspace)
+		and humanoid ~= nil
+		and humanoid.Health > 0
+		and root ~= nil
+		and root:IsA("BasePart")
+end
 
 function Service.start(): API
 	Players.CharacterAutoLoads = false
@@ -182,7 +195,7 @@ function Service.start(): API
 		if
 			context.closing
 			or context.busy
-			or context.spawning
+			or context.spawnStartedAt ~= nil
 			or not context.spawnRequested
 			or context.home == nil
 			or os.clock() < context.nextSpawnAt
@@ -192,14 +205,35 @@ function Service.start(): API
 		then
 			return
 		end
-		context.spawning, context.spawnRequested = true, false
+		local started = os.clock()
+		context.spawnStartedAt, context.spawnRequested = started, false
+		if context.failure == "CharacterLoad" then
+			publish(player, context)
+		end
+		task.delay(AVATAR_DELAY_SECONDS, function()
+			if
+				contexts[player] == context
+				and not context.closing
+				and player.Parent == Players
+				and context.spawnStartedAt == started
+				and not characterReady(player)
+			then
+				player:SetAttribute("AvatarLoadDelayed", true)
+			end
+		end)
 		local ok = pcall(function(): ()
 			player:LoadCharacterAsync()
 		end)
-		context.spawning = false
-		if not ok and player.Parent == Players then
+		context.spawnStartedAt = nil
+		if contexts[player] ~= context or context.closing or player.Parent ~= Players then
+			return
+		end
+		player:SetAttribute("AvatarLoadDelayed", nil)
+		if not ok then
 			context.spawnRequested, context.nextSpawnAt = true, os.clock() + 3
-			fail(player, context, "CharacterLoad", "spawn")
+			if context.session.read() ~= nil then
+				fail(player, context, "CharacterLoad", "spawn")
+			end
 		end
 	end
 
@@ -268,7 +302,7 @@ function Service.start(): API
 			lastHomeRequest = -math.huge,
 			dollars = nil,
 			spawnRequested = true,
-			spawning = false,
+			spawnStartedAt = nil,
 			nextSpawnAt = 0,
 			failure = nil,
 			lastRetry = -math.huge,
@@ -329,10 +363,19 @@ function Service.start(): API
 		if type(action) ~= "string" then
 			return
 		end
+		local context = contexts[player]
 		if action == "exit" then
+			local status = player:GetAttribute("ProfileStatus")
+			local started = if context and not context.closing then context.spawnStartedAt else nil
 			if
-				player:GetAttribute("ProfileStatus") == "Error"
-				or player:GetAttribute("ProfileStatus") == "Loading"
+				status == "Error"
+				or status == "Loading"
+				or (
+					status == "Ready"
+					and started ~= nil
+					and os.clock() - started >= AVATAR_DELAY_SECONDS
+					and not characterReady(player)
+				)
 			then
 				player:Kick(
 					"Session closed safely. Please rejoin. / Сессия закрыта. Можно зайти снова."
@@ -340,7 +383,6 @@ function Service.start(): API
 			end
 			return
 		end
-		local context = contexts[player]
 		if
 			action ~= "retry"
 			or context == nil
@@ -426,7 +468,7 @@ function Service.start(): API
 				if context.closing then
 					continue
 				end
-				if context.spawnRequested and not context.spawning then
+				if context.spawnRequested and context.spawnStartedAt == nil then
 					task.spawn(spawnCharacter, player, context)
 				end
 				local character = player.Character
