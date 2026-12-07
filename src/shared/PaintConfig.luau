@@ -22,6 +22,7 @@ local config = {
 	maxSegment = 0.35,
 	rollerRadius = 0.65,
 	wideRollerRadius = 1.25,
+	proRollerRadius = 1.65,
 	wideRollerXP = 50,
 	cleaningMinXP = 120,
 	edgeAssist = 0.35,

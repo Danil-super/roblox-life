@@ -69,6 +69,55 @@ with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / '.tools') as f:
     subprocess.run([str(ROOT / '.tools/bin/luau'), f.name], cwd=ROOT, check=True)
 print('PASS PaintScopeAdapter: actual stale/phase/distance guards, next dedup and per-wall stroke identity')
 
+# Wallet changes from the same command path still need the same work and character at commit.
+header = '''
+local Profile=require("../src/server/Domain/Profile")
+local Economy=require("../src/server/Domain/Economy")
+local Jobs=require("../src/server/Domain/Jobs")
+local Painting=require("../src/server/Domain/Painting")
+local Config=require("../src/shared/PaintConfig")
+local p=Profile.new(1)
+p.wallet.dollars,p.progression.paintingXP=900,210
+p.onboarding={step="DONE",completed=true}
+assert(Jobs.accept(p,"job","paint-mint-v1"))
+local job=p.jobs.active
+local work=Painting.new("job","work",0,Config,{primary="mint"})
+local player={Character={}}
+local ctx={work=work}
+local contexts={[player]=ctx}
+local near,newCharacter,calls=true,false,0
+local function eligible()return near end
+local function send()end
+local profiles={change=function(actor,mutate,guard)
+ assert(actor==player and ctx.saving)
+ calls+=1
+ if newCharacter then actor.Character={} end
+ return guard() and mutate(p)
+end}
+local function request(action,data)
+'''
+checks = '''
+request("rentRoller",{jobId="job",workId="work"})
+assert(calls==0,"Inspection allowed a charge")
+work.phase="ChooseMaterial"
+request("rentRoller",{jobId="job",workId="stale"})
+near=false
+request("rentRoller",{jobId="job",workId="work"})
+assert(calls==0 and p.wallet.dollars==900,"Stale work or distance bypassed guard")
+near,newCharacter=true,true
+request("rentRoller",{jobId="job",workId="work"})
+assert(calls==1 and p.wallet.dollars==900 and not ctx.saving,"Respawned character was charged")
+newCharacter=false
+request("rentRoller",{jobId="job",workId="work",price=0})
+request("buyRoller",{jobId="job",workId="work"})
+assert(job.proRental and p.wallet.dollars==855 and not p.ownsProRoller,"Charge used client price or double charged")
+'''
+with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / '.tools') as f:
+    f.write(header + identity + routing + '\nend\n' + checks)
+    f.flush()
+    subprocess.run([str(ROOT / '.tools/bin/luau'), f.name], cwd=ROOT, check=True)
+print('PASS PaintScopeAdapter: roller wallet checks actual phase, IDs, distance and character at commit')
+
 # The real client resolves the server-assigned wall and flushes that wall's identifier.
 client=(ROOT/'src/client/JobController.luau').read_text()
 a=client.index('\tlocal function currentWall()');b=client.index('\n\tlocal function activate()',a)

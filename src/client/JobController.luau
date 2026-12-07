@@ -145,6 +145,15 @@ function Controller.start(
 		b.TextSize = 13
 		table.insert(toolButtons, b)
 	end
+	local rentRoller = button(jobBody, "RentRoller", 168)
+	local buyRoller = button(jobBody, "BuyRoller", 168)
+	local proRoller = button(jobBody, "ProRoller", 168)
+	rentRoller.Size = UDim2.new(0.5, -20, 0, 44)
+	buyRoller.Size = rentRoller.Size
+	buyRoller.Position = UDim2.new(0.5, 4, 0, 168)
+	for _, b in { rentRoller, buyRoller, proRoller } do
+		b.TextSize, b.TextWrapped, b.Visible = 13, true, false
+	end
 	local swatches: { TextButton } = {}
 	for index, colorId in { "rose", Config.colorId, "mint" } do
 		local b = Instance.new("TextButton")
@@ -443,7 +452,12 @@ function Controller.start(
 	local function revealActions(): ()
 		if jobs.Visible then
 			local phase = if state then state.phase else "Offer"
-			local bottom = if phase == "Offer"
+			local bottom = if phase == "ChooseMaterial"
+					and state
+					and state.proRoller
+				then 264
+				elseif
+					phase == "Offer"
 					or phase == "Completed"
 					or phase == "ChooseMaterial"
 				then 212
@@ -512,7 +526,10 @@ function Controller.start(
 		local phase = if s then s.phase else "Offer"
 		heading.Text = t("jobs")
 		back.Text = t("backHome")
-		local planCaption = workPlan.render(s, player:GetAttribute("ProfileStatus") == "Ready")
+		local quote = if phase == "ChooseMaterial" and s then s.proRoller else nil
+		local offset = if quote then 52 else 0
+		local ready = player:GetAttribute("ProfileStatus") == "Ready"
+		local planCaption = workPlan.render(s, ready, offset)
 		description.Text = t(phaseTitleKey(phase))
 		if phase == "ChooseMaterial" then
 			description.Text ..= "\n" .. stepHint(phase)
@@ -557,6 +574,35 @@ function Controller.start(
 				and s.available
 				and phase == "ChooseMaterial"
 				and (id == "basic" or xp >= Config.wideRollerXP)
+			b.AutoButtonColor, b.BackgroundTransparency = b.Active, if b.Active then 0 else 0.6
+		end
+		colors.Position = UDim2.fromOffset(16, 168 + offset)
+		cancel.Position = UDim2.fromOffset(16, 224 + offset)
+		local canUsePro = s ~= nil
+			and s.available
+			and s.near
+			and ready
+			and not (abandon and abandon.pending())
+			and not acceptancePending()
+		if quote then
+			rentRoller.Text = string.format(t("rentProRoller"), quote.rent)
+			buyRoller.Text = string.format(t("buyProRoller"), quote.buy)
+			proRoller.Text = t("proRoller")
+				.. (if s and s.toolId == "pro" then " " .. t("toolSelected") else "")
+		end
+		rentRoller.Visible = quote ~= nil and not quote.access
+		buyRoller.Visible = rentRoller.Visible
+		proRoller.Visible = quote ~= nil and quote.access
+		rentRoller.Active = canUsePro
+			and quote ~= nil
+			and not quote.access
+			and quote.dollars >= quote.rent
+		buyRoller.Active = canUsePro
+			and quote ~= nil
+			and not quote.access
+			and quote.dollars >= quote.buy
+		proRoller.Active = canUsePro and proRoller.Visible
+		for _, b in { rentRoller, buyRoller, proRoller } do
 			b.AutoButtonColor, b.BackgroundTransparency = b.Active, if b.Active then 0 else 0.6
 		end
 		cancel.Text = t("cancelJob")
@@ -814,6 +860,22 @@ function Controller.start(
 			end
 		end)
 	end
+	rentRoller.Activated:Connect(function()
+		if rentRoller.Active then
+			send("rentRoller", nil)
+		end
+	end)
+	buyRoller.Activated:Connect(function()
+		if buyRoller.Active then
+			send("buyRoller", nil)
+		end
+	end)
+	proRoller.Activated:Connect(function()
+		if proRoller.Active then
+			local fields: { [string]: unknown } = { toolId = "pro" }
+			send("tool", fields)
+		end
+	end)
 	local inspectingNook = false
 	stateEvent.OnClientEvent:Connect(function(s: Types.Snapshot)
 		local old = state

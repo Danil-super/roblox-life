@@ -777,6 +777,16 @@ ru["jobErrorUnknownOffer"] =
 en["jobErrorToolLocked"] = "This roller is not available for this step or mastery level."
 ru["jobErrorToolLocked"] =
 	"Этот валик недоступен на этом этапе или уровне мастерства."
+en["jobErrorRollerUnavailable"] =
+	"Could not get the roller. Check your balance and the current job."
+ru["jobErrorRollerUnavailable"] =
+	"Валик сейчас недоступен. Проверь баланс и текущий заказ."
+en["proRoller"] = "Professional roller"
+ru["proRoller"] = "Профессиональный валик"
+en["rentProRoller"] = "Rent for this job · $%d"
+ru["rentProRoller"] = "Аренда на заказ · $%d"
+en["buyProRoller"] = "Buy pro roller · $%d"
+ru["buyProRoller"] = "Купить профвалик · $%d"
 en["rentApartment"] = "Alcove apartment · a separate layout with space for your furniture."
 ru["rentApartment"] =
 	"Квартира с нишей · отдельная планировка и место для твоей мебели."

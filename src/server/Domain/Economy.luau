@@ -35,6 +35,41 @@ function Economy.perfectTip(templateId: string): number
 		else 0
 end
 
+function Economy.rollerOptions(profile: ProfileData, job: Profile.Job): boolean
+	return profile.onboarding.completed
+		and profile.progression.paintingXP >= Config.proRoller.xp
+		and job.sequence > profile.jobs.settledSequence
+		and job.status ~= "Completed"
+		and job.status ~= "Abandoned"
+		and Config.rewards[job.templateId] ~= nil
+end
+
+function Economy.acquireRoller(profile: ProfileData, jobId: string, buy: boolean): boolean
+	local job = profile.jobs.active
+	local price = if buy then Config.proRoller.buy else Config.proRoller.rent
+	if
+		not job
+		or job.id ~= jobId
+		or not Economy.rollerOptions(profile, job)
+		or profile.ownsProRoller
+		or job.proRental
+		or profile.wallet.dollars < price
+	then
+		return false
+	end
+	local room = profile.housing
+	room.wallFinish, room.floorFinish =
+		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
+	profile.wallet.dollars -= price
+	profile.schemaVersion = math.max(26, profile.schemaVersion)
+	if buy then
+		profile.ownsProRoller = true
+	else
+		job.proRental = true
+	end
+	return true
+end
+
 function Economy.completeJob(
 	profile: ProfileData,
 	jobId: string,
@@ -89,6 +124,7 @@ function Economy.completeJob(
 	profile.jobs.completedCount += 1
 	profile.jobs.settledSequence = job.sequence
 	job.status, job.receipt = "Completed", table.clone(receipt)
+	job.proRental = nil
 	if not profile.onboarding.completed and profile.onboarding.step ~= "PLACE" then
 		profile.onboarding.step = "BUY"
 	end
@@ -341,7 +377,7 @@ function Economy.buyCompact(profile: ProfileData): boolean
 	room.wallFinish, room.floorFinish =
 		room.wallFinish or "wallLinen", room.floorFinish or "floorOak"
 	profile.wallet.dollars -= Move.compactPrice
-	profile.ownsCompact, profile.schemaVersion = true, 25
+	profile.ownsCompact, profile.schemaVersion = true, math.max(25, profile.schemaVersion)
 	return true
 end
 

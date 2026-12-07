@@ -9,6 +9,7 @@ export type ConfigData = {
 	maxSegment: number,
 	rollerRadius: number,
 	wideRollerRadius: number,
+	proRollerRadius: number?,
 	wideRollerXP: number,
 	areaPerSecond: number,
 	areaBurst: number,
@@ -78,6 +79,9 @@ local function settings(raw: unknown, colors: Colors?): ConfigData
 		maxSegment = number("maxSegment", 0.01, 1),
 		rollerRadius = number("rollerRadius", 0.1, 2),
 		wideRollerRadius = number("wideRollerRadius", 0.1, 1.5),
+		proRollerRadius = if values.proRollerRadius ~= nil
+			then number("proRollerRadius", 0.1, 2)
+			else nil,
 		wideRollerXP = number("wideRollerXP", 0, 1000000000),
 		areaPerSecond = number("areaPerSecond", 1, 128),
 		areaBurst = number("areaBurst", 1, 4096),
@@ -250,21 +254,28 @@ function Painting.nextSurface(s: State, workId: string, now: number): boolean
 	s.toolId, s.config.rollerRadius = "basic", s.basicRadius
 	return true
 end
-function Painting.tool(s: State, id: string, experience: number): boolean
+function Painting.tool(s: State, id: string, experience: number, proAccess: boolean?): boolean
 	if
 		s.phase ~= "ChooseMaterial"
 		or not finite(experience)
 		or experience < 0
 		or experience % 1 ~= 0
-		or (id ~= "basic" and id ~= "wide")
+		or (id ~= "basic" and id ~= "wide" and id ~= "pro")
 	then
 		return false
 	end
-	if id == "wide" and experience < s.config.wideRollerXP then
+	local proRadius = s.config.proRollerRadius
+	if
+		(id == "wide" and experience < s.config.wideRollerXP)
+		or (id == "pro" and not (proAccess and proRadius))
+	then
 		return false
 	end
 	s.toolId = id
-	s.config.rollerRadius = if id == "wide" then s.config.wideRollerRadius else s.basicRadius
+	s.config.rollerRadius = if id == "wide"
+		then s.config.wideRollerRadius
+		elseif id == "pro" and proRadius then proRadius
+		else s.basicRadius
 	return true
 end
 function Painting.reviewError(s: State, now: number): string?

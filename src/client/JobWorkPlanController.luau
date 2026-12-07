@@ -56,13 +56,16 @@ function Controller.start(body: ScrollingFrame, language: () -> string)
 	local function t(key: string): string
 		return Strings.text(language(), key)
 	end
-	local function render(s: Types.Snapshot?, ready: boolean): string?
+	local function render(s: Types.Snapshot?, ready: boolean, offset: number): string?
 		if closed then
 			return nil
 		end
 		local p = Plan.evaluate(s, ready)
 		root.Visible = p ~= nil
-		body.CanvasSize = if p then UDim2.fromOffset(0, 666) else baseCanvas
+		root.Position = UDim2.fromOffset(16, 284 + offset)
+		body.CanvasSize = if p
+			then UDim2.fromOffset(0, 666 + offset)
+			else UDim2.fromOffset(0, baseCanvas.Y.Offset + offset)
 		if not p then
 			return nil
 		end

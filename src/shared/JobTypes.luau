@@ -56,6 +56,7 @@ export type Snapshot = {
 	contractId: string?,
 	requiredColorId: string?,
 	toolId: string?,
+	proRoller: { buy: number, rent: number, access: boolean, dollars: number }?,
 	clientKey: string?,
 	canTalk: boolean?,
 	conversation: ClientDialogue.Dialogue?,

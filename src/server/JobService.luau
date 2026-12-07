@@ -7,6 +7,7 @@ local Profile = require("./Domain/Profile")
 local Jobs = require("./Domain/Jobs")
 local Result = require("./Domain/JobResult")
 local Painting = require("./Domain/Painting")
+local Economy = require("./Domain/Economy")
 local EconomyConfig = require("./Domain/EconomyConfig")
 local Renovation = require("./RenovationService")
 local Atelier = require("./AtelierService")
@@ -373,6 +374,17 @@ function Service.start(profiles: ProfileService.API): ()
 				elseif contract then contract.colorId
 				else Config.colorId,
 			toolId = if work then work.toolId else "basic",
+			proRoller = if p
+					and job
+					and phase == "ChooseMaterial"
+					and Economy.rollerOptions(p, job)
+				then {
+					buy = EconomyConfig.proRoller.buy,
+					rent = EconomyConfig.proRoller.rent,
+					access = p.ownsProRoller == true or job.proRental == true,
+					dollars = p.wallet.dollars,
+				}
+				else nil,
 			clientKey = if contract then contract.clientKey else nil,
 			canTalk = canTalk(player, ctx, phase, available),
 			conversation = conversation,
@@ -613,11 +625,33 @@ function Service.start(profiles: ProfileService.API): ()
 			if ok then
 				ensure(player, ctx)
 			end
+		elseif action == "buyRoller" or action == "rentRoller" then
+			if valid and work.phase == "ChooseMaterial" then
+				ctx.saving = true
+				local character = player.Character
+				ok = profiles.change(player, function(candidate: Profile.Profile): boolean
+					return Economy.acquireRoller(candidate, work.jobId, action == "buyRoller")
+				end, function(): boolean
+					return contexts[player] == ctx
+						and ctx.work == work
+						and work.phase == "ChooseMaterial"
+						and player.Character == character
+						and eligible(player, ctx)
+				end)
+				ctx.saving = false
+			end
 		elseif action == "tool" then
 			if type(data.toolId) ~= "string" or #data.toolId > 16 then
 				return
 			end
-			ok = valid and Painting.tool(work, data.toolId, p.progression.paintingXP)
+			ok = valid
+				and Painting.tool(
+					work,
+					data.toolId,
+					p.progression.paintingXP,
+					Economy.rollerOptions(p, job)
+						and (p.ownsProRoller == true or job.proRental == true)
+				)
 		elseif action == "submit" then
 			ctx.saving = true
 			local character = player.Character
@@ -662,6 +696,7 @@ function Service.start(profiles: ProfileService.API): ()
 				elseif action == "choose" then "Color"
 				elseif action == "review" then Painting.reviewError(work, now) or "Retry"
 				elseif action == "tool" then "ToolLocked"
+				elseif action == "buyRoller" or action == "rentRoller" then "RollerUnavailable"
 				elseif
 					action == "prepare"
 					and Painting.preparedCount(work) < work.preparationRequired

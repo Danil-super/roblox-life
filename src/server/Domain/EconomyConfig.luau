@@ -215,6 +215,7 @@ return table.freeze({
 	perfectTipPercent = 20,
 	neighborhood = table.freeze(neighborhood),
 	neighborhoodXP = neighborhoodXP,
+	proRoller = table.freeze({ xp = 210, buy = 360, rent = 45 }),
 	assemblyPay = table.freeze(assemblyPay),
 	assemblyCommission = table.freeze({ dollars = 18, xp = 6 }),
 	nookPay = table.freeze({ dollars = 360, xp = 90 }),

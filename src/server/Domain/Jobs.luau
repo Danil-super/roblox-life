@@ -102,7 +102,7 @@ function Jobs.cancel(p: Profile.Profile, id: string): boolean
 	if job == nil or job.id ~= id or job.status == "Completed" then
 		return false
 	end
-	job.status = "Abandoned"
+	job.status, job.proRental = "Abandoned", nil
 	p.jobs.settledSequence = job.sequence
 	p.revision += 1
 	return true

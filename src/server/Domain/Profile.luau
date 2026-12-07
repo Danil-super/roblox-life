@@ -55,6 +55,7 @@ export type Job = {
 	status: string,
 	receipt: Receipt?,
 	finish: PaintFinish?,
+	proRental: boolean?,
 }
 export type ReadingLight = "Warm" | "Cool"
 export type AtelierLayout = "Easel" | "Supplies"
@@ -75,6 +76,7 @@ export type Profile = {
 	movesCompleted: number?,
 	starterVehicle: ("Bike" | "Scooter")?,
 	ownsCompact: boolean?,
+	ownsProRoller: boolean?,
 	renovationStage: ("Materials" | "Delivered" | "Painted" | "Furnished" | "Completed")?,
 	renovationReceipt: Receipt?,
 	renovationMask: string?,
@@ -328,6 +330,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		"movesCompleted",
 		"starterVehicle",
 		"ownsCompact",
+		"ownsProRoller",
 		"renovationStage",
 		"renovationMask",
 		"readingLight",
@@ -354,7 +357,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	local version = root.schemaVersion
-	if type(version) ~= "number" or not Profile.integer(version, 1, 25) then
+	if type(version) ~= "number" or not Profile.integer(version, 1, 26) then
 		return nil, "UnsupportedVersion"
 	end
 	if
@@ -657,8 +660,10 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		return nil, "Corrupt"
 	end
 	if jobs.active ~= nil then
-		local job =
-			asMap(jobs.active, { "id", "sequence", "templateId", "status", "receipt", "finish" })
+		local job = asMap(
+			jobs.active,
+			{ "id", "sequence", "templateId", "status", "receipt", "finish", "proRental" }
+		)
 		local statuses = {
 			Accepted = true,
 			Travelling = true,
@@ -681,6 +686,19 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		if
 			job.templateId == "paint-nook-v1"
 			and (profile.renovationStage ~= "Delivered" or job.status == "Completed")
+		then
+			return nil, "Corrupt"
+		end
+		if
+			job.proRental ~= nil
+			and (
+				job.proRental ~= true
+				or version < 26
+				or job.status == "Completed"
+				or job.status == "Abandoned"
+				or (job.sequence :: number) <= profile.jobs.settledSequence
+				or Config.rewards[job.templateId :: string] == nil
+			)
 		then
 			return nil, "Corrupt"
 		end
@@ -717,6 +735,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 			status = job.status :: string,
 			receipt = jobReceipt,
 			finish = finish,
+			proRental = job.proRental :: boolean?,
 		}
 	end
 	local onboarding = asMap(
@@ -827,7 +846,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	elseif root.teamSequence ~= nil or root.team ~= nil or root.teamReceipt ~= nil then
 		return nil, "Corrupt"
 	end
-	if version == 25 then
+	if version == 25 or (version > 25 and root.ownsCompact ~= nil) then
 		if
 			root.ownsCompact ~= true
 			or not profile.onboarding.completed
@@ -838,6 +857,22 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		profile.ownsCompact = true
 	elseif root.ownsCompact ~= nil then
 		return nil, "Corrupt"
+	end
+	local active = profile.jobs.active
+	if root.ownsProRoller ~= nil or (active and active.proRental) then
+		if
+			version < 26
+			or not profile.onboarding.completed
+			or profile.progression.paintingXP < Config.proRoller.xp
+		then
+			return nil, "Corrupt"
+		end
+		if root.ownsProRoller ~= nil then
+			if root.ownsProRoller ~= true or (active and active.proRental) then
+				return nil, "Corrupt"
+			end
+			profile.ownsProRoller = true
+		end
 	end
 	if
 		(
