@@ -273,14 +273,18 @@ function Service.start(profiles: ProfileService.API): ()
 			finishes = options
 		end
 		local layout = if p then Furniture.layoutFor(p) else Furniture.layout
+		local experience = if p and not c.saving then Economy.professionXP(p) else nil
 		local snapshot: Types.Snapshot = {
-			career = if p and not c.saving
+			career = if p and experience
 				then {
 					xp = p.progression.xp,
 					level = 1 + math.floor(p.progression.xp / Config.careerXPPerLevel),
 					toNext = Config.careerXPPerLevel - p.progression.xp % Config.careerXPPerLevel,
 					reputation = p.progression.reputation,
 					paintingXP = p.progression.paintingXP,
+					assemblyXP = experience.assembly,
+					repairXP = experience.repair,
+					transportXP = experience.transport,
 					paint = p.jobs.completedCount,
 					assemblyKinds = Economy.assemblyKinds(p),
 					assembly = (p.stoolsBuilt or 0)

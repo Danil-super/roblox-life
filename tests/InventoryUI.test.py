@@ -103,16 +103,16 @@ state.rental={price=300,minutes=120,grace=3600,remaining=0,returned=true}
 render();assert(rentalNotice.Visible and rentalNotice.Text==t("rentNoticeReturned"))
 state.rental=nil
 career.Visible=true;render();assert(not careerBody.Visible and careerInfo.Text==t("offerWaiting"))
-state.career={xp=105,level=2,toNext=95,reputation=1,paintingXP=50,paint=1,assembly=0,door=3,parcel=1,move=2,nook=true}
+state.career={xp=105,level=2,toNext=95,reputation=1,paintingXP=50,assemblyXP=15,repairXP=45,transportXP=50,paint=1,assembly=1,door=3,parcel=1,move=2,nook=true}
 for _,locale in {"ru","en"} do lang=locale;render()
  for _,n in {0,2,3} do
   state.career.assemblyKinds=n;render()
   local detail=if n==3 then t("careerPressEarned") else string.format(t("careerPressGoal"),n)
-  assert(assemblyRecord.Text==string.format(t("careerAssembly"),0)..string.char(10)..detail)
+  assert(assemblyRecord.Text==string.format(t("careerAssembly"),15,1)..string.char(10)..detail)
  end
  assert(careerBody.Visible and careerInfo.Text==string.format(t("careerLevel"),2,105,95,1))
- assert(paintRecord.Text==string.format(t("careerPaint"),1,50) and repairRecord.Text==string.format(t("careerRepair"),3))
- assert(transportRecord.Text==string.format(t("careerTransport"),1,2) and projectRecord.Text==t("careerNookDone") and finishRecord.Text==t("careerFinishEarned"))
+ assert(paintRecord.Text==string.format(t("careerPaint"),1,50) and repairRecord.Text==string.format(t("careerRepair"),45,3))
+ assert(transportRecord.Text==string.format(t("careerTransport"),50,1,2) and projectRecord.Text==t("careerNookDone") and finishRecord.Text==t("careerFinishEarned"))
 end
 state.onboarding="BUY";render()
 assert(careerActions.Painting.Active and not careerActions.Workshop.Active,"District jobs opened during training")
@@ -120,7 +120,8 @@ careerActions.Workshop.fire();assert(routeTarget==nil)
 state.onboarding="DONE";state.career.door=0;state.career.move=0;render()
 assert(not careerActions.Lamp.Active and repairRecord.Text:find(t("lampUnlock"),1,true))
 assert(transportRecord.Text:find(t("careerTryMoving"),1,true) and careerActions.Moving.Active)
-state.career.door=1;lampReady=true;projectStage="Painting";render()
+state.career.door=1;state.career.lamps=2;state.career.repairXP=59;lampReady=true;projectStage="Painting";render()
+assert(repairRecord.Text==string.format(t("careerRepairAndLamp"),59,1,2))
 assert(careerActions.Lamp.Active and not careerActions.Renovation.Active and careerActions.Courier.Active)
 storing={};careerActions.Lamp.fire();storing=nil;assert(career.Visible and routeTarget==nil)
 roomOwner=9;careerActions.Lamp.fire();assert(career.Visible and routeTarget==nil,"Foreign station started a route");roomOwner=1

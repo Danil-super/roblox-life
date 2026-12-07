@@ -143,6 +143,22 @@ function Economy.assemblyCount(profile: ProfileData, kit: string): number
 		elseif kit == "shelf" then profile.shelvesBuilt or 0
 		else profile.stoolsBuilt or 0
 end
+
+function Economy.professionXP(
+	profile: ProfileData
+): { assembly: number, repair: number, transport: number }
+	local points = Config.professionXP
+	return {
+		assembly = (profile.stoolsBuilt or 0) * points.stool
+			+ (profile.shelvesBuilt or 0) * points.shelf
+			+ (profile.cabinetsBuilt or 0) * points.cabinet,
+		repair = (profile.doorsRepaired or 0) * points.door
+			+ (profile.lampsRepaired or 0) * points.lamp,
+		transport = (profile.parcelsDelivered or 0) * points.parcel
+			+ (profile.movesCompleted or 0) * points.move,
+	}
+end
+
 function Economy.assemblyCommission(profile: ProfileData): (Assembly.Kit?, number)
 	local sequence = (profile.stoolsBuilt or 0)
 		+ (profile.shelvesBuilt or 0)

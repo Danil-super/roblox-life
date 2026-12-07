@@ -256,4 +256,38 @@ test("inventory and revision limits reject before any debit", function()
 	)
 end)
 
+test("professional experience follows paid career counters of existing profiles", function()
+	local profile = ready(21)
+	assert(Economy.completeJob(profile, "job-1", 1), "Paint fixture failed")
+	local zero = Economy.professionXP(profile)
+	assert(
+		zero.assembly == 0 and zero.repair == 0 and zero.transport == 0,
+		"Painting changed another trade"
+	)
+	profile.onboarding = { step = "DONE", completed = true }
+	assert(Economy.deliverAssembly(profile, "stool", 1, 0, 2), "Stool did not pay")
+	assert(Economy.deliverAssembly(profile, "shelf", 1, 1, 3), "Corrected shelf did not pay")
+	assert(Economy.deliverAssembly(profile, "cabinet", 1, 0, 4), "Cabinet did not pay")
+	assert(Economy.repairDoor(profile, 1, 5), "Door did not pay")
+	assert(Economy.repairLamp(profile, 1, 6), "Lamp did not pay")
+	assert(Economy.deliverParcel(profile, 1, 7), "Parcel did not pay")
+	assert(Economy.deliverParcel(profile, 2, 8), "Ceramics did not pay")
+	assert(Economy.completeMove(profile, 1, 9), "Move did not pay")
+	assert(not Economy.deliverAssembly(profile, "stool", 1, 0, 10), "Stool paid twice")
+	assert(
+		not Economy.repairDoor(profile, 1, 10) and not Economy.completeMove(profile, 3, 10),
+		"Repeat or skipped delivery paid"
+	)
+	local reloaded = assert(Profile.decode(profile, 21), "Earlier schema could not reload")
+	local experience = Economy.professionXP(reloaded)
+	assert(
+		experience.assembly == 43 and experience.repair == 37 and experience.transport == 40,
+		"Tier or replay changed the trade totals"
+	)
+	assert(
+		reloaded.progression.paintingXP == 50 and reloaded.progression.xp == 175,
+		"Trade experience changed general or painting rewards"
+	)
+end)
+
 print(string.format("%d economy tests passed", passed))

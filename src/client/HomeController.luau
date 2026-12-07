@@ -523,17 +523,27 @@ function Controller.start(
 					record.reputation
 				)
 				paintRecord.Text = string.format(t("careerPaint"), record.paint, record.paintingXP)
-				assemblyRecord.Text = string.format(t("careerAssembly"), record.assembly)
+				assemblyRecord.Text =
+					string.format(t("careerAssembly"), record.assemblyXP, record.assembly)
 				if record.assemblyKinds ~= nil then
 					assemblyRecord.Text ..= "\n" .. (if record.assemblyKinds == 3
 						then t("careerPressEarned")
 						else string.format(t("careerPressGoal"), record.assemblyKinds))
 				end
 				repairRecord.Text = if record.lamps ~= nil and record.door > 0
-					then string.format(t("careerRepairAndLamp"), record.door, record.lamps)
-					else string.format(t("careerRepair"), record.door)
-				transportRecord.Text =
-					string.format(t("careerTransport"), record.parcel, record.move)
+					then string.format(
+						t("careerRepairAndLamp"),
+						record.repairXP,
+						record.door,
+						record.lamps
+					)
+					else string.format(t("careerRepair"), record.repairXP, record.door)
+				transportRecord.Text = string.format(
+					t("careerTransport"),
+					record.transportXP,
+					record.parcel,
+					record.move
+				)
 				repairRecord.Text ..= if record.door == 0 then "\n" .. t("lampUnlock") else ""
 				transportRecord.Text ..= if record.parcel > 0 and record.move == 0
 					then "\n" .. t("careerTryMoving")
