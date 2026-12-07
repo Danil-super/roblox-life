@@ -28,11 +28,12 @@ local StoreFlow=require("../src/shared/StoreFlow")
 local PurchaseFlow=require("../src/shared/PurchaseFlow")
 local now=0;local os={clock=function()return now end}
 local Vector2={zero={X=0,Y=0},new=function(x,y)return{X=x,Y=y}end}
-local UDim2={fromOffset=function(x,y)return{X={Offset=x},Y={Offset=y}}end,new=function(xs,xo,ys,yo)return{X={Scale=xs,Offset=xo},Y={Scale=ys,Offset=yo}}end}
+local UDim2={fromOffset=function(x,y)return{X={Scale=0,Offset=x},Y={Scale=0,Offset=y}}end,new=function(xs,xo,ys,yo)return{X={Scale=xs,Offset=xo},Y={Scale=ys,Offset=yo}}end}
 local function node(name)
  local n={Name=name,Visible=true,children={},CanvasPosition=Vector2.zero}
  function n:ClearAllChildren()self.children={}end
  function n:FindFirstChild(id)return self.children[id]end
+ function n:GetChildren()return self.children end
  function n:GetDescendants()return{}end
  function n:IsA(kind)return kind=="Frame"or kind=="GuiObject"end
  return n
@@ -52,6 +53,9 @@ local shop,inventory=node("shop"),node("inventory")
 local shopTitle,shopInfo,shopBody,shopBack=node("title"),node("info"),node("body"),button(shop,"back")
 local inventoryTitle,inventoryInfo,inventoryBody,inventoryBack=node("title"),node("info"),node("body"),button(inventory,"back")
 local career,careerTitle,careerInfo,careerBody,careerBack=node("Career"),node("title"),node("info"),node("body"),button(shop,"careerBack")
+local workToast=button(career,"DistrictReward")
+function workToast:GetAttribute()return true end
+local seenCareer,toastUntil,lastWorkId=false,0,nil
 career.Visible=false
 local paintRecord,assemblyRecord,repairRecord,transportRecord,projectRecord,finishRecord={},{},{},{},{},{}
 local returnButton,routeButton,homePanel=node("return"),node("route"),node("home")
@@ -92,7 +96,7 @@ local function planBlocked()return purchase~=nil or storing~=nil or builder.isAc
 local function buy()error("Filter bought furniture")end
 local function storeItem()error("Filter stored furniture")end
 local function hidePanels()inventory.Visible=false;shop.Visible=false;career.Visible=false end
-local function show(tab)inventory.Visible=tab=="Furniture";shop.Visible=tab=="Shop";listKey=""end
+local function show(tab)inventory.Visible=tab=="Furniture";shop.Visible=tab=="Shop";career.Visible=tab=="Career";listKey=""end
 '''
 checks = r'''
 state.rental={price=300,minutes=120,grace=3600,remaining=3590}
@@ -101,9 +105,21 @@ now=20;modal=false;render();assert(rentalNotice.Visible and rentalNotice.Text==t
 now=35;render();assert(not rentalNotice.Visible)
 state.rental={price=300,minutes=120,grace=3600,remaining=0,returned=true}
 render();assert(rentalNotice.Visible and rentalNotice.Text==t("rentNoticeReturned"))
-state.rental=nil
+state.rental=nil;now=48
 career.Visible=true;render();assert(not careerBody.Visible and careerInfo.Text==t("offerWaiting"))
 state.career={xp=105,level=2,toNext=95,reputation=1,paintingXP=50,assemblyXP=15,repairXP=45,transportXP=50,paint=1,assembly=1,door=3,parcel=1,move=2,nook=true}
+state.career.lastDistrict={id="parcel:1",kind="Courier",dollars=45,xp=10,next="Moving"}
+render()
+assert(not workToast.Visible and receiptLabel.Visible and receiptLabel.Text:find("+$45",1,true),"Rejoin replayed the toast or lost the receipt")
+assert(nextWork.Active and nextWork.Text==t("careerGoMoving") and careerBody.CanvasSize.Y.Offset==764)
+modal=true;state.career.lastDistrict={id="door:1",kind="Repair",dollars=65,xp=15,next="Lamp"}
+render()
+assert(not workToast.Visible,"New payout toast covered a modal")
+modal=false;now=now+1;render()
+assert(workToast.Visible and workToast.Text:find("+$65",1,true) and not nextWork.Active,"Confirmed payout lost or opened an absent station")
+now=now+12;render();assert(not workToast.Visible,"A repeated receipt restarted the toast")
+state.career.lastDistrict=nil;render()
+assert(not receiptLabel.Visible and not nextWork.Active and careerBody.CanvasSize.Y.Offset==656)
 for _,locale in {"ru","en"} do lang=locale;render()
  for _,n in {0,2,3} do
   state.career.assemblyKinds=n;render()
@@ -127,6 +143,11 @@ storing={};careerActions.Lamp.fire();storing=nil;assert(career.Visible and route
 roomOwner=9;careerActions.Lamp.fire();assert(career.Visible and routeTarget==nil,"Foreign station started a route");roomOwner=1
 careerActions.Lamp.fire()
 assert(not career.Visible and routeTarget=="Lamp" and workshopGoal.kind=="Lamp" and exclusives==1)
+state.career.lastDistrict={id="door:4",kind="Repair",dollars=65,xp=15,next="Lamp"};render()
+workToast.fire()
+assert(career.Visible and not workToast.Visible and careerBody.CanvasPosition==Vector2.zero)
+roomOwner=9;nextWork.fire();assert(career.Visible and exclusives==1)
+roomOwner=1;render();nextWork.fire();assert(not career.Visible and routeTarget=="Lamp" and exclusives==2)
 careerActions.Moving.fire();assert(routeTarget=="Lamp","Hidden action replaced route")
 career.Visible=true;render();screen.Enabled=false;careerActions.Painting.fire()
 assert(opens==0 and routeTarget=="Lamp")

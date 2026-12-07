@@ -15,16 +15,16 @@ local Layout=require("../src/shared/HudLayout")
 local Theme=require("../src/shared/Theme")
 local Strings=require("../src/shared/Strings")
 local InputConfig=require("../src/shared/InputConfig")
-local function gui()return{Visible=true,IsA=function()return true end}end
+local function gui()return{Visible=true,IsA=function()return true end,SetAttribute=function(self,key,value)self[key]=value end}end
 local wallet,languageButton,homeButton,objective=gui(),gui(),gui(),gui()
 local title,balance,objectiveTitle,objectiveHint=gui(),gui(),gui(),gui()
 local objectiveLimit={}
 local private,apps=gui(),gui()
-local action,nav=gui(),gui()
+local action,nav,reward=gui(),gui(),gui()
 function objective:FindFirstChild()return action end
 local attrs={ShowHints=true};local status="Ready"
 local player={GetAttribute=function()return status end}
-local screen={AbsoluteSize={X=1449,Y=846},GetAttribute=function(_,k)return attrs[k]end,FindFirstChild=function()return nav end}
+local screen={AbsoluteSize={X=1449,Y=846},GetAttribute=function(_,k)return attrs[k]end,FindFirstChild=function(_,key)return if key=="DistrictReward" then reward else nav end}
 local UIS={TouchEnabled=false}
 local Vector2={zero={},new=function(x,y)return{X=x,Y=y}end}
 local UDim2={new=function(xs,x,ys,y)return{X={Scale=xs,Offset=x},Y={Scale=ys,Offset=y}}end}
@@ -34,7 +34,9 @@ local function size(w,h)screen.AbsoluteSize={X=w,Y=h}end
 '''
 checks = r'''
 resize();local oldHome=homeButton.Position
+assert(reward.Fits and reward.Position.Y.Offset>=nav.Position.Y.Offset+nav.Size.Y.Offset)
 size(625,230);resize()
+assert(not reward.Fits and not reward.Visible,"Reward prompt covers compact objective")
 assert(homeButton.Position~=oldHome and homeButton.Position.Y.Offset+homeButton.Size.Y.Offset<=230,"Shrinking below 240 kept stale Home geometry")
 assert(not title.Visible and balance.Position.Y.Offset==8 and homeButton.Text==Strings.text(language,"home"),"Low HUD retained large captions")
 assert(not private.Visible and apps.Position.Y.Offset==64 and apps.Size.Y.Offset==-144,"Low phone cannot show a full app row")
@@ -58,6 +60,7 @@ attrs.ShowHints=true;attrs.JobHintError=true;resize()
 assert(objectiveTitle.Visible and objectiveHint.Visible and objectiveHint.Position.Y.Offset==35 and objectiveHint.Size.Y.Offset==48,"Large HUD retained compact error placement")
 attrs.JobHintError=false;UIS.TouchEnabled=true;size(374,608);resize()
 assert(not title.Visible and homeButton.Text==Strings.text(language,"home") and action.Visible,"Touch layout regressed")
+assert(reward.Fits and reward.Position.Y.Offset>nav.Position.Y.Offset+nav.Size.Y.Offset and reward.Position.Y.Offset+44<=608-56,"Reward clashes with portrait controls")
 UIS.TouchEnabled=false;status="Error";size(625,230);resize()
 assert(not action.Visible and objectiveTitle.Visible,"Resize enabled gameplay under a profile error")
 status="Ready";resize();assert(action.Visible,"Profile recovery did not restore the action")

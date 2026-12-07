@@ -125,6 +125,14 @@ function Controller.start(
 		round(b)
 		return b
 	end
+	local workToast = button(screen, "DistrictReward")
+	workToast.AnchorPoint, workToast.Position, workToast.Size =
+		rentalNotice.AnchorPoint, rentalNotice.Position, rentalNotice.Size
+	local toastLimit = Instance.new("UISizeConstraint")
+	toastLimit.MaxSize, toastLimit.Parent = noticeLimit.MaxSize, workToast
+	workToast.ZIndex, workToast.Visible = 9, false
+	local seenCareer, toastUntil = false, 0
+	local lastWorkId: string? = nil
 	local function panel(name: string): (Frame, TextLabel, TextLabel, ScrollingFrame, TextButton)
 		local f = Instance.new("Frame")
 		f.Name = name
@@ -187,6 +195,18 @@ function Controller.start(
 		end
 	end
 	careerBody.CanvasSize = UDim2.fromOffset(0, 656)
+	local careerPositions: { [GuiObject]: UDim2 } = {}
+	for _, row in careerBody:GetChildren() do
+		if row:IsA("GuiObject") then
+			careerPositions[row] = row.Position
+		end
+	end
+	local receiptLabel = text(careerBody, "LastDistrict", 0, 52, 14)
+	receiptLabel.ZIndex, receiptLabel.Visible = 11, false
+	local nextWork = button(careerBody, "NextDistrict")
+	nextWork.Position, nextWork.Size = UDim2.fromOffset(16, 54), UDim2.new(1, -32, 0, 44)
+	nextWork.ZIndex, nextWork.Visible = 11, false
+	local receiptOffset = 0
 	inventoryTitle.Visible = false
 	inventoryInfo.Position, inventoryInfo.Size = UDim2.fromOffset(16, 52), UDim2.new(1, -32, 0, 54)
 	local filters = Instance.new("Frame")
@@ -510,10 +530,56 @@ function Controller.start(
 		end
 		local inventoryView = Inventory.project(if s then s.items else {}, inventoryFilter)
 		local ready = s ~= nil and s.available and player:GetAttribute("ProfileStatus") == "Ready"
+		local record = if ready and s then s.career else nil
+		local receipt = if record then record.lastDistrict else nil
+		if record then
+			local id = if receipt then receipt.id else nil
+			if seenCareer and receipt and id ~= lastWorkId then
+				toastUntil = os.clock() + 10
+			end
+			seenCareer, lastWorkId = true, id
+		end
+		workToast.Visible = receipt ~= nil
+			and screen.Enabled
+			and workToast:GetAttribute("Fits") == true
+			and not planBlocked()
+			and screen:GetAttribute("ModalOpen") ~= true
+			and not rentalNotice.Visible
+			and os.clock() < toastUntil
+		if workToast.Visible and receipt then
+			workToast.Text = string.format(t("districtReceiptToast"), receipt.dollars, receipt.xp)
+		end
 		if career.Visible then
 			careerTitle.Text, careerBack.Text = t("careerTitle"), t("backHome")
-			local record = if ready and s then s.career else nil
 			careerBody.Visible = record ~= nil
+			receiptLabel.Visible, nextWork.Visible = receipt ~= nil, receipt ~= nil
+			local offset = if receipt then 108 else 0
+			if record and receiptOffset ~= offset then
+				for entry, position in careerPositions do
+					entry.Position = UDim2.new(
+						position.X.Scale,
+						position.X.Offset,
+						position.Y.Scale,
+						position.Y.Offset + offset
+					)
+				end
+				receiptOffset = offset
+				careerBody.CanvasSize = UDim2.fromOffset(0, 656 + offset)
+			end
+			if receipt then
+				receiptLabel.Text = string.format(
+					t("districtReceipt"),
+					t("districtReceipt" .. receipt.kind),
+					receipt.dollars,
+					receipt.xp
+				)
+				nextWork.Text = t("careerGo" .. receipt.next)
+			end
+			nextWork.Active = receipt ~= nil
+				and not planBlocked()
+				and districtAvailable(s, receipt.next)
+			nextWork.AutoButtonColor, nextWork.BackgroundTransparency =
+				nextWork.Active, if nextWork.Active then 0 else 0.55
 			if record then
 				careerInfo.Text = string.format(
 					t("careerLevel"),
@@ -829,6 +895,32 @@ function Controller.start(
 			end
 		end)
 	end
+	workToast.Activated:Connect(function()
+		if
+			workToast.Visible
+			and screen.Enabled
+			and screen:GetAttribute("ModalOpen") ~= true
+			and not planBlocked()
+		then
+			toastUntil = 0
+			show("Career")
+			careerBody.CanvasPosition = Vector2.zero
+			render()
+		end
+	end)
+	nextWork.Activated:Connect(function()
+		local s = state
+		local receipt = if s and s.career then s.career.lastDistrict else nil
+		if
+			screen.Enabled
+			and career.Visible
+			and nextWork.Active
+			and receipt
+			and followDistrict(receipt.next :: Sites.Kind)
+		then
+			render()
+		end
+	end)
 	planner = RoomPlanner.start(screen, language, function(catalogId: string, itemId: string?)
 		local current = state
 		if current == nil or not current.available or planBlocked() then

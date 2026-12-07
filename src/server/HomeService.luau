@@ -285,6 +285,7 @@ function Service.start(profiles: ProfileService.API): ()
 					assemblyXP = experience.assembly,
 					repairXP = experience.repair,
 					transportXP = experience.transport,
+					lastDistrict = Economy.lastDistrictReward(p),
 					paint = p.jobs.completedCount,
 					assemblyKinds = Economy.assemblyKinds(p),
 					assembly = (p.stoolsBuilt or 0)

@@ -28,6 +28,13 @@ export type Career = {
 	assemblyXP: number,
 	repairXP: number,
 	transportXP: number,
+	lastDistrict: {
+		id: string,
+		kind: string,
+		dollars: number,
+		xp: number,
+		next: string,
+	}?,
 	paint: number,
 	assembly: number,
 	assemblyKinds: number?,

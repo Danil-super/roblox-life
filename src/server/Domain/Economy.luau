@@ -159,6 +159,41 @@ function Economy.professionXP(
 	}
 end
 
+type DistrictReward = { id: string, kind: string, dollars: number, xp: number, next: string }
+local districtReceipts: { [string]: string } = {
+	["assembly-stool-v1"] = "Workshop",
+	["assembly-shelf-v1"] = "Workshop",
+	["assembly-cabinet-v1"] = "Workshop",
+	["door-repair-v1"] = "Repair",
+	["lamp-repair-v1"] = "Lamp",
+	["bike-parcel-v1"] = "Courier",
+	["furniture-move-v1"] = "Moving",
+}
+table.freeze(districtReceipts)
+
+function Economy.lastDistrictReward(profile: ProfileData): DistrictReward?
+	for index = #profile.recentOperations, 1, -1 do
+		local receipt = profile.recentOperations[index]
+		local kind = districtReceipts[receipt.subjectId]
+		if receipt.kind == "Reward" and kind then
+			local nextKind = kind
+			if kind == "Repair" and profile.lampsRepaired == nil then
+				nextKind = "Lamp"
+			elseif kind == "Courier" and profile.movesCompleted == nil then
+				nextKind = "Moving"
+			end
+			return {
+				id = receipt.operationId,
+				kind = kind,
+				dollars = receipt.dollarsDelta,
+				xp = receipt.xpDelta,
+				next = nextKind,
+			}
+		end
+	end
+	return nil
+end
+
 function Economy.assemblyCommission(profile: ProfileData): (Assembly.Kit?, number)
 	local sequence = (profile.stoolsBuilt or 0)
 		+ (profile.shelvesBuilt or 0)

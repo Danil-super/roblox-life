@@ -494,6 +494,19 @@ local function resize(): ()
 			place(gui, rect)
 		end
 	end
+	local reward = screen:FindFirstChild("DistrictReward")
+	if reward and reward:IsA("GuiObject") then
+		local y = layout.navigation.y + layout.navigation.h + Theme.gap
+		local bottom = if touch
+			then size.Y - Theme.touchTarget - Theme.margin
+			else layout.objective.y - Theme.gap
+		local fits = y + Theme.touchTarget <= bottom
+		reward.Position = UDim2.new(0.5, 0, 0, y)
+		reward:SetAttribute("Fits", fits)
+		if not fits then
+			reward.Visible = false
+		end
+	end
 end
 screen:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
 effectsButton.Activated:Connect(function()
