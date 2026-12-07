@@ -272,6 +272,7 @@ function Service.start(profiles: ProfileService.API): ()
 			end
 			finishes = options
 		end
+		local layout = if p then Furniture.layoutFor(p) else Furniture.layout
 		local snapshot: Types.Snapshot = {
 			career = if p and not c.saving
 				then {
@@ -294,7 +295,7 @@ function Service.start(profiles: ProfileService.API): ()
 				}
 				else nil,
 			finishes = finishes,
-			layout = if p then Furniture.layoutFor(p) else Furniture.layout,
+			layout = layout,
 			rental = if p and p.onboarding.completed
 				then {
 					price = RentalRules.price,
@@ -302,6 +303,9 @@ function Service.start(profiles: ProfileService.API): ()
 					remaining = if p.housing.lease then p.housing.lease.remaining else 0,
 					grace = RentalRules.grace,
 					returned = p.housing.lease ~= nil and p.housing.lease.remaining == 0,
+					otherLayout = if layout == Furniture.layout
+						then Furniture.apartmentLayout
+						else Furniture.layout,
 				}
 				else nil,
 			available = p ~= nil and not c.saving,

@@ -21,6 +21,7 @@ end
 local Dorm = plan(fixed)
 local Apartment = plan({ fixed[2], fixed[3], fixed[4], fixed[5] })
 Furniture.layout = Dorm
+Furniture.apartmentLayout = Apartment
 function Furniture.layoutFor(profile: Profile.Profile)
 	local lease = profile.housing.lease
 	return if lease and lease.remaining > 0 then Apartment else Dorm

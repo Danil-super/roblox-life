@@ -36,7 +36,14 @@ export type Career = {
 	atelier: boolean?,
 }
 export type Snapshot = {
-	rental: { price: number, minutes: number, remaining: number, grace: number, returned: boolean }?,
+	rental: {
+		price: number,
+		minutes: number,
+		remaining: number,
+		grace: number,
+		returned: boolean,
+		otherLayout: FurnitureLayout.Plan?,
+	}?,
 	career: Career?,
 	finishes: { Finish }?,
 	available: boolean,
