@@ -5,13 +5,19 @@ from collections import Counter
 from datetime import datetime, timezone
 import json
 from pathlib import Path
+import re
+import time
 import uuid
 
-from studio_test import StudioRpc
+from studio_test import StudioRpc, operate
 from studio_ui import click
 
 ROOT = Path(__file__).resolve().parents[1]
 PREFIX = "_G.RobloxLifeLocalQA"
+FIRST_SESSION = "_G.RobloxLifeFirstSession"
+MILESTONES = ("ready", "accepted", "paid", "bought", "placed", "choice")
+MILESTONE_LABELS = ("Начало", "Заказ принят", "Выплата получена", "Предмет куплен",
+                    "Предмет установлен", "Следующее занятие выбрано")
 
 
 def validate_start(state: dict) -> None:
@@ -20,14 +26,14 @@ def validate_start(state: dict) -> None:
         raise RuntimeError("QA requires a fresh Ready MemoryPreview profile ($0 / 0 XP / INTRO), outside Build")
 
 
-def diagnostic_batches(raw: str) -> list[dict]:
+def diagnostic_batches(raw: str, event: str = "profile_change") -> list[dict]:
     found = []
 
     def walk(value, depth=0):
         if depth > 12:
             return
         if isinstance(value, dict):
-            if value.get("schema") == 1 and value.get("event") == "profile_change":
+            if value.get("schema") == 1 and value.get("event") == event:
                 found.append(value)
             else:
                 for child in value.values():
@@ -109,7 +115,7 @@ return {phase=if q.job then q.job.phase else nil,xp=p:GetAttribute("PaintingXP")
  home=q.home,guide=h.GuidePanel.Visible,inventory=h.InventoryPanel.Visible,phone=h.HomePanel.Visible,building=h:GetAttribute("Building")}
 end)()''')
 
-    def begin(self) -> None:
+    def verify_start(self) -> None:
         studios = json.loads(self.client.tool("list_roblox_studios", {})).get("studios", [])
         if len(studios) != 1 or studios[0]["id"] != self.studio_id or studios[0]["name"] not in ("NeighborhoodFixer", "roblox-life.rbxlx"):
             raise RuntimeError("QA requires exactly one selected Roblox Life Studio")
@@ -121,6 +127,9 @@ assert(p.PlayerGui:WaitForChild("NeighborhoodHUD",5),"HUD not ready")''')
 return {ready=p:GetAttribute("ProfileStatus")=="Ready",preview=p:GetAttribute("StorageMode")=="Preview",
  dollars=if p:FindFirstChild("leaderstats")then p.leaderstats.Dollars.Value else -1,xp=p:GetAttribute("PaintingXP"),
  step=p:GetAttribute("OnboardingStep"),building=if h then h:GetAttribute("Building")==true else true}end)()'''))
+
+    def begin(self) -> None:
+        self.verify_start()
         self.observing = True
         self.lua('''local p=game.Players.LocalPlayer;local h=p.PlayerGui:WaitForChild("NeighborhoodHUD",10);assert(h)
 local deadline=os.clock()+10
@@ -277,20 +286,150 @@ return{x=p.X-inset.X,y=p.Y-inset.Y}end)()''')
             self.observing = False
 
 
+def first_session_milestones(raw: str, trace: str, previous: list[dict] | None = None) -> list[dict]:
+    milestones = list(previous or [])
+    for event in diagnostic_batches(raw, "first_session"):
+        if event.get("trace") != trace or len(milestones) == len(MILESTONES):
+            continue
+        step, seconds = event.get("step"), event.get("seconds")
+        if step != MILESTONES[len(milestones)] or type(seconds) is not int:
+            continue
+        if seconds < (milestones[-1]["seconds"] if milestones else 0):
+            continue
+        marker = {"step": step, "seconds": seconds}
+        if step in ("paid", "bought", "placed"):
+            dollars = event.get("dollars")
+            if type(dollars) is not int or dollars < 0:
+                continue
+            marker["dollars"] = dollars
+        if step == "placed":
+            catalog_id = event.get("catalogId")
+            if not isinstance(catalog_id, str) or not re.fullmatch(r"[a-z0-9-]{1,60}", catalog_id):
+                continue
+            marker["catalogId"] = catalog_id
+        if step == "choice":
+            choice = event.get("choice")
+            if choice not in ("Painting", "Workshop", "Courier", "Repair", "Room"):
+                continue
+            marker["choice"] = choice
+        milestones.append(marker)
+    return milestones
+
+
+class FirstSessionQA(LocalQA):
+    def begin(self) -> None:
+        self.verify_start()
+        self.lua('assert(#game.Players:GetPlayers()==1,"Observation requires solo Play")', "Server")
+        self.observing = True
+        self.lua('''local p=game.Players.LocalPlayer
+local h=p.PlayerGui.NeighborhoodHUD
+local char=p.Character
+assert(char and char:FindFirstChild("HumanoidRootPart") and not h.ProfilePanel.Visible,
+ "Wait until the player appears before attaching the observer")
+assert(p:GetAttribute("OnboardingStep")=="INTRO","The participant has already started")
+assert(''' + FIRST_SESSION + '''==nil,"A first-session observer is already running")
+local trace=''' + json.dumps(self.token) + '''
+local connections: { RBXScriptConnection }={}
+''' + FIRST_SESSION + '''={trace=trace,connections=connections}
+local start=os.clock()
+local progress=0
+local function emit(step: string,dollars: number?,choice: string?,catalogId: string?)
+ print(game.HttpService:JSONEncode({schema=1,event="first_session",trace=trace,
+  step=step,seconds=math.floor(os.clock()-start+.5),dollars=dollars,choice=choice,catalogId=catalogId}))
+end
+table.insert(connections,game.ReplicatedStorage.HomeState.OnClientEvent:Connect(function(s)
+ if not s.available then return end
+ if progress==0 and s.onboarding=="NAVIGATE" then
+  progress=1;emit("accepted")
+ elseif progress==1 and s.onboarding=="BUY" then
+  progress=2;emit("paid",s.dollars)
+ elseif progress==2 and s.onboarding=="PLACE" then
+  progress=3;emit("bought",s.dollars)
+ elseif progress==3 and s.onboarding=="DONE" then
+  for _,item in s.items do
+   if item.placed then
+    progress=4;emit("placed",s.dollars,nil,item.catalogId)
+    break
+   end
+  end
+ end
+end))
+local function chose(choice: string)
+ if progress==4 then
+  progress=5;emit("choice",nil,choice)
+ end
+end
+table.insert(connections,h:GetAttributeChangedSignal("TravelState"):Connect(function()
+ local travel=h:GetAttribute("TravelState")
+ if type(travel)~="string" then return end
+ local target=travel:match("^(%a+):true:")
+ if target=="Workshop" or target=="Courier" or target=="Repair" then chose(target) end
+end))
+local function observePanel(name: string,choice: string)
+ local panel=h:FindFirstChild(name)
+ assert(panel and panel:IsA("GuiObject"),"Missing first-session panel")
+ local view=panel
+ table.insert(connections,view:GetPropertyChangedSignal("Visible"):Connect(function()
+  if view.Visible then chose(choice) end
+ end))
+end
+observePanel("JobsPanel","Painting")
+observePanel("RoomPlanPanel","Room")
+emit("ready")
+return "First-session observer attached"''')
+        self.note("Наблюдение началось. Управление у участника.")
+
+    def observe(self, report: dict, seconds: int) -> None:
+        deadline = time.monotonic() + seconds
+        while True:
+            raw = self.client.tool("get_console_output", {"studio_id": self.studio_id})
+            events = first_session_milestones(raw, self.token, report["milestones"])
+            if len(events) > len(report["milestones"]):
+                for index in range(len(report["milestones"]), len(events)):
+                    self.note(f"{MILESTONE_LABELS[index]} · {events[index]['seconds']} сек")
+                report["milestones"] = events
+            if len(report["milestones"]) == len(MILESTONES):
+                report["status"] = "recorded"
+                return
+            if time.monotonic() >= deadline or operate(self.client, "status", self.studio_id) == "Edit":
+                report["status"] = "partial"
+                return
+            time.sleep(2)
+
+    def cleanup(self) -> None:
+        if self.observing and operate(self.client, "status", self.studio_id) == "Play":
+            self.lua('local q=' + FIRST_SESSION + ';if not q or q.trace~=' + json.dumps(self.token)
+                     + ' then return end;for _,c in q.connections do c:Disconnect()end;' + FIRST_SESSION + '=nil')
+        self.observing = False
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--studio-id", required=True)
+    parser.add_argument("--observe", action="store_true", help="Record a human-controlled first session")
+    parser.add_argument("--seconds", type=int, default=1200, help="Observation time limit")
     args = parser.parse_args()
+    if args.seconds <= 0:
+        parser.error("--seconds must be positive")
     client, qa = None, None
-    folder = ROOT / ".tools/local-qa"
+    folder = ROOT / (".tools/first-session" if args.observe else ".tools/local-qa")
     folder.mkdir(parents=True, exist_ok=True)
     report = {"schema": 1, "status": "failed", "steps": [], "startedAt": datetime.now(timezone.utc).isoformat()}
+    if args.observe:
+        report.update(mode="observation", milestones=[])
     try:
         client = StudioRpc()
-        qa = LocalQA(client, args.studio_id)
+        qa = FirstSessionQA(client, args.studio_id) if args.observe else LocalQA(client, args.studio_id)
         report["steps"] = qa.steps
         qa.begin()
-        report.update(qa.exercise())
+        if args.observe:
+            qa.observe(report, args.seconds)
+        else:
+            report.update(qa.exercise())
+    except KeyboardInterrupt:
+        if not args.observe:
+            raise
+        report["status"] = "partial"
     except Exception as error:
         report["failure"] = type(error).__name__
         raise
@@ -306,7 +445,7 @@ def main() -> None:
             (folder / "latest.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n")
             if client:
                 client.close()
-    print("PASS local P0; report:", folder / "latest.json")
+    print(("Наблюдение записано" if args.observe else "PASS local P0") + " —", folder / "latest.json")
 
 
 if __name__ == "__main__":

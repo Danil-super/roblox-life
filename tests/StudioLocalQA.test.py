@@ -10,7 +10,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "scripts"))
-from studio_local_qa import validate_start, validate_events, diagnostic_batches
+from studio_local_qa import validate_start, validate_events, diagnostic_batches, first_session_milestones
 import studio_local_qa
 
 
@@ -100,6 +100,92 @@ class LocalQA(unittest.TestCase):
         with self.assertRaises(RuntimeError):qa.begin()
         self.assertNotIn("user_mouse_input",client.calls)
         self.assertFalse(qa.observing)
+
+    def test_passive_timing_accepts_only_ordered_evidence_from_the_current_session(self):
+        events = [
+            {"step": "ready", "seconds": 0, "trace": "older"},
+            {"step": "paid", "seconds": 8, "dollars": 250},
+            {"step": "ready", "seconds": 0, "userId": 10},
+            {"step": "accepted", "seconds": 4},
+            {"step": "accepted", "seconds": 4},
+            {"step": "paid", "seconds": 1, "dollars": 250},
+            {"step": "paid", "seconds": 50, "dollars": 250},
+            {"step": "bought", "seconds": 70, "dollars": True},
+            {"step": "bought", "seconds": 71, "dollars": 70},
+            {"step": "placed", "seconds": 80, "dollars": 70, "catalogId": "floor-plant-v1"},
+            {"step": "choice", "seconds": 85, "choice": "Room_678"},
+            {"step": "choice", "seconds": 86, "choice": "Workshop"},
+        ]
+        raw = json.dumps({"messages": [
+            {"message": "[Client] " + json.dumps({"event": "first_session", "schema": 1, "trace": "mine"} | event)}
+            for event in events
+        ]})
+        report = first_session_milestones(raw, "mine")
+        self.assertEqual([entry["step"] for entry in report], list(studio_local_qa.MILESTONES))
+        self.assertEqual(report[-1], {"step": "choice", "seconds": 86, "choice": "Workshop"})
+        self.assertEqual(report[2], {"step": "paid", "seconds": 50, "dollars": 250})
+        self.assertEqual(report[3]["seconds"], 71)
+        self.assertEqual(report[4]["catalogId"], "floor-plant-v1")
+        self.assertNotIn("userId", report[0])
+
+    def test_passive_timing_retains_confirmed_steps_when_the_console_rotates(self):
+        first = [{"step": "ready", "seconds": 0}, {"step": "accepted", "seconds": 3}]
+        later = json.dumps({"event": "first_session", "schema": 1, "trace": "mine",
+                            "step": "paid", "seconds": 20, "dollars": 250})
+        self.assertEqual(first_session_milestones(later, "mine", first),
+                         first + [{"step": "paid", "seconds": 20, "dollars": 250}])
+
+    def test_passive_run_keeps_partial_report_when_play_stops(self):
+        class Fake:
+            def tool(self, name, args):
+                if name != "get_console_output":
+                    raise AssertionError(name)
+                return json.dumps({"event": "first_session", "schema": 1, "trace": "mine",
+                                   "step": "ready", "seconds": 0})
+
+        qa = studio_local_qa.FirstSessionQA(Fake(), "one")
+        qa.token = "mine"
+        report = {"milestones": []}
+        with patch.object(studio_local_qa, "operate", return_value="Edit"):
+            qa.observe(report, 20)
+        self.assertEqual(report["status"], "partial")
+        self.assertEqual(report["milestones"], [{"step": "ready", "seconds": 0}])
+
+    def test_ctrl_c_keeps_the_observation_separate_from_automation(self):
+        class FakeObserver:
+            steps = []
+
+            def __init__(self, _client, _studio):
+                pass
+
+            def begin(self):
+                pass
+
+            def observe(self, report, seconds):
+                if seconds != 30:
+                    raise AssertionError(seconds)
+                report["milestones"] = [{"step": "ready", "seconds": 0}]
+                raise KeyboardInterrupt
+
+            def cleanup(self):
+                pass
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            automation = root / ".tools/local-qa/latest.json"
+            automation.parent.mkdir(parents=True)
+            automation.write_text('{"status":"passed"}')
+            args = ["qa", "--studio-id", "one", "--observe", "--seconds", "30"]
+            with (patch.object(studio_local_qa, "ROOT", root),
+                  patch.object(sys, "argv", args),
+                  patch.object(studio_local_qa, "StudioRpc"),
+                  patch.object(studio_local_qa, "FirstSessionQA", FakeObserver)):
+                studio_local_qa.main()
+            report = json.loads((root / ".tools/first-session/latest.json").read_text())
+            self.assertEqual(report["status"], "partial")
+            self.assertEqual(report["mode"], "observation")
+            self.assertEqual(report["milestones"], [{"step": "ready", "seconds": 0}])
+            self.assertEqual(json.loads(automation.read_text()), {"status": "passed"})
 
 
 if __name__ == "__main__":unittest.main()
