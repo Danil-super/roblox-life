@@ -95,6 +95,41 @@ screenGui.Enabled=true
 find("paint-duo-v1").clicked();all.clicked();assert(api.back() and all.Active)
 lang="ru";api.render(s);assert(available.Text=="✓ Доступные (4)")
 all.clicked();assert(list:FindFirstChild("paint-atelier-v1") and not all.Active)
+local sortJobs=find("SortJobs")
+assert(sortJobs.Visible and sortJobs.Active and sortJobs.Size.Y==44)
+assert(sortJobs.Position.Y>=all.Position.Y+all.Size.Y,"Sort blocks filter touch targets")
+assert(find("paint-tutorial-v1").Position.Y>=sortJobs.Position.Y+sortJobs.Size.Y,
+ "Sort overlaps first card")
+local function sortsBefore(a,b)return find(a).Position.Y<find(b).Position.Y end
+local tutorial,mint,rose,duoId,atelier="paint-tutorial-v1","paint-mint-v1","paint-rose-v1","paint-duo-v1","paint-atelier-v1"
+assert(sortJobs.Text==Strings.text("ru","offerSortProgression") and sortsBefore(tutorial,atelier))
+local sourceOffers=s.offers
+screenGui.Enabled=false;sortJobs.clicked();screenGui.Enabled=true
+assert(sortsBefore(tutorial,atelier),"Disabled HUD changed sort")
+list.CanvasPosition=44;sortJobs.clicked()
+assert(list.CanvasPosition==0 and sortsBefore(atelier,tutorial) and s.offers==sourceOffers and s.offers[1].id==tutorial,
+ "Base-payout sorting failed or mutated the authoritative offer sequence")
+assert(sortJobs.Text==Strings.text("ru","offerSortPayout") and #requests==0)
+local mostExpensive=find(atelier);list.CanvasPosition=18;api.render(s)
+assert(find(atelier)==mostExpensive and list.CanvasPosition==18,"Unchanged snapshot rebuilt sorted cards")
+lang="en";api.render(s)
+assert(sortJobs.Text==Strings.text("en","offerSortPayout") and sortsBefore(atelier,tutorial))
+available.clicked()
+assert(not list:FindFirstChild(atelier) and sortsBefore(duoId,tutorial),"Sort bypassed availability filter")
+find(duoId).clicked();sortJobs.clicked()
+assert(find("AcceptOffer").Visible and sortJobs.Text==Strings.text("en","offerSortPayout") and #requests==0,
+ "Hidden sort changed selection or accepted an offer")
+assert(api.back());all.clicked()
+local byId={}
+for _,o in sourceOffers do byId[o.id]=table.clone(o) end
+byId[mint].reward,byId[rose].reward=777,777
+byId[mint].requiredXP,byId[rose].requiredXP=60,50
+s.offers={byId[mint],byId[rose]};api.render(s)
+assert(sortsBefore(rose,mint),"Equal pay did not prefer lower required mastery")
+byId[mint].requiredXP=50;api.render(s)
+assert(sortsBefore(mint,rose),"Equal pay and mastery did not use stable ID order")
+s.offers=sourceOffers;api.render(s);sortJobs.clicked()
+assert(sortsBefore(tutorial,atelier) and #requests==0,"Restoring progression order accepted a job")
 s=snapshot();api.render(s)
 for _,locale in {"en","ru"}do
  lang=locale;api.render(s);api.show(nil);find("paint-rose-v1").clicked()
@@ -118,6 +153,9 @@ local confirm=find("AcceptOffer")
 panel.Visible=false;panel.visibilityChanged();assert(previews[1].offer==nil,"Closed pending details retained the plan");confirm.clicked();assert(#requests==0,"Hidden confirm sent acceptance")
 panel.Visible=true;confirm.clicked();confirm.clicked()
 assert(#requests==1 and api.pending() and not confirm.Active,"Rapid acceptance duplicated")
+sortJobs.clicked()
+assert(#requests==1 and api.pending() and sortJobs.Text==Strings.text("en","offerSortProgression"),
+ "Pending request allowed sorting")
 assert(back.Text==Strings.text("en","backHome"),"Pending Back advertised switching offers")
 assert(requests[1].jobId=="" and requests[1].offerId=="paint-tutorial-v1")
 now=17.999;timers[1]();assert(api.pending() and not confirm.Active,"Timer invented a known outcome")
