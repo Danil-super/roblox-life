@@ -68,27 +68,119 @@ panel.Visible=true;data=nil;clicked();assert(#targets==5,"Unavailable guide navi
 '''
 start=source.index('\t\tif choices then',source.index('list:ClearAllChildren()'))
 choices=source[start:source.index('\n\t\telseif p then',start)]+'\nend'
+style=source[source.index('\tlocal glyphs:'):source.index('\tlocal function progress')]
+label=source[source.index('\tlocal function label('):source.index('\tlocal function button(')]
 choice_test=header2+"""
 local list={Visible=true}
-local buttons={}
-local review,unavailable=false,false
-local reviewing=false
+local buttons,created={},{}
+local unavailable,reviewing=false,false
 local state=nil
 local function render()end
-local function button(parent,name)
- local b={Parent=parent}
+local function button(parent,name,y)
+ local b={Name=name,Parent=parent,Position={0,16,0,y},Size={1,-32,0,48}}
  b.Activated={Connect=function(_,fn)b.click=fn end}
  buttons[name]=b
  return b
 end
-local UDim2={new=function(...)return {...}end}
+local UDim2={new=function(...)return {...}end,fromOffset=function(x,y)return {0,x,0,y} end}
+local UDim={new=function(...)return {...}end}
 local Vector2={zero={0,0}}
-local function t(k)return k end
-local choices=data.status=="Done"
+local Color3={fromRGB=function(...)return {...}end}
+local Enum={Font={GothamMedium="GothamMedium",GothamBold="GothamBold"},TextXAlignment={Left="Left"}}
+local Instance={new=function(class)
+ local object={ClassName=class}
+ table.insert(created,object)
+ return object
+end}
+local Strings=require("../src/shared/Strings")
+local locale="en"
+local function t(k)return Strings.text(locale,k) end
+"""+label+style+"""
+local function draw()
+ local choices=data and data.status=="Done"
+ local y=0
 """+choices+"""
-assert(not buttons.Workshop and not buttons.NewJob)
-data={status="Done"};choices=true
-"""+choices+"""
+ return y
+end
+assert(draw()==0 and not buttons.Workshop and not buttons.NewJob)
+data={status="Done"}
+
+local function child(parent,name)
+ for _,c in created do
+  if c.Parent==parent and (c.Name==name or c.ClassName==name) then return c end
+ end
+ error("Missing "..name)
+end
+local function xy(value,w,h)return value[1]*w+value[2],value[3]*h+value[4] end
+local function bounds(node,parentW,parentH)
+ local x,y=xy(node.Position,parentW,parentH)
+ local w,h=xy(node.Size,parentW,parentH)
+ assert(x>=0 and y>=0 and w>=1 and h>=1 and x+w<=parentW and y+h<=parentH,node.Name.." is out of bounds")
+ return x,y,w,h
+end
+local function luminance(rgb)
+ local function channel(v)
+  v/=255
+  return if v<.04045 then v/12.92 else ((v+.055)/1.055)^2.4
+ end
+ return .2126*channel(rgb[1])+.7152*channel(rgb[2])+.0722*channel(rgb[3])
+end
+local function contrast(a,b)
+ a,b=luminance(a),luminance(b)
+ return (math.max(a,b)+.05)/(math.min(a,b)+.05)
+end
+local specs={
+ {"NewJob","guidePainting","guidePaintingChoice"},
+ {"Workshop","guideWorkshop","guideWorkshopChoice"},
+ {"Courier","guideCourier","guideCourierChoice"},
+ {"Repair","guideRepair","guideRepairChoice"}
+}
+for _,language in {"en","ru"} do
+ locale=language
+ assert(draw()==196 and #targets==0,"Decorating must not navigate/activate")
+ assert(buttons.ReviewSteps.SelectionOrder==5)
+ local signatures,colors={},{}
+ for i,sp in specs do
+  local b=buttons[sp[1]]
+  local badge,title,caption=child(b,"ProfessionBadge"),child(b,"ProfessionTitle"),child(b,"ProfessionCaption")
+  assert(b.Selectable and b.SelectionOrder==i)
+  assert(title.Text==t(sp[2]) and caption.Text==t(sp[3]) and b.Text==title.Text.."\\n"..caption.Text)
+  assert(b.TextTransparency==1 and title.TextWrapped and caption.TextWrapped and title.TextScaled)
+  local constraint=child(title,"UITextSizeConstraint")
+  assert(constraint.MinTextSize==12 and constraint.MaxTextSize==14 and caption.TextSize==12)
+  assert(contrast(title.TextColor3,b.BackgroundColor3)>=4.5 and contrast(caption.TextColor3,b.BackgroundColor3)>=4.5)
+  for _,node in {badge,title,caption} do assert(node.Active==false and node.Selectable==false) end
+  local pieces={}
+  for _,piece in created do
+   if piece.Parent==badge and piece.ClassName=="Frame" then
+    local x,y,w,h=bounds(piece,24,24)
+    assert(piece.Active==false and piece.Selectable==false and contrast(piece.BackgroundColor3,badge.BackgroundColor3)>=4.5)
+    table.insert(pieces,table.concat({x,y,w,h},":"))
+   end
+  end
+  assert(#pieces>=4 and #pieces<=6,"Bounded number of glyph primitives")
+  local signature,color=table.concat(pieces,"/"),table.concat(badge.BackgroundColor3,":")
+  assert(not signatures[signature] and not colors[color],"Each activity has distinct shapes and colors")
+  signatures[signature],colors[color]=true,true
+  for _,viewport in {{320,568},{567,260},{1440,846}} do
+   -- Uses GuidePanel's margins and maximum size. In short landscape, the
+   -- scroll viewport fits one complete card; remaining rows stay in canvas.
+   local panelW,panelH=math.min(560,viewport[1]-24),math.min(488,viewport[2]-24)
+   local x,y,w,h=bounds(b,panelW,196)
+   assert(w>=44 and h>=44 and panelH-170>=h)
+   local bx,by,bw,bh=bounds(badge,w,h)
+   local tx,ty,tw,th=bounds(title,w,h)
+   local _,cy=bounds(caption,w,h)
+   assert(bx+bw<tx and by+bh<cy and ty+th<cy and tw>=89)
+   for j=i+1,#specs do
+    local xx,yy,ww,hh=bounds(buttons[specs[j][1]],panelW,196)
+    assert(x+w<=xx or xx+ww<=x or y+h<=yy or yy+hh<=y,"Choice touch targets overlap")
+   end
+   local _,reviewY=bounds(buttons.ReviewSteps,panelW,196)
+   assert(y+h<reviewY)
+  end
+ end
+end
 list.Visible=false;buttons.Workshop.click();assert(#targets==0)
 list.Visible=true;data=nil;buttons.Workshop.click();assert(#targets==0)
 data={status="Done"};buttons.Workshop.click();buttons.Workshop.click();assert(#targets==1 and targets[1]=="Workshop")

@@ -78,6 +78,76 @@ function Controller.start(
 	local function t(key: string): string
 		return Strings.text(language(), key)
 	end
+	-- Four small vector-style illustrations; never another input target.
+	local glyphs: { [string]: { { number } } } = {
+		NewJob = {
+			{ 3, 5, 12, 5 },
+			{ 15, 7, 5, 2 },
+			{ 18, 8, 2, 5 },
+			{ 11, 11, 9, 2 },
+			{ 11, 12, 3, 8 },
+		},
+		Workshop = { { 4, 6, 16, 5 }, { 6, 10, 3, 9 }, { 15, 10, 3, 9 }, { 8, 14, 8, 2 } },
+		Courier = {
+			{ 4, 5, 16, 2 },
+			{ 4, 6, 2, 13 },
+			{ 18, 6, 2, 13 },
+			{ 5, 17, 14, 2 },
+			{ 11, 6, 2, 6 },
+			{ 7, 13, 6, 2 },
+		},
+		Repair = {
+			{ 4, 5, 6, 14 },
+			{ 14, 5, 6, 14 },
+			{ 9, 11, 6, 2 },
+			{ 11, 3, 2, 5 },
+			{ 11, 16, 2, 5 },
+		},
+	}
+	local badgeColors: { [string]: Color3 } = {
+		NewJob = Color3.fromRGB(151, 221, 193),
+		Workshop = Color3.fromRGB(236, 199, 136),
+		Courier = Color3.fromRGB(156, 207, 228),
+		Repair = Color3.fromRGB(231, 173, 165),
+	}
+	local function styleChoice(b: TextButton, name: string, title: string, caption: string)
+		local ink = Color3.fromRGB(26, 43, 43)
+		b.BackgroundColor3 = Color3.fromRGB(41, 62, 60)
+		b.Text, b.TextTransparency = title .. "\n" .. caption, 1
+		b.Selectable = true
+		local function rounding(parent: GuiObject, radius: number)
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius, corner.Parent = UDim.new(0, radius), parent
+		end
+		rounding(b, 8)
+		local badge = Instance.new("Frame")
+		badge.Name, badge.Size, badge.Position =
+			"ProfessionBadge", UDim2.fromOffset(24, 24), UDim2.fromOffset(8, 6)
+		badge.BackgroundColor3, badge.BorderSizePixel = badgeColors[name], 0
+		badge.Active, badge.Selectable, badge.ZIndex, badge.Parent = false, false, 14, b
+		rounding(badge, 6)
+		for index, rect in glyphs[name] do
+			local piece = Instance.new("Frame")
+			piece.Name = "Stroke" .. index
+			piece.Position, piece.Size =
+				UDim2.fromOffset(rect[1], rect[2]), UDim2.fromOffset(rect[3], rect[4])
+			piece.BackgroundColor3, piece.BorderSizePixel = ink, 0
+			piece.Active, piece.Selectable, piece.ZIndex, piece.Parent = false, false, 15, badge
+		end
+		local titleText = label(b, "ProfessionTitle", 4, 28, 14)
+		titleText.Position, titleText.Size = UDim2.fromOffset(37, 4), UDim2.new(1, -43, 0, 28)
+		titleText.Font, titleText.TextScaled = Enum.Font.GothamBold, true
+		local titleSize = Instance.new("UITextSizeConstraint")
+		titleSize.MaxTextSize, titleSize.MinTextSize, titleSize.Parent = 14, 12, titleText
+		local captionText = label(b, "ProfessionCaption", 33, 28, 12)
+		captionText.Position, captionText.Size = UDim2.fromOffset(8, 33), UDim2.new(1, -16, 0, 28)
+		captionText.TextColor3 = Color3.fromRGB(181, 198, 187)
+		titleText.Text, captionText.Text = title, caption
+		for _, line in { titleText, captionText } do
+			line.Active, line.Selectable, line.ZIndex = false, false, 14
+			line.TextXAlignment = Enum.TextXAlignment.Left
+		end
+	end
 	local function progress(): FirstSteps.Progress?
 		local s = state
 		return if s
@@ -187,12 +257,13 @@ function Controller.start(
 				local b = button(list, choice[1], 0)
 				b.Position = UDim2.new(
 					column * 0.5,
-					if column == 0 then 16 else 4,
+					if column == 0 then 12 else 4,
 					0,
 					math.floor((i - 1) / 2) * 72
 				)
-				b.Size = UDim2.new(0.5, -20, 0, 64)
-				b.Text = t(choice[2]) .. "\n" .. t(choice[4])
+				b.Size = UDim2.new(0.5, -16, 0, 64)
+				b.SelectionOrder = i
+				styleChoice(b, choice[1], t(choice[2]), t(choice[4]))
 				b.Activated:Connect(function()
 					local current = progress()
 					if
@@ -213,6 +284,7 @@ function Controller.start(
 			end
 			local review = button(list, "ReviewSteps", 144)
 			review.Text = t("guideReviewSteps")
+			review.SelectionOrder = 5
 			review.Activated:Connect(function()
 				if
 					not panel.Visible
