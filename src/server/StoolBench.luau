@@ -2,7 +2,7 @@
 local Cabinet = require("./CabinetBench")
 local Shelf = require("./ShelfBench")
 local Bench = {}
-export type View = { model: Model, draw: (number, boolean?, boolean?) -> Attachment }
+export type View = { model: Model, draw: (number, boolean?, boolean?, boolean?) -> Attachment }
 function Bench.create(desk: BasePart, kit: string?): View
 	local model = Instance.new("Model")
 	model.Name = "StoolBench"
@@ -89,7 +89,12 @@ function Bench.create(desk: BasePart, kit: string?): View
 	end)
 	local function view(render: (number) -> Vector3, inspected: number): View
 		local ram: Part? = nil
-		local function draw(step: number, unlocked: boolean?, pressed: boolean?): Attachment
+		local function draw(
+			step: number,
+			unlocked: boolean?,
+			pressed: boolean?,
+			_guideFirstJoint: boolean?
+		): Attachment
 			if unlocked then
 				local at = Vector3.new(2.15, 0, -1)
 				if not ram then
@@ -208,6 +213,34 @@ function Bench.create(desk: BasePart, kit: string?): View
 		end
 		return target
 	end
-	return view(drawStool, 16)
+	local result = view(drawStool, 16)
+	local draw = result.draw
+	local guide: Highlight? = nil
+	result.draw = function(step, unlocked, pressed, guideFirstJoint)
+		local point = draw(step, unlocked, pressed)
+		local part = if not guideFirstJoint
+			then nil
+			elseif step == 3 then legs[1]
+			elseif step == 4 then sockets[1]
+			else nil
+		if part then
+			if not guide then
+				local outline = Instance.new("Highlight")
+				outline.Name = "FirstJointGuide"
+				outline.DepthMode = Enum.HighlightDepthMode.Occluded
+				outline.FillTransparency = 1
+				outline.OutlineColor = Color3.fromRGB(255, 242, 206)
+				outline.Adornee, outline.Parent = part, model
+				guide = outline
+			else
+				guide.Adornee = part
+			end
+		elseif guide then
+			guide:Destroy()
+			guide = nil
+		end
+		return point
+	end
+	return result
 end
 return Bench

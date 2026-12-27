@@ -71,10 +71,14 @@ function Service.start(profiles: Profiles.API): ()
 			local epoch = generation
 			local currentProfile = profiles.read(owner)
 			local hasPress = currentProfile ~= nil and Economy.assemblyKinds(currentProfile) == 3
-			local aim = view.draw(work.step, hasPress, pressed)
+			local current = work.kit or "stool"
+			local firstJoint = current == "stool"
+				and (work.step == 3 or work.step == 4)
+				and currentProfile ~= nil
+				and Economy.assemblyCount(currentProfile, "stool") == 0
+			local aim = view.draw(work.step, hasPress, pressed, firstJoint)
 			view.model:SetAttribute("Step", work.step)
 			view.model:SetAttribute("Mistakes", work.mistakes)
-			local current = work.kit or "stool"
 			local check = Assembly.checkStep(work.kit)
 			view.model:SetAttribute("Kit", current)
 			local action, wrong = Assembly.action(work.step, work.kit)
@@ -114,6 +118,7 @@ function Service.start(profiles: Profiles.API): ()
 				"RouteAction",
 				if offer
 					then nil
+					elseif firstJoint then action
 					elseif wrong then (if action == "kitHex"
 						then "kitSelectTool"
 						else "kitSelectPart")
