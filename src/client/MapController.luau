@@ -181,11 +181,17 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 		clientLabel.Visible = d ~= nil and not homeTarget
 		clientIcon.Visible = d ~= nil and not homeTarget
 		local current = root
+		local actionKey = if s and s.near then s.actionKey else nil
+		local action = if actionKey then t(actionKey) else nil
 		hint.Text = if Players.LocalPlayer:GetAttribute("ProfileStatus") ~= "Ready"
 				or (s ~= nil and not s.available)
 			then t("mapUnavailable")
 			elseif s == nil then t("mapNoJob")
-			elseif s.near then t("arrived")
+			elseif s.near then if action
+					and action ~= ""
+					and action ~= actionKey
+				then action
+				else t("arrived")
 			elseif d and current then string.format(
 				t("routeDistance"),
 				math.ceil(remaining or (Vector3.new(d[1], d[2], d[3]) - current.Position).Magnitude)
