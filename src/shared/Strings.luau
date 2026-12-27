@@ -962,15 +962,15 @@ ru["guidePainting"] = "Заказы на покраску"
 en["guideWorkshop"] = "Find the assembly desk"
 ru["guideWorkshop"] = "К столу сборки"
 en["guidePaintingChoice"], ru["guidePaintingChoice"] =
-	"Compare jobs and rewards", "Сравни заказы и награды"
+	"Paint a new wall", "Покрась\nновую стену"
 en["guideWorkshopChoice"], ru["guideWorkshopChoice"] =
-	"Build a stool at home", "Собери табурет дома"
+	"Build and test\na stool", "Собери и проверь\nтабурет"
 en["guideCourier"], ru["guideCourier"] = "Parcel delivery", "Доставка посылки"
 en["guideCourierChoice"], ru["guideCourierChoice"] =
-	"Take a parcel to a neighbor", "Отвези посылку соседу"
+	"Deliver by bike", "Вези посылку\nна велосипеде"
 en["guideRepair"], ru["guideRepair"] = "Door repair", "Ремонт двери"
 en["guideRepairChoice"], ru["guideRepairChoice"] =
-	"Diagnose and fix the door", "Найди причину и почини дверь"
+	"Find the fault\nand test the door", "Найди поломку\nи проверь дверь"
 en["guideReviewSteps"], ru["guideReviewSteps"] =
 	"Review the tutorial", "Посмотреть обучение"
 en["guideActivityUnavailable"], ru["guideActivityUnavailable"] =

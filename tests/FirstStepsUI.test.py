@@ -135,6 +135,11 @@ local specs={
  {"Courier","guideCourier","guideCourierChoice"},
  {"Repair","guideRepair","guideRepairChoice"}
 }
+-- Independent first-activity copy contract; this bounds text, not engine glyph widths.
+local firstCaptions={
+ en={"Paint a new wall","Build and test\\na stool","Deliver by bike","Find the fault\\nand test the door"},
+ ru={"Покрась\\nновую стену","Собери и проверь\\nтабурет","Вези посылку\\nна велосипеде","Найди поломку\\nи проверь дверь"},
+}
 for _,language in {"en","ru"} do
  locale=language
  assert(draw()==196 and #targets==0,"Decorating must not navigate/activate")
@@ -145,6 +150,13 @@ for _,language in {"en","ru"} do
   local badge,title,caption=child(b,"ProfessionBadge"),child(b,"ProfessionTitle"),child(b,"ProfessionCaption")
   assert(b.Selectable and b.SelectionOrder==i)
   assert(title.Text==t(sp[2]) and caption.Text==t(sp[3]) and b.Text==title.Text.."\\n"..caption.Text)
+  assert(caption.Text==firstCaptions[language][i],"Expected the actual first activity")
+  local lines=string.split(caption.Text,"\\n")
+  assert(#lines>=1 and #lines<=2,"Activity text uses more than two authored lines")
+  for _,line in lines do
+   local length=utf8.len(line)
+   assert(length and length>0 and length<=17,"Activity line exceeds compact copy budget")
+  end
   assert(b.TextTransparency==1 and title.TextWrapped and caption.TextWrapped and title.TextScaled)
   local constraint=child(title,"UITextSizeConstraint")
   assert(constraint.MinTextSize==12 and constraint.MaxTextSize==14 and caption.TextSize==12)
@@ -170,7 +182,8 @@ for _,language in {"en","ru"} do
    assert(w>=44 and h>=44 and panelH-170>=h)
    local bx,by,bw,bh=bounds(badge,w,h)
    local tx,ty,tw,th=bounds(title,w,h)
-   local _,cy=bounds(caption,w,h)
+   local _,cy,cw,ch=bounds(caption,w,h)
+   assert(cw>=116 and ch==28,"Caption lost the two-line area at minimum width")
    assert(bx+bw<tx and by+bh<cy and ty+th<cy and tw>=89)
    for j=i+1,#specs do
     local xx,yy,ww,hh=bounds(buttons[specs[j][1]],panelW,196)
