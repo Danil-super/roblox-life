@@ -3,6 +3,7 @@
 import copy
 import json
 from pathlib import Path
+import subprocess
 import sys
 import unittest
 from unittest.mock import patch
@@ -150,6 +151,109 @@ class LocalQA(unittest.TestCase):
             qa.observe(report, 20)
         self.assertEqual(report["status"], "partial")
         self.assertEqual(report["milestones"], [{"step": "ready", "seconds": 0}])
+
+    def test_paint_observer_requires_one_confirmed_new_stroke(self):
+        harness = r"""
+local connections = {}
+local chosen = "Painting"
+local progress = 4
+local callback
+local fired = {}
+local function emit(kind)
+    table.insert(fired, kind)
+end
+local game = {ReplicatedStorage={JobState={OnClientEvent={Connect=function(_, f)
+    callback = f
+    return {}
+end}}}}
+""" + studio_local_qa.PAINT_WORK_OBSERVER + r"""
+local defaults = {available=true,jobId="one",workId="first",contractId="paint-mint-v1",
+    surfaceIndex=1,checkpointSaved=false,touchingUp=false,count=0,sequence=0}
+local function send(phase, changes)
+    local s=table.clone(defaults)
+    s.phase=phase
+    for k,v in changes or {} do s[k]=v end
+    callback(s)
+end
+send("Inspect")
+send("Painting")
+send("Painting",{count=1,sequence=1})
+progress=5
+chosen="Workshop"
+send("Inspect")
+send("Painting")
+send("Painting",{count=1,sequence=1})
+chosen="Painting"
+send("Painting",{count=1,sequence=1})
+send("Inspect",{contractId="paint-nook-v1"})
+send("Painting")
+send("Painting",{count=1,sequence=1})
+send("Inspect")
+send("Painting",{count=1,sequence=1})
+send("Painting")
+send("Offer")
+send("Painting",{count=1,sequence=1})
+send("Inspect")
+send("Painting",{sequence=1})
+send("Painting",{count=1,sequence=1})
+send("Painting",{count=1,sequence=2,error="TooFar"})
+send("Painting",{count=1,sequence=2,checkpointSaved=true})
+send("Painting",{count=1,sequence=2,touchingUp=true})
+send("Painting",{count=1,sequence=2,available=false})
+send("Painting",{count=1,sequence=2,jobId="two"})
+send("Painting",{count=1,sequence=2,workId="old"})
+send("Painting",{count=1,sequence=2,surfaceIndex=2})
+send("Painting",{count=1.5,sequence=2})
+send("Painting",{count="1",sequence=2})
+assert(#fired==0,"A choice, stale snapshot, cancellation or rejected stroke was counted")
+send("Painting",{count=1,sequence=2})
+send("Painting",{count=2,sequence=3})
+assert(#fired==1 and fired[1]=="first_paint_work","Expected one confirmed event")
+assert(#connections==1,"Observer must clean up through the existing connection list")
+"""
+        binary = ROOT / ".tools/bin/luau"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "paint-observer.luau"
+            path.write_text(harness)
+            subprocess.run([str(binary) if binary.is_file() else "luau", str(path)], check=True)
+
+    def test_optional_paint_evidence_is_scoped_and_sanitized(self):
+        entries = [{"step": name, "seconds": i} for i, name in enumerate(studio_local_qa.MILESTONES)]
+        entries[-1]["choice"] = "Painting"
+        valid = dict(event="first_session", schema=1, trace="mine", step="first_paint_work",
+                     seconds=10, jobId="private", userId=23)
+        output = json.dumps([valid | {"trace": "old"}, valid | {"seconds": 2},
+                             valid | {"seconds": True}, valid, valid | {"seconds": 12}])
+        evidence = studio_local_qa.first_session_paint_work(output, "mine", entries)
+        self.assertEqual(evidence, {"seconds": 10})
+        self.assertIsNone(studio_local_qa.first_session_paint_work(output, "mine", entries[:-1]))
+        entries[-1]["choice"] = "Repair"
+        self.assertIsNone(studio_local_qa.first_session_paint_work(output, "mine", entries))
+
+    def test_paint_mode_waits_past_choice_and_preserves_a_complete_onboarding(self):
+        entries = [{"step": name, "seconds": i} for i, name in enumerate(studio_local_qa.MILESTONES)]
+        entries[-1]["choice"] = "Painting"
+
+        class Fake:
+            def __init__(self, outputs):
+                self.outputs = iter(outputs)
+            def tool(self, name, args):
+                if name != "get_console_output":
+                    raise AssertionError(name)
+                return next(self.outputs)
+
+        event = json.dumps(dict(event="first_session", schema=1, trace="mine",
+                                step="first_paint_work", seconds=110))
+        for outputs, states, expected in ((["", event], ["Play"], {"seconds": 110}),
+                                          ([""], ["Edit"], None)):
+            qa = studio_local_qa.FirstSessionQA(Fake(outputs), "one")
+            qa.token, qa.paint_work = "mine", True
+            report = {"milestones": entries, "paintingWork": None}
+            with patch.object(studio_local_qa, "operate", side_effect=states), patch.object(studio_local_qa.time, "sleep"):
+                qa.observe(report, 20)
+            self.assertEqual(report["status"], "recorded")
+            self.assertEqual(report["paintingWork"], expected)
+            self.assertEqual(len(report["milestones"]), 6)
 
     def test_ctrl_c_keeps_the_observation_separate_from_automation(self):
         class FakeObserver:

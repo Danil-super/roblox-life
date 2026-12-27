@@ -20,6 +20,36 @@ MILESTONE_LABELS = ("Начало", "Заказ принят", "Выплата �
                     "Предмет установлен", "Следующее занятие выбрано")
 
 
+# Optional local evidence: JobService sends confirmed work snapshots via JobState.
+# Match a newly inspected job and its first surface, not a restored checkpoint.
+PAINT_WORK_OBSERVER = r'''local paintJob: string? = nil
+local paintWork: string? = nil
+local zeroSeq: number? = nil
+local painted = false
+table.insert(connections,game.ReplicatedStorage.JobState.OnClientEvent:Connect(function(s)
+ if progress~=5 or chosen~="Painting" or painted or s.available~=true or s.error~=nil then return end
+ if s.phase=="Offer" or s.phase=="Completed" then
+  paintJob,paintWork,zeroSeq=nil,nil,nil
+  return
+ end
+ if s.surfaceIndex~=1 or s.checkpointSaved~=false or s.touchingUp~=false
+  or type(s.contractId)~="string" or s.contractId=="" or s.contractId=="paint-nook-v1"
+  or type(s.jobId)~="string" or s.jobId=="" or type(s.workId)~="string" or s.workId=="" then return end
+ if s.phase=="Inspect" and s.count==0 and s.sequence==0 then
+  paintJob,paintWork,zeroSeq=s.jobId,s.workId,nil
+ elseif s.phase=="Painting" and s.jobId==paintJob and s.workId==paintWork
+  and type(s.count)=="number" and type(s.sequence)=="number"
+  and s.count%1==0 and s.sequence%1==0 and s.sequence>=0 then
+  if s.count==0 and (zeroSeq==nil or s.sequence>zeroSeq) then
+   zeroSeq=s.sequence
+  elseif s.count>0 and zeroSeq~=nil and s.sequence>zeroSeq then
+   painted=true;emit("first_paint_work")
+  end
+ end
+end))
+'''
+
+
 def validate_start(state: dict) -> None:
     expected = {"ready": True, "preview": True, "dollars": 0, "xp": 0, "step": "INTRO", "building": False}
     if any(type(state.get(key)) is not type(value) or state[key] != value for key, value in expected.items()):
@@ -316,7 +346,20 @@ def first_session_milestones(raw: str, trace: str, previous: list[dict] | None =
     return milestones
 
 
+
+def first_session_paint_work(raw: str, trace: str, milestones: list[dict]) -> dict | None:
+    if len(milestones) != len(MILESTONES) or milestones[-1].get("choice") != "Painting":
+        return None
+    for event in diagnostic_batches(raw, "first_session"):
+        seconds = event.get("seconds")
+        if (event.get("trace") == trace and event.get("step") == "first_paint_work"
+                and type(seconds) is int and seconds >= milestones[-1]["seconds"]):
+            return {"seconds": seconds}
+    return None
+
+
 class FirstSessionQA(LocalQA):
+    paint_work = False
     def begin(self) -> None:
         self.verify_start()
         self.lua('assert(#game.Players:GetPlayers()==1,"Observation requires solo Play")', "Server")
@@ -354,9 +397,10 @@ table.insert(connections,game.ReplicatedStorage.HomeState.OnClientEvent:Connect(
   end
  end
 end))
+local chosen: string? = nil
 local function chose(choice: string)
  if progress==4 then
-  progress=5;emit("choice",nil,choice)
+  chosen=choice;progress=5;emit("choice",nil,choice)
  end
 end
 table.insert(connections,h:GetAttributeChangedSignal("TravelState"):Connect(function()
@@ -375,7 +419,7 @@ local function observePanel(name: string,choice: string)
 end
 observePanel("JobsPanel","Painting")
 observePanel("RoomPlanPanel","Room")
-emit("ready")
+''' + (PAINT_WORK_OBSERVER if self.paint_work else "") + '''emit("ready")
 return "First-session observer attached"''')
         self.note("Наблюдение началось. Управление у участника.")
 
@@ -388,11 +432,19 @@ return "First-session observer attached"''')
                 for index in range(len(report["milestones"]), len(events)):
                     self.note(f"{MILESTONE_LABELS[index]} · {events[index]['seconds']} сек")
                 report["milestones"] = events
-            if len(report["milestones"]) == len(MILESTONES):
+            complete = len(events) == len(MILESTONES)
+            waiting_for_paint = self.paint_work and complete and events[-1]["choice"] == "Painting"
+            if waiting_for_paint:
+                evidence = first_session_paint_work(raw, self.token, events)
+                if evidence:
+                    report["paintingWork"] = evidence
+                    self.note(f"Первый мазок подтверждён сервером · {evidence['seconds']} сек")
+                    waiting_for_paint = False
+            if complete and not waiting_for_paint:
                 report["status"] = "recorded"
                 return
             if time.monotonic() >= deadline or operate(self.client, "status", self.studio_id) == "Edit":
-                report["status"] = "partial"
+                report["status"] = "recorded" if complete else "partial"
                 return
             time.sleep(2)
 
@@ -407,8 +459,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--studio-id", required=True)
     parser.add_argument("--observe", action="store_true", help="Record a human-controlled first session")
+    parser.add_argument("--observe-paint-work", action="store_true",
+                        help="After a voluntary Painting choice, wait for the first confirmed stroke")
     parser.add_argument("--seconds", type=int, default=1200, help="Observation time limit")
     args = parser.parse_args()
+    if args.observe_paint_work and not args.observe:
+        parser.error("--observe-paint-work requires --observe")
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
     client, qa = None, None
@@ -417,9 +473,13 @@ def main() -> None:
     report = {"schema": 1, "status": "failed", "steps": [], "startedAt": datetime.now(timezone.utc).isoformat()}
     if args.observe:
         report.update(mode="observation", milestones=[])
+        if args.observe_paint_work:
+            report["paintingWork"] = None
     try:
         client = StudioRpc()
         qa = FirstSessionQA(client, args.studio_id) if args.observe else LocalQA(client, args.studio_id)
+        if args.observe_paint_work:
+            qa.paint_work = True
         report["steps"] = qa.steps
         qa.begin()
         if args.observe:
