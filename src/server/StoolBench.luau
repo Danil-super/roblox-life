@@ -218,22 +218,22 @@ function Bench.create(desk: BasePart, kit: string?): View
 	local guide: Highlight? = nil
 	result.draw = function(step, unlocked, pressed, guideFirstJoint)
 		local point = draw(step, unlocked, pressed)
-		local part = if not guideFirstJoint
+		local guidePart = if not guideFirstJoint
 			then nil
 			elseif step == 3 then legs[1]
 			elseif step == 4 then sockets[1]
 			else nil
-		if part then
+		if guidePart then
 			if not guide then
 				local outline = Instance.new("Highlight")
 				outline.Name = "FirstJointGuide"
 				outline.DepthMode = Enum.HighlightDepthMode.Occluded
 				outline.FillTransparency = 1
 				outline.OutlineColor = Color3.fromRGB(255, 242, 206)
-				outline.Adornee, outline.Parent = part, model
+				outline.Adornee, outline.Parent = guidePart, model
 				guide = outline
 			else
-				guide.Adornee = part
+				guide.Adornee = guidePart
 			end
 		elseif guide then
 			guide:Destroy()
