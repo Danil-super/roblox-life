@@ -9,7 +9,7 @@ export type API = {
 local Controller = {}
 function Controller.start(
 	base: BasePart,
-	spec: { width: number, depth: number },
+	spec: { width: number, depth: number, bay: { x: number, z: number }? },
 	layout: Layout.Plan,
 	language: () -> string
 ): API
@@ -36,6 +36,20 @@ function Controller.start(
 			Enum.Material.SmoothPlastic, Enum.SurfaceType.Smooth, Enum.SurfaceType.Smooth
 		p.Color, p.Transparency, p.Parent = color, alpha, root
 		return p
+	end
+	local bay = spec.bay
+	if bay then
+		for _, side in { -1, 1 } do
+			part(
+				"ConstructionBay",
+				side * bay.x,
+				bay.z,
+				spec.width,
+				spec.depth,
+				Color3.fromRGB(92, 188, 185),
+				0.60
+			)
+		end
 	end
 	local grid: { Part } = {}
 	for x = -15, 15 do

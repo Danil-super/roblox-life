@@ -5,15 +5,20 @@ local Controller = {}
 function Controller.start(screen: ScreenGui): ()
 	local names: { [string]: boolean } = {
 		HomePanel = true,
+		CareerPanel = true,
 		JobsPanel = true,
 		MapPanel = true,
 		ResultsPanel = true,
+		NookResultPanel = true,
 		ShopPanel = true,
 		InventoryPanel = true,
 		PaintToolbar = true,
 		BuildToolbar = true,
 		ProfilePanel = true,
 		RoomPlanPanel = true,
+		VisitPanel = true,
+		GiftPanel = true,
+		TeamPanel = true,
 		ClientPanel = true,
 		GuidePanel = true,
 		AbandonPanel = true,
@@ -40,14 +45,14 @@ function Controller.start(screen: ScreenGui): ()
 		if stopped then
 			return
 		end
-		local modal, painting = false, false
+		local modal, working = false, false
 		for _, panel in panels do
 			if screen.Enabled and panel.Visible then
 				modal = true
-				painting = painting or panel.Name == "PaintToolbar"
+				working = working or panel.Name == "PaintToolbar" or panel.Name == "BuildToolbar"
 			end
 		end
-		if painting then
+		if working then
 			if previousChat == nil then
 				previousChat = StarterGui:GetCoreGuiEnabled(Enum.CoreGuiType.Chat)
 				StarterGui:SetCoreGuiEnabled(Enum.CoreGuiType.Chat, false)

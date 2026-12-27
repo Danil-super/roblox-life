@@ -26,10 +26,13 @@ local Instance={new=function(kind)
  end
  return n
 end}
-local Vector3={new=function(x,y,z)return{X=x,Y=y,Z=z}end}
+local vecMeta={}
+local Vector3={new=function(x,y,z)return setmetatable({X=x,Y=y,Z=z},vecMeta)end}
+vecMeta.__mul=function(v,n)return Vector3.new(v.X*n,v.Y*n,v.Z*n)end
+vecMeta.__add=function(a,b)return Vector3.new(a.X+b.X,a.Y+b.Y,a.Z+b.Z)end
 local CFrame={}
 local meta={__mul=function(a,b)return setmetatable({X=a.X+b.X,Y=a.Y+b.Y,Z=a.Z+b.Z},getmetatable(a))end}
-function CFrame.new(x,y,z)return setmetatable({X=x or 0,Y=y or 0,Z=z or 0},meta)end
+function CFrame.new(x,y,z)if type(x)=="table" then return CFrame.new(x.X,x.Y,x.Z) end;return setmetatable({X=x or 0,Y=y or 0,Z=z or 0},meta)end
 function CFrame.Angles()return CFrame.new()end
 function CFrame.lookAt(from)return CFrame.new(from.X,from.Y,from.Z)end
 local UDim2={fromOffset=function(x,y)return{x=x,y=y}end,new=function(xs,xo,ys,yo)return{xs=xs,xo=xo,ys=ys,yo=yo}end}
@@ -86,6 +89,13 @@ local otherParent=Instance.new("Frame");local other=Scene.start(otherParent);oth
 root:Destroy();count=#pool;api.render(receipt,"old")
 assert(#pool==count and alive("WorldModel")==2,"Destroyed renderer resurrected or removed another preview")
 otherParent:Destroy();parent:Destroy();assert(alive()==0,"Destroy HUD leaked viewport objects")
+local frame=Instance.new("Frame");local project=Scene.start(frame)
+local proof={operationId="project:reading-nook-v1",sizes={{width=6,height=6}},primaryColorId="mint",finish={columns=12,rows=8,masks={string.rep("1",80)..string.rep("0",16)}}}
+local pieces={{name="ShelfBoard",position=Vector3.new(.1,.5,.7),size=Vector3.new(2.55,.16,1.08),color="wood"}}
+project.render(proof,"",pieces);local compare=child(frame,"Comparison")
+local bare=child(child(compare,"Before"),"Room");local fitted=child(child(compare,"After"),"Room")
+assert(#bare:GetChildren()==2 and child(fitted,"ShelfBoard").Color=="wood" and child(fitted,"Paint1_6_0"),"Before/after snapshot lost accepted finish or shelf")
+project.render(nil,"");assert(alive("WorldModel")==0,"Closed review retained a model");frame:Destroy()
 print("PASS PaintResultScene: real renderer, masks/colours, <=118 objects, cache, legacy, isolation, close and destroy")
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:

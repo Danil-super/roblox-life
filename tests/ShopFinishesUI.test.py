@@ -6,6 +6,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / "src/client/HomeController.luau").read_text()
+helper_start = source.index("\tlocal function firstProduct(")
+shop_catalog = source[helper_start:source.index("\n\tlocal function t(", helper_start)]
 start = source.index("\tlocal function buy(")
 body = source[start:source.index("\n\tlocal function storeItem(", start)]
 header = r'''
@@ -64,8 +66,14 @@ refresh()
 local card, controls = plant()
 local count=0
 for _,c in shopBody.children do count+=1 end
-assert(count==8 and shopBody.CanvasSize.YO==8*164+3*52,"Variants became duplicate cards or changed scroll layout")
+assert(count==9 and shopBody.CanvasSize.YO==9*164+3*52,"Variants became duplicate cards or changed scroll layout")
 assert(card.preview==productId and controls.Buy.Active and controls.Price.Text=="$180")
+assert(shopBody.children["oak-divider-v1"] and card.offset>0,"Shop lost a base product or normal order")
+state.onboarding="BUY";refresh();card,controls=plant()
+assert(card.offset==0 and shopBody.children["side-table-v1"].offset>0 and state.catalog[1].id=="side-table-v1",
+    "First plant was not visible at the top or ordering changed the authoritative catalogue")
+state.onboarding="DONE";refresh();card,controls=plant()
+assert(card.offset>0 and shopBody.children["side-table-v1"].offset==0,"First purchase changed regular catalogue order")
 assert(controls.FinishOriginal.Text=="✓ Original" and controls.FinishLagoon.Text=="Lagoon")
 for _,width in {280, 320, 600} do
     for _,name in {"FinishOriginal","FinishCoral","FinishLagoon"} do
@@ -100,10 +108,10 @@ controls.FinishLagoon.click();controls.Buy.click()
 assert(card.preview==Finishes.options[productId].Lagoon and #sent==2,"Remote catalogue allowed a purchase")
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
-    script.write(header + body + "\n" + checks)
+    script.write(header + shop_catalog + body + "\n" + checks)
     script.flush()
     subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
-print("PASS ShopFinishesUI: eight cards, EN/RU, 44px targets, live preview, exact pending SKU and retry")
+print("PASS ShopFinishesUI: nine cards, first purchase, EN/RU, 44px targets, live preview, exact pending SKU and retry")
 
 start = source.index("\tlocal function thumbnail(")
 thumbnail = source[start:source.index("\n\tlocal function row(", start)]

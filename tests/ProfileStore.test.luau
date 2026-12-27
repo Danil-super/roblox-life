@@ -2,6 +2,7 @@
 local Profile = require("../src/server/Domain/Profile")
 local Store = require("../src/server/Domain/ProfileStore")
 local Economy = require("../src/server/Domain/Economy")
+local Furniture = require("../src/server/Domain/Furniture")
 local passed = 0
 local function test(name: string, run: () -> ()): ()
 	run()
@@ -60,6 +61,116 @@ test("load atomically creates and exclusively locks a fresh profile", function()
 		(first.read() :: Profile.Profile).wallet.dollars == 0,
 		"Reads must return isolated copies"
 	)
+end)
+
+test("starter choice survives an unknown write, other rewards and reconnect", function()
+	for _, kind in { "Scooter", "Bike" } do
+		local f = fixture()
+		local session = f.new("first")
+		assert(session.load(), "Fresh profile could not load")
+		local legacy = Profile.new(1)
+		assert(
+			Economy.completeMove(legacy, 1, 100) and Profile.copy(legacy).starterVehicle == nil,
+			"Legacy profile lost its free choice"
+		)
+		assert(not Profile.chooseVehicle(legacy, "Van"), "Rental registered as starter vehicle")
+		f.after(true)
+		assert(not session.transact(function(p)
+			return Profile.chooseVehicle(p, kind)
+		end) and not session.read(), "Unknown write must hide unconfirmed gift")
+		f.after(false)
+		assert(session.retry(), "Retry failed")
+		local confirmed = session.read()
+		assert(
+			confirmed
+				and confirmed.starterVehicle == kind
+				and confirmed.wallet.dollars == 0
+				and confirmed.progression.xp == 0,
+			"Free selection changed balance or profession"
+		)
+		assert(
+			not Profile.chooseVehicle(confirmed, if kind == "Bike" then "Scooter" else "Bike"),
+			"Second choice replaced gift"
+		)
+		assert(
+			session.transact(function(p)
+				return Economy.completeMove(p, 1, 101)
+			end),
+			"Move failed after initial choice"
+		)
+		assert(session.close(), "Release failed")
+		local nextSession = f.new("next")
+		assert(nextSession.load(), "Reconnect failed")
+		local reopened = nextSession.read()
+		assert(
+			reopened
+				and reopened.schemaVersion == 10
+				and reopened.starterVehicle == kind
+				and reopened.movesCompleted == 1
+				and reopened.wallet.dollars == 120,
+			"Move downgraded choice or granted twice"
+		)
+		local bad = table.clone(reopened)
+		bad.starterVehicle = nil
+		assert(not Profile.decode(bad, 1), "Missing gift accepted")
+	end
+end)
+
+test("reading nook remembers delivery across uncertain writes and new servers", function()
+	local f = fixture()
+	local session = f.new("site-a")
+	assert(session.load(), "Missing fresh profile")
+	assert(not session.transact(function(p)
+		return Profile.advanceRenovation(p, "Materials")
+	end), "Project before onboarding")
+	assert(
+		session.transact(function(p)
+			p.onboarding = { completed = true, step = "DONE" }
+			return true
+		end),
+		"Fixture setup failed"
+	)
+	assert(not session.transact(function(p)
+		return Profile.advanceRenovation(p, "Delivered")
+	end), "Skipped brief")
+	for i, stage in { "Materials", "Delivered" } do
+		local function change(p: Profile.Profile): boolean
+			return Profile.advanceRenovation(
+				p,
+				if stage == "Materials" then "Materials" else "Delivered"
+			)
+		end
+		f.after(true)
+		assert(
+			not session.transact(change) and session.read() == nil,
+			"Unknown response treated as success"
+		)
+		f.after(false)
+		assert(session.retry() and session.close(), "Could not reconcile checkpoint")
+		session = f.new("site-" .. tostring(i))
+		assert(session.load(), "Missing reopened profile")
+		local saved = session.read()
+		assert(
+			saved
+				and saved.renovationStage == stage
+				and saved.wallet.dollars == 0
+				and saved.progression.xp == 0
+				and saved.schemaVersion == 11,
+			"Checkpoint or money changed"
+		)
+		assert(not session.transact(change), "Replay advanced checkpoint")
+		if i == 1 then
+			assert(
+				session.transact(function(p)
+					return Profile.chooseVehicle(p, "Bike")
+				end),
+				"Choice after brief failed"
+			)
+		else
+			assert(saved.starterVehicle == "Bike", "Starter choice lost")
+			assert(not Profile.advanceRenovation(saved, "Materials"), "Delivered project restarted")
+		end
+	end
 end)
 
 test("load failures stay closed and retry the same acquisition", function()
@@ -388,6 +499,43 @@ test("a committed outcome is acknowledged even when its guard later becomes fals
 		(session.read() :: Profile.Profile).wallet.dollars == 250,
 		"Committed reward must remain exactly once"
 	)
+end)
+
+test("fitted divider survives a lost write acknowledgment and a new session", function()
+	local f = fixture()
+	local session = f.new("owner")
+	assert(session.load(), "Load failed")
+	assert(
+		session.transact(function(p)
+			p.wallet.dollars = 250
+			p.onboarding = { step = "DONE", completed = true }
+			return Economy.purchase(p, "buy-divider", "oak-divider-v1", "divider", 1) ~= nil
+		end),
+		"Divider purchase failed"
+	)
+	assert(
+		session.transact(function(p)
+			local placed =
+				Furniture.place(p, "divider", { x = 9, z = 1, rotationY = 0, mode = "Grid" }, 0)
+			return placed
+		end),
+		"Placement failed"
+	)
+	local function fit(p: Profile.Profile): boolean
+		return Profile.fitDividerDoor(p, "divider", true, 1)
+	end
+	f.after(true)
+	assert(not session.transact(fit) and session.read() == nil, "Unconfirmed installation leaked")
+	f.after(false)
+	assert(session.retry() and session.close(), "Could not reconcile and release profile")
+	local returning = f.new("returning")
+	assert(returning.load(), "Rejoin failed")
+	local p = returning.read()
+	assert(
+		p and p.inventory.divider.doorFitted and p.housing.revision == 2 and p.wallet.dollars == 30,
+		"Rejoin lost fitted door or changed its cost"
+	)
+	assert(not returning.transact(fit), "Stale installation repeated after rejoin")
 end)
 
 print(string.format("%d profile store tests passed", passed))

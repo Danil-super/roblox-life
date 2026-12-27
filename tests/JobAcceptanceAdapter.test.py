@@ -11,6 +11,7 @@ header='''
 local Profile=require("../src/server/Domain/Profile")
 local Jobs=require("../src/server/Domain/Jobs")
 local EconomyConfig=require("../src/server/Domain/EconomyConfig")
+local Economy=require("../src/server/Domain/Economy")
 local p=Profile.new(1)
 local player,ctx={},{saving=false}
 local serial,writes,ensures=0,0,0
@@ -48,6 +49,15 @@ assert(p.wallet.dollars==0 and p.progression.paintingXP==0)
 p=Profile.new(2);drift=true
 request({jobId="",requestId="race",offerId="paint-tutorial-v1"})
 assert(p.jobs.active.id=="concurrent-job"and p.jobs.issuedSequence==1 and writes==2,"Transaction ignored newer baseline")
+p=Profile.new(8);p.onboarding={step="DONE",completed=true};p.progression.paintingXP=50
+local picked
+for _, offer in Jobs.offers(p) do if offer.rotating then picked=offer.id end end
+request({jobId="",requestId="local-current",offerId=picked})
+assert(p.jobs.active.templateId==picked and writes==3,"Current rotating offer did not reach transaction")
+p.jobs.active.status="ReadyForInspection";assert(Economy.completeJob(p,p.jobs.active.id,1))
+request({jobId=p.jobs.active.id,requestId="local-old",offerId=picked})
+assert(writes==3 and sent[#sent].ack.error=="UnknownOffer","Rotated offer accepted after a paid finish")
+
 '''
 with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as file:
  file.write(header+branch+'\nend\n'+checks);file.flush()

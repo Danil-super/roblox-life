@@ -154,7 +154,8 @@ for _,locale in {"en","ru"}do
  end
  local duo={finish={columns=12,rows=8,masks={string.rep("1",96),string.rep("1",77)..string.rep("0",19)}}}
  renderQuality(duo,true)
- assert(resultQuality.Text==string.format(t("finishaccepted"),80).."\\n"..string.format(t("finishWalls"),100,80),"Weak wall hidden by average")
+ local scores=if locale=="en" then "Walls: 100% / 80% · weakest decides" else "Стены: 100% / 80% · по худшей"
+ assert(resultQuality.Text==string.format(t("finishaccepted"),80).."\\n"..scores,"Weak wall hidden by average")
  renderQuality({},true);assert(resultQuality.Text==t("resultAccepted"),"Legacy receipt invented grade")
 end
 '''

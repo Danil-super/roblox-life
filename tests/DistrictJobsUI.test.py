@@ -1,0 +1,198 @@
+"""Exercise the local Jobs directory with replicated stations, offers and changing rates."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+root = Path(__file__).resolve().parents[1]
+sites = (root / "src/client/DistrictSites.luau").read_text().split("\nreturn Sites")[0]
+ui = (root / "src/client/DistrictJobsController.luau").read_text()
+ui = ui[ui.index("local District ="):ui.rindex("\nreturn District")]
+fixture = """
+local Strings=require("../src/shared/Strings")
+local Config=require("../src/server/Domain/EconomyConfig")
+local nodes={}
+local Instance={new=function(kind)
+ local node={ClassName=kind,Visible=true,Active=true,attrs={}}
+ table.insert(nodes,node)
+ function node:IsA(k)return k==kind end
+ function node:GetChildren()local children={};for _,item in nodes do if item.Parent==self then table.insert(children,item) end end;return children end
+ function node:FindFirstChild(n)for _,item in self:GetChildren() do if item.Name==n then return item end end end
+ function node:GetAttribute(k)return self.attrs[k] end
+ function node:SetAttribute(k,v)self.attrs[k]=v end
+ function node:GetPropertyChangedSignal()return {Connect=function(_,cb)self.changed=cb end}end
+ node.Activated={Connect=function(_,cb)node.click=cb end}
+ return node
+end}
+local function child(parent,kind,name)local node=Instance.new(kind);node.Parent,node.Name=parent,name;return node end
+local UDim2={new=function()return {} end,fromScale=function()return {} end,fromOffset=function(x,y)return {X=x,Y=y} end}
+local Vector2={new=function()return {} end,zero={}}
+local Vector3={new=function(x,y,z)return {X=x,Y=y,Z=z} end}
+local Color3={fromRGB=function()return {} end}
+local Enum={Font={}}
+local workspace=Instance.new("Workspace")
+"""
+checks = """
+local homes=child(workspace,"Folder","Homes")
+local room=child(homes,"Model","Home_1");room.attrs.OwnerUserId=1
+local desk=child(room,"BasePart","Desk")
+local point=child(desk,"Attachment","WorkPoint")
+local bench=child(room,"Model","StoolBench");bench.attrs.Step=0
+local courier=child(room,"Folder","Courier");courier.attrs.RouteStage="Offer";courier.attrs.Address=104
+child(child(courier,"Part","Pickup"),"BasePart","Plate")
+local bike=child(courier,"Model","CargoBike");child(bike,"BasePart","Saddle");child(bike,"BasePart","Rack")
+local near=child(child(courier,"Part","Recipient"),"BasePart","Plate")
+local personal=child(child(room,"Folder","PersonalTransport"),"Model","PersonalRide");local privateRack=child(personal,"BasePart","Rack");local privateSeat=child(personal,"BasePart","Saddle")
+local moving=child(room,"Folder","Moving");moving.attrs.RouteStage="Offer";moving.attrs.Address=201
+child(child(moving,"Model","Pickup"),"BasePart","Plate");child(child(moving,"Model","Recipient"),"BasePart","Plate")
+local van=child(moving,"Model","CargoVan");child(van,"BasePart","Bay");child(van,"BasePart","Driver")
+local nook=child(room,"Folder","Renovation");local brief=child(nook,"BasePart","Brief");local kit=child(child(nook,"Part","Depot"),"BasePart","Plate");local mat=child(nook,"BasePart","Delivery");local shelfPoint=child(nook,"BasePart","ShelfPoint");shelfPoint.attrs.ActionKey="shelfLeft";nook.attrs.Phase="Offer"
+local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";door.attrs.OfferPay=65;child(door,"BasePart","WorkPoint")
+child(room,"BasePart","Lamp")
+local jobs=Instance.new("Frame");local heading=child(jobs,"TextLabel","Heading")
+local rates=Instance.new("RemoteEvent");local stateEvent=rates
+"""
+server = (root / "src/server/JobService.luau").read_text()
+rates = server[server.index("\tlocal minPay, maxPay"):server.index("\n\tlocal contexts:")]
+checks += "\nlocal EconomyConfig=Config\n" + rates + """
+moving.attrs.Rent=require("../src/server/Domain/MovingJob").rent;nook.attrs.OfferPay=Config.nookPay.dollars;moving.attrs.OfferPay=120;courier.attrs.OfferPay=45
+local player=Instance.new("Player");player.UserId=1;player.attrs.OnboardingStep="PLACE"
+local lang,ready,selected="en",true,{}
+local function t(k)return Strings.text(lang,k) end
+local render=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end)
+local open=jobs:FindFirstChild("District");local page=jobs:FindFirstChild("DistrictPage")
+local list=page:FindFirstChild("List");local function card(k)return list:FindFirstChild(k)end
+render();open.click();assert(not open.Visible and not page.Visible,"Directory opened before DONE")
+player.attrs.OnboardingStep="DONE";render();open.click();assert(page.Visible)
+local sort=page:FindFirstChild("Sort")
+local function order(expected)
+ for row,kind in expected do assert(card(kind).Position.Y==(row-1)*74,kind.." row "..row) end
+end
+order({"Workshop","Courier","Repair","Moving","Renovation"})
+sort.click();order({"Renovation","Moving","Repair","Workshop","Courier"})
+for _,locale in {"ru","en"} do
+ lang=locale;render()
+ assert(card("Moving").Text:find(string.format(t("districtMoveQuote"),201,150,30,120),1,true))
+ assert(card("Renovation").Text:find("$360",1,true) and sort.Text==t("offersByPay"))
+end
+moving.attrs.OfferPay=50;render();order({"Renovation","Repair","Workshop","Moving","Courier"})
+assert(card("Moving").Text:find(string.format(t("districtMoveQuote"),201,80,30,50),1,true),"Ranked by gross rental price")
+moving.attrs.OfferPay=120
+nook.attrs.Phase="Completed";render();order({"Moving","Repair","Workshop","Courier","Renovation"})
+assert(card("Renovation").Active and not card("Renovation").Text:find("$",1,true))
+moving.attrs.Rent=nil;render();order({"Repair","Workshop","Courier","Renovation","Moving"})
+assert(not card("Moving").Active);moving.attrs.Rent=30
+courier.attrs.OfferPay=65;render();order({"Moving","Courier","Repair","Workshop","Renovation"})
+courier.attrs.OfferPay=45;nook.attrs.Phase="Offer";sort.click();order({"Workshop","Courier","Repair","Moving","Renovation"})
+for _,locale in {"ru","en"} do
+ lang=locale;render()
+ for k,price in {Workshop="$55–$85",Repair="$65",Courier="$45",Moving="$120"} do
+  local b=card(k);assert(b.Active and string.find(b.Text,price,1,true) and string.find(b.Text,t("districtCard"..k),1,true))
+  b.click();assert(selected[#selected]==k)
+ end
+end
+for _,locale in {"ru","en"} do
+ lang=locale
+ for phase,expected in {Offer={brief,"nookAccept"},Collect={kit,"nookLift"},Carry={mat,"nookDeliver"},Delivered={mat,"nookStartPaint"},Busy={mat,"nookBusy"},Painting={mat,"nookPainting"},Painted={shelfPoint,"shelfLeft"},Furnished={brief,"nookSubmit"},Completed={brief,"nookReviewResult"}} do
+  nook.attrs.Phase=phase;render();local b=card("Renovation")
+  assert(Sites.station(room,"Renovation")==expected[1] and b.Active and b.Text:find(t(expected[2]),1,true),b.Text)
+  b.click();assert(selected[#selected]=="Renovation")
+ end
+end
+moving.attrs.Tall=true;moving.attrs.OfferPay=155
+for _,locale in {"en","ru"} do lang=locale;render();assert(card("Moving").Text:find("$155",1,true) and card("Moving").Text:find(t("moveWardrobe"),1,true)) end
+courier.attrs.Fragile=true;courier.attrs.OfferPay=65
+for _,locale in {"en","ru"} do lang=locale;render();assert(card("Courier").Text:find("$65",1,true) and card("Courier").Text:find(t("courierCeramics"),1,true)) end
+courier.attrs.SortRequired=true;courier.attrs.AcrossStreet=true;courier.attrs.Address=304
+for _,locale in {"en","ru"} do
+ lang=locale
+ for _,fragile in {false,true} do
+  courier.attrs.Fragile=fragile;courier.attrs.OfferPay=if fragile then 65 else 45
+  render();local b=card("Courier")
+  assert(b.Active and b.Text:find("№304",1,true) and b.Text:find("$"..courier.attrs.OfferPay,1,true) and b.Text:find(t(if fragile then "courierSortCeramics" else "courierSort"),1,true),b.Text)
+ end
+end
+courier.attrs.RouteStage="Ride";assert(Sites.station(room,"Courier")==nil,"Directed to wrong recipient before address replicated")
+local far=child(child(courier,"Model","AcrossRecipient"),"BasePart","Plate")
+for _,across in {true,false} do
+ courier.attrs.AcrossStreet=across
+ for _,stage in {"Ride","Unload","Handover"} do
+  courier.attrs.RouteStage=stage
+  local part,step,offset=Sites.station(room,"Courier")
+  local z=if across then (if stage=="Ride" then -6 else -2) else (if stage=="Ride" then 4 else 2)
+  assert(part==(if across then far else near) and step==stage and offset.Z==z)
+ end
+end
+courier.attrs.SortRequired=false;courier.attrs.Address=104;courier.attrs.RouteStage="Paid"
+door.attrs.Phase="Paid";door.attrs.OfferPay=100;door.attrs.Paired=true
+for _,locale in {"en","ru"} do lang=locale;render();assert(card("Repair").Text:find("$100",1,true) and card("Repair").Text:find(t("doorPairBrief"),1,true))end
+for _,locale in {"ru","en"} do
+ lang=locale
+ for phase,key in {Inspect="doorInspect",Diagnose="doorFindFault",Parts="doorSelectPart",Align="doorAlignMarks",Open="doorOpen",Close="doorClose",Submit="doorSubmit"}do
+  door.attrs.Phase=phase;render();local b=card("Repair");assert(b.Active and b.Text:find("$100",1,true) and b.Text:find(t(key),1,true));b.click();assert(selected[#selected]=="Repair")
+ end
+ bench.attrs.Step=3;bench.attrs.RouteAction="kitSelectPart";bench.attrs.Quote=70;render();assert(card("Workshop").Active and card("Workshop").Text:find(t("kitSelectPart"),1,true) and card("Workshop").Text:find("$70",1,true))
+ bench.attrs.Quote=55;render();assert(card("Workshop").Text:find("$55",1,true))
+end
+door.attrs.Phase="Paid";bench.attrs.Step=0;bench.attrs.RouteAction=nil;bench.attrs.Quote=nil
+local count=#selected
+for _,locale in {"en","ru"} do
+ lang=locale
+ for stage,action in {Tilt="moveTilt",Rent="moveSelect",Pickup="movePickup",Carry="moveLoad",Secure="moveSecure",Mount="moveDrive",Ride="moveRide",Unload="moveUnload",Handover="moveSubmit"} do
+  moving.attrs.RouteStage=stage;render();local b=card("Moving")
+  assert(b.Active and b.Text:find(t(action),1,true) and b.Text:find("№201",1,true));b.click();assert(selected[#selected]=="Moving")
+ end
+ for stage,target in {OwnCarry=privateRack,OwnMount=privateSeat} do
+  courier.attrs.RouteStage=stage;render();assert(Sites.station(room,"Courier")==target and card("Courier").Active,"Route pointed to fleet vehicle")
+ end
+ for stage,action in {Sort="courierSort",Pack="courierPack",Pickup="courierPickup",Carry="courierStrap",Mount="courierMount",Ride="courierPedal",Unload="courierUnload",Handover="courierSubmit"} do
+  courier.attrs.RouteStage=stage;render();local b=card("Courier")
+  assert(b.Active and b.Text:find(t(action),1,true) and b.Text:find("№104",1,true));b.click();assert(selected[#selected]=="Courier")
+ end
+end
+count=#selected
+courier.attrs.RouteStage="unknown";card("Courier").click();render();assert(not card("Courier").Active)
+assert(not card("Lamp").Active and card("Lamp").Text:find(t("lampUnlock"),1,true),"Lamp opened before a door was paid")
+local lamp=child(room,"Model","LampBench");local lampPoint=child(lamp,"BasePart","WorkPoint")
+lamp.attrs.OfferPay=90;lamp.attrs.Phase="Offer";render()
+assert(card("Lamp").Active and card("Lamp").Text:find("$90",1,true) and Sites.station(room,"Lamp")==lampPoint)
+lamp.attrs.Phase="High";lamp.attrs.RouteAction="lampHigh";render()
+assert(card("Lamp").Text:find(t("lampHigh"),1,true))
+card("Lamp").click();assert(selected[#selected]=="Lamp")
+bench.attrs.CommissionKit="shelf";bench.attrs.CommissionQuote=88
+door.attrs.Paired=false;door.attrs.Precision=true;door.attrs.OfferPay=85;door.attrs.Phase="Offer"
+moving.attrs.RouteStage="Offer";moving.attrs.StrapsRequired=true;moving.attrs.OfferPay=145;moving.attrs.Tall=false
+for _,locale in {"en","ru"} do
+ lang=locale;render()
+ assert(card("Workshop").Text:find("$88",1,true) and card("Workshop").Text:find(t("assemblyCommission-shelf"),1,true))
+ assert(card("Repair").Text:find("$85",1,true) and card("Repair").Text:find(t("doorPrecisionBrief"),1,true))
+ assert(card("Moving").Text:find("$145",1,true) and card("Moving").Text:find(t("moveStrapsOrder"),1,true))
+end
+local studio=child(room,"Folder","Atelier")
+local sign=child(studio,"BasePart","Brief")
+local workPoint=child(studio,"BasePart","WorkPoint");workPoint.attrs.ActionKey="atelierFitSupplies"
+local depot=child(child(studio,"BasePart","Depot"),"BasePart","Plate")
+local delivery=child(studio,"BasePart","Delivery")
+studio.attrs.OfferPay=325
+for _,locale in {"en","ru"} do
+ lang=locale
+ for stage,info in {Offer={sign,"atelierAccept"},Assemble={workPoint,"atelierFitSupplies"},Pack={depot,"atelierPack"},Pickup={depot,"atelierLift"},Carry={delivery,"atelierStock"},Ready={sign,"atelierSubmit"},Completed={sign,"atelierReview"}} do
+  studio.attrs.Phase=stage;render();local b=card("Atelier")
+  assert(Sites.station(room,"Atelier")==info[1] and b.Active and b.Text:find(t(info[2]),1,true),b.Text)
+  assert((b.Text:find("$325",1,true)~=nil)==(stage~="Completed"),b.Text)
+  b.click();assert(selected[#selected]=="Atelier")
+ end
+end
+count=#selected
+room.attrs.OwnerUserId=9;card("Repair").click();render();assert(not card("Repair").Active)
+room.attrs.OwnerUserId=1;door.attrs.OfferPay=nil;card("Repair").click();assert(#selected==count)
+bench.attrs.Step=1;render();assert(not card("Workshop").Active)
+local prompt=child(point,"ProximityPrompt","StoolAction");prompt.attrs.ActionKey="kitAccept";render();assert(card("Workshop").Active)
+ready=false;card("Workshop").click();render();assert(not page.Visible and #selected==count)
+ready=true;render();open.click();page:FindFirstChild("Back").click();card("Workshop").click();assert(#selected==count)
+open.click();jobs.Visible=false;jobs.changed();assert(not page.Visible)
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
+    script.write(fixture + sites + "\n" + ui + "\n" + checks)
+    script.flush()
+    subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
+print("PASS district Jobs: native station availability, configured pay, local routes, EN/RU and stale clicks")

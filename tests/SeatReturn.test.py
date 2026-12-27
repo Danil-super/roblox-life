@@ -5,9 +5,10 @@ import subprocess
 import tempfile
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / "src/server/World.luau").read_text()
-body = source[source.index("function World.returnHome"):source.index("function World.isIntruding")]
+body = source[source.index("function World.moveCharacter"):source.index("function World.guestHome")] + source[source.index("function World.returnHome"):source.index("local function inside")]
 header = '''
 local World={}
+function World.forgetVisit() end
 local removed,moved,held,restored=0,0,0,0
 local deferred={}
 local task={delay=function(_,fn)table.insert(deferred,fn)end}

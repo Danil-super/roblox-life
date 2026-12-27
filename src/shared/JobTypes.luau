@@ -16,6 +16,7 @@ export type Result = {
 	finish: PaintFinish.Data?,
 }
 export type Offer = {
+	rotating: boolean?,
 	perfectBonus: number?,
 	clientKey: string?,
 	id: string,
@@ -60,6 +61,7 @@ export type Snapshot = {
 	contractId: string?,
 	requiredColorId: string?,
 	toolId: string?,
+	proRoller: { buy: number, rent: number, access: boolean, dollars: number }?,
 	clientKey: string?,
 	canTalk: boolean?,
 	conversation: ClientDialogue.Dialogue?,

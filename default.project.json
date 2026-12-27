@@ -21,10 +21,22 @@
       "JobCommand": {
         "$className": "RemoteEvent"
       },
+      "NookReview": {
+        "$className": "RemoteEvent"
+      },
       "JobState": {
         "$className": "RemoteEvent"
       },
       "HomeCommand": {
+        "$className": "RemoteEvent"
+      },
+      "VisitCommand": {
+        "$className": "RemoteEvent"
+      },
+      "GiftCommand": {
+        "$className": "RemoteEvent"
+      },
+      "TeamCommand": {
         "$className": "RemoteEvent"
       },
       "HomeState": {

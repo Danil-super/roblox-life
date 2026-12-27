@@ -91,7 +91,7 @@ a=s.index('\t\titem = owned',s.index('\tlocal function enter('));b=s.index('\n\t
 entry=s[a:b]
 probe=r'''
 local item,snapshot,ghost,floor,active,deathConnection,pinned,mouseHeld,mode,waiting,sequence,sentSequence,x,z,rotation
-local created,base,s={},{},{}
+local created,base,s,spec,bay={},{},{},{},nil
 local humanoid={Died={Once=function()return {}end}}
 local screen={SetAttribute=function(_,name,v)assert(name=="Building"and v)end}
 local function stop()error("Unexpected exit")end

@@ -18,6 +18,7 @@ function Models.create(id: string): Model?
 		and baseId ~= "reading-chair-v1"
 		and baseId ~= "bookcase-v1"
 		and baseId ~= "cozy-sofa-v1"
+		and baseId ~= "oak-divider-v1"
 	then
 		return nil
 	end
@@ -112,6 +113,16 @@ function Models.create(id: string): Model?
 		seat.CFrame = CFrame.new(0, 1.4, 0.15) * CFrame.Angles(0, math.pi, 0)
 		seat.Anchored, seat.Disabled, seat.Transparency = true, true, 1
 		seat.CastShadow, seat.Parent = false, model
+	elseif baseId == "oak-divider-v1" then
+		local teal = Color3.fromRGB(70, 108, 103)
+		part("WidePanel", Vector3.new(4, 7.4, 0.38), Vector3.new(-3, 3.7, 0), teal)
+		part("NarrowPanel", Vector3.new(1.5, 7.4, 0.38), Vector3.new(4.25, 3.7, 0), teal)
+		part("Header", Vector3.new(10, 0.6, 0.54), Vector3.new(0, 7.7, 0), wood).Material =
+			Enum.Material.Wood
+		for _, x in { -4.85, -3.8, -2.75, -1.7, -1.15, 3.65, 4.85 } do
+			part("OakSlat", Vector3.new(0.18, 7.4, 0.48), Vector3.new(x, 3.7, 0), wood).Material =
+				Enum.Material.Wood
+		end
 	elseif baseId == "bookcase-v1" then
 		part("Back", Vector3.new(4, 6, 0.15), Vector3.new(0, 3, -0.675), wood)
 		for _, x in { -1.85, 1.85 } do

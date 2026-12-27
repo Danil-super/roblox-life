@@ -22,6 +22,15 @@ local contracts: {
 	},
 } =
 	{
+		["paint-nook-v1"] = {
+			titleKey = "districtCardRenovation",
+			briefKey = "nookStartPaint",
+			clientKey = "residentNina",
+			roomStyle = "intro",
+			colorId = "mint",
+			minXP = 0,
+			offered = false,
+		},
 		["paint-sunroom-v1"] = {
 			titleKey = "contractSunroom",
 			briefKey = "briefSunroom",
@@ -89,10 +98,70 @@ local contracts: {
 			offered = true,
 		},
 	}
+local neighborhood: { string } = {}
+local commissions = {
+	{
+		id = "paint-local-mila-v1",
+		title = "localMila",
+		brief = "localMilaBrief",
+		color = "rose",
+		client = "residentMila",
+		room = "mint",
+		pay = 270,
+	},
+	{
+		id = "paint-local-lev-v1",
+		title = "localLev",
+		brief = "localLevBrief",
+		color = "warm-white",
+		client = "residentLev",
+		room = "rose",
+		pay = 280,
+	},
+	{
+		id = "paint-local-nina-v1",
+		title = "localNina",
+		brief = "localNinaBrief",
+		color = "mint",
+		client = "residentNina",
+		room = "intro",
+		pay = 295,
+	},
+}
+local neighborhoodXP = 50
+for _, commission in commissions do
+	local id = commission.id
+	table.insert(neighborhood, id)
+	contracts[id] = {
+		titleKey = commission.title,
+		briefKey = commission.brief,
+		colorId = commission.color,
+		clientKey = commission.client,
+		roomStyle = commission.room,
+		minXP = neighborhoodXP,
+		offered = false,
+	}
+	rewards[id] = { dollars = commission.pay, xp = 65, reputation = 1 }
+end
 local catalog: {
-	[string]: { dollars: number, modelVersion: number, width: number, depth: number, height: number },
+	[string]: {
+		dollars: number,
+		modelVersion: number,
+		width: number,
+		depth: number,
+		height: number,
+		bay: { x: number, z: number }?,
+	},
 } =
 	{
+		["oak-divider-v1"] = {
+			dollars = 220,
+			modelVersion = 1,
+			width = 10,
+			depth = 4,
+			height = 8,
+			bay = { x = 9, z = 1 },
+		},
 		["cozy-sofa-v1"] = { dollars = 480, modelVersion = 1, width = 6, depth = 3.8, height = 3.5 },
 		["floor-easel-v1"] = {
 			dollars = 360,
@@ -127,6 +196,9 @@ for _, contract in contracts do
 	table.freeze(contract)
 end
 for _, item in catalog do
+	if item.bay then
+		table.freeze(item.bay)
+	end
 	table.freeze(item)
 end
 catalog["floor-plant-coral-v1"] = catalog["floor-plant-v1"]
@@ -135,8 +207,48 @@ catalog["reading-chair-coral-v1"] = catalog["reading-chair-v1"]
 catalog["reading-chair-lagoon-v1"] = catalog["reading-chair-v1"]
 catalog["cozy-sofa-coral-v1"] = catalog["cozy-sofa-v1"]
 catalog["cozy-sofa-lagoon-v1"] = catalog["cozy-sofa-v1"]
+local assemblyPay: { [string]: { dollars: number, cleanBonus: number, xp: number } } = {
+	stool = { dollars = 60, cleanBonus = 15, xp = 15 },
+	shelf = { dollars = 55, cleanBonus = 15, xp = 12 },
+	cabinet = { dollars = 70, cleanBonus = 15, xp = 16 },
+}
+for _, pay in assemblyPay do
+	table.freeze(pay)
+end
+local parcel = table.freeze({ dollars = 45, xp = 10, fragile = false })
+local ceramics = table.freeze({ dollars = 65, xp = 15, fragile = true })
 return table.freeze({
 	perfectTipPercent = 20,
+	neighborhood = table.freeze(neighborhood),
+	neighborhoodXP = neighborhoodXP,
+	proRoller = table.freeze({ xp = 210, buy = 360, rent = 45 }),
+	assemblyPay = table.freeze(assemblyPay),
+	assemblyCommission = table.freeze({ dollars = 18, xp = 6 }),
+	nookPay = table.freeze({ dollars = 360, xp = 90 }),
+	atelierProject = table.freeze({ id = "lev-studio-v1", dollars = 325, xp = 75 }),
+	careerXPPerLevel = 100,
+	professionXP = table.freeze({
+		stool = 15,
+		shelf = 12,
+		cabinet = 16,
+		door = 15,
+		lamp = 22,
+		parcel = 10,
+		move = 20,
+	}),
+	pairedDoorPay = table.freeze({ dollars = 100, xp = 25 }),
+	precisionDoorPay = table.freeze({ dollars = 85, xp = 20 }),
+	lampPay = table.freeze({ dollars = 90, xp = 22 }),
+	doorPay = table.freeze({ dollars = 65, xp = 15 }),
+	parcelLabels = function(sequence: number, address: number): { number }?
+		if sequence % 3 ~= 0 then
+			return nil
+		end
+		return if sequence % 2 == 0 then { address, address + 1 } else { address + 1, address }
+	end,
+	parcelTerms = function(sequence: number)
+		return if sequence % 2 == 0 then ceramics else parcel
+	end,
 	maxDollars = 1000000000,
 	maxItems = 256,
 	maxRecentOperations = 64,

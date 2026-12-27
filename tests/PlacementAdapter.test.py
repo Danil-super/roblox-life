@@ -13,6 +13,7 @@ header = r'''
 local Profile=require("../src/server/Domain/Profile")
 local Furniture=require("../src/server/Domain/Furniture")
 local Economy=require("../src/server/Domain/Economy")
+local Rental=require("../src/server/Domain/Rental")
 local p=Profile.new(1)
 p.wallet.dollars=250
 assert(Economy.purchase(p,"buy-one","floor-plant-v1","plant",0))
@@ -47,6 +48,43 @@ local function packet(id,rev,x)
 end
 '''
 cases={
+    "rent_uses_server_terms_and_only_charges_once": r'''
+p.wallet.dollars=400
+local d={action="rent",editorId="editor",revision=0}
+handler(player,d)
+assert(replies[#replies].error=="RentTraining" and writes==0)
+p.onboarding={completed=true,step="DONE"}
+home=false;handler(player,d);assert(replies[#replies].error=="GoHome" and writes==0)
+home=true;d.price=1;handler(player,d);assert(writes==0,"Client rent price accepted")
+d.price=nil;handler(player,d);handler(player,d)
+assert(writes==1 and p.wallet.dollars==100 and p.housing.lease and p.housing.revision==1)
+handler(player,packet("before-rent",0,5))
+assert(writes==1 and replies[#replies].error=="StaleRevision")
+''',
+    "indigo_uses_confirmed_general_xp": r'''
+p.onboarding={completed=true,step="DONE"}
+p.progression.xp=99
+local d={action="finish",finishId="wallIndigo",revision=0,editorId="editor",xp=100,level=2}
+handler(player,d)
+assert(#replies==0 and writes==0)
+d.xp=nil;d.level=nil;handler(player,d)
+assert(replies[#replies].error=="FinishLocked" and writes==0)
+p.progression.xp=100
+handler(player,d);handler(player,d)
+assert(writes==1 and p.housing.wallFinish=="wallIndigo" and p.progression.xp==100)
+assert(p.wallet.dollars==70 and p.housing.revision==1)
+''',
+    "finish_checks_owner_location_revision_and_repeat": r'''
+p.onboarding={completed=true,step="DONE"}
+local d={action="finish",finishId="wallClay",revision=0,editorId="editor"}
+home=false;handler(player,d);assert(replies[#replies].error=="GoHome" and writes==0)
+home=true;d.editorId="expired";handler(player,d);assert(replies[#replies].error=="StaleRevision" and writes==0)
+d.editorId="editor";handler(player,d);handler(player,d)
+assert(writes==1 and reconciles==1 and p.housing.wallFinish=="wallClay" and p.housing.revision==1)
+d.finishId="wallNina";handler(player,d);assert(replies[#replies].error=="FinishLocked" and writes==1)
+d.finishId="floorSlate";handler(player,d);assert(replies[#replies].error=="StaleRevision" and writes==1)
+d.revision=1;handler(player,d);assert(writes==2 and p.housing.floorFinish=="floorSlate" and p.wallet.dollars==70)
+''',
     "store_retry_no_write_and_stale_after_replacement": r'''
 handler(player,packet("place-one",0,5))
 local d={action="store",requestId="store-one",editorId="editor",itemId="plant",revision=1}

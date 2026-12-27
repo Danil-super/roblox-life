@@ -7,7 +7,10 @@ local Profile = require("./Domain/Profile")
 local Jobs = require("./Domain/Jobs")
 local Result = require("./Domain/JobResult")
 local Painting = require("./Domain/Painting")
+local Economy = require("./Domain/Economy")
 local EconomyConfig = require("./Domain/EconomyConfig")
+local Renovation = require("./RenovationService")
+local Atelier = require("./AtelierService")
 local World = require("./World")
 local ClientScene = require("./ClientScene")
 local PaintWorksite = require("./PaintWorksite")
@@ -31,6 +34,8 @@ type Context = {
 	site: PaintWorksite.API?,
 	preparation: PaintPreparation.API?,
 	wallFinish: PaintWallFinish.API?,
+	renovation: ((Profile.Profile) -> ())?,
+	atelier: ((Profile.Profile) -> ())?,
 	lastTalk: number,
 }
 local Service = {}
@@ -38,6 +43,13 @@ function Service.start(profiles: ProfileService.API): ()
 	local command = ReplicatedStorage:WaitForChild("JobCommand")
 	local stateEvent = ReplicatedStorage:WaitForChild("JobState")
 	assert(command:IsA("RemoteEvent") and stateEvent:IsA("RemoteEvent"), "Job remotes missing")
+	local minPay, maxPay = math.huge, 0
+	for _, pay in EconomyConfig.assemblyPay do
+		minPay, maxPay =
+			math.min(minPay, pay.dollars), math.max(maxPay, pay.dollars + pay.cleanBonus)
+	end
+	stateEvent:SetAttribute("WorkshopMin", minPay)
+	stateEvent:SetAttribute("WorkshopMax", maxPay)
 	local contexts: { [Player]: Context } = {}
 	local talk: (Player, Context) -> ()
 	local preparationChanged: (Player, Context) -> ()
@@ -103,7 +115,7 @@ function Service.start(profiles: ProfileService.API): ()
 			return
 		end
 		local job = p.jobs.active
-		if job == nil or job.status == "Abandoned" then
+		if (job == nil or job.status == "Abandoned") and not p.onboarding.completed then
 			return
 		end
 		if ctx.room == nil then
@@ -148,9 +160,46 @@ function Service.start(profiles: ProfileService.API): ()
 				end
 			)
 		end
-		local contract = EconomyConfig.contracts[job.templateId]
 		local room = ctx.room
 		assert(room, "Workplace missing after creation")
+		if
+			p.renovationMask
+			and ctx.wallFinish
+			and not room.model:FindFirstChild("ReadingNookWall")
+		then
+			local floor = room.model:FindFirstChild("Floor")
+			assert(floor and floor:IsA("BasePart"), "Reading nook floor missing")
+			local panel = Instance.new("Part")
+			panel.Name = "ReadingNookWall"
+			ClientScene.fitPrimary(panel, floor, "paint-nook-v1")
+			panel.Anchored, panel.CanCollide, panel.CanTouch, panel.CanQuery =
+				true, false, false, false
+			panel.Parent = room.model
+			ctx.wallFinish.nook(panel, p.renovationMask)
+			if not job or job.status == "Abandoned" then
+				ClientScene.configureWalls(room.model, false, nil)
+			end
+		end
+		if p.onboarding.completed then
+			local home = profiles.home(player)
+			if not ctx.renovation and home and ctx.room then
+				ctx.renovation = Renovation.attach(profiles, player, home, ctx.room)
+			end
+			if ctx.renovation then
+				ctx.renovation(p)
+			end
+			if not ctx.atelier and home then
+				ctx.atelier = Atelier.attach(profiles, player, home)
+			end
+			if ctx.atelier then
+				ctx.atelier(p)
+			end
+		end
+		if not job or job.status == "Abandoned" then
+			ctx.work = nil
+			return
+		end
+		local contract = EconomyConfig.contracts[job.templateId]
 		local walls = ClientScene.configureWalls(
 			room.model,
 			contract ~= nil and contract.secondaryColorId ~= nil,
@@ -317,6 +366,7 @@ function Service.start(profiles: ProfileService.API): ()
 			preparedCount = if work then Painting.preparedCount(work) else 0,
 			reward = if job and job.receipt
 				then job.receipt.dollarsDelta
+				elseif job and job.templateId == "paint-nook-v1" then 0
 				elseif reward then reward.dollars
 				else EconomyConfig.rewards["paint-tutorial-v1"].dollars,
 			result = if p
@@ -356,6 +406,17 @@ function Service.start(profiles: ProfileService.API): ()
 				elseif contract then contract.colorId
 				else Config.colorId,
 			toolId = if work then work.toolId else "basic",
+			proRoller = if p
+					and job
+					and phase == "ChooseMaterial"
+					and Economy.rollerOptions(p, job)
+				then {
+					buy = EconomyConfig.proRoller.buy,
+					rent = EconomyConfig.proRoller.rent,
+					access = p.ownsProRoller == true or job.proRental == true,
+					dollars = p.wallet.dollars,
+				}
+				else nil,
 			clientKey = if contract then contract.clientKey else nil,
 			canTalk = canTalk(player, ctx, phase, available),
 			conversation = conversation,
@@ -387,7 +448,16 @@ function Service.start(profiles: ProfileService.API): ()
 			send(player, ctx, "TooFar", nil)
 			return
 		end
-		send(player, ctx, nil, Dialogue.describe(contract.clientKey, phase))
+		send(
+			player,
+			ctx,
+			nil,
+			Dialogue.describe(
+				contract.clientKey,
+				phase,
+				job ~= nil and job.templateId == "paint-nook-v1"
+			)
+		)
 	end
 	local function changed(player: Player): ()
 		local ctx = contextFor(player)
@@ -506,22 +576,13 @@ function Service.start(profiles: ProfileService.API): ()
 			local offerId = if type(data.offerId) == "string"
 				then data.offerId
 				else "paint-tutorial-v1"
-			local contract = EconomyConfig.contracts[offerId]
-			if contract == nil or not contract.offered then
-				send(player, ctx, "UnknownOffer", nil, {
+			local refusal = Jobs.offerError(p, offerId)
+			if refusal then
+				send(player, ctx, refusal, nil, {
 					requestId = requestId,
 					jobId = previousJobId,
 					offerId = offerId,
-					error = "UnknownOffer",
-				})
-				return
-			end
-			if p.progression.paintingXP < contract.minXP then
-				send(player, ctx, "OfferLocked", nil, {
-					requestId = requestId,
-					jobId = previousJobId,
-					offerId = offerId,
-					error = "OfferLocked",
+					error = refusal,
 				})
 				return
 			end
@@ -642,18 +703,42 @@ function Service.start(profiles: ProfileService.API): ()
 			if ok then
 				ensure(player, ctx)
 			end
+		elseif action == "buyRoller" or action == "rentRoller" then
+			if valid and work.phase == "ChooseMaterial" then
+				ctx.saving = true
+				local character = player.Character
+				ok = profiles.change(player, function(candidate: Profile.Profile): boolean
+					return Economy.acquireRoller(candidate, work.jobId, action == "buyRoller")
+				end, function(): boolean
+					return contexts[player] == ctx
+						and ctx.work == work
+						and work.phase == "ChooseMaterial"
+						and player.Character == character
+						and eligible(player, ctx)
+				end)
+				ctx.saving = false
+			end
 		elseif action == "tool" then
 			if type(data.toolId) ~= "string" or #data.toolId > 16 then
 				return
 			end
-			ok = valid and Painting.tool(work, data.toolId, p.progression.paintingXP)
+			ok = valid
+				and Painting.tool(
+					work,
+					data.toolId,
+					p.progression.paintingXP,
+					Economy.rollerOptions(p, job)
+						and (p.ownsProRoller == true or job.proRental == true)
+				)
 		elseif action == "submit" then
 			ctx.saving = true
 			ok = profiles.change(player, function(candidate: Profile.Profile): boolean
 				return Jobs.submit(candidate, work, os.time(), valid)
 			end, commitGuard(player, ctx, work))
 			ctx.saving = false
-			if ok and ctx.wall then
+			if ok and job.templateId == "paint-nook-v1" then
+				ensure(player, ctx)
+			elseif ok and ctx.wall then
 				ctx.wall.Color =
 					Color3.new(table.unpack(Config.palette[work.config.colorId] or Config.color))
 			end
@@ -678,6 +763,7 @@ function Service.start(profiles: ProfileService.API): ()
 				elseif not valid then "TooFar"
 				elseif action == "choose" then "Color"
 				elseif action == "tool" then "ToolLocked"
+				elseif action == "buyRoller" or action == "rentRoller" then "RollerUnavailable"
 				elseif
 					action == "prepare"
 					and Painting.preparedCount(work) < work.preparationRequired

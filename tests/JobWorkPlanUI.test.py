@@ -46,7 +46,7 @@ for _,locale in {"en","ru"}do
  lang=locale
  for step,phase in {"Inspect","Prepare","ChooseMaterial","Painting","Ready"}do
   local s=snapshot(phase)
-  local caption=api.render(s,true)
+  local caption=api.render(s,true,0)
   local expected=string.format(Strings.text(lang,"workPlanStep"),step,5)..(if phase=="Painting"then " · 0%"else "")
   assert(caption==expected,"Caption invented coverage before painting")
   assert(root.Visible and workBody.CanvasSize.Y.Offset==666,"Plan outside scroll canvas")
@@ -57,38 +57,43 @@ for _,locale in {"en","ru"}do
    assert(row:FindFirstChild("Title").Font==(if i==step then Enum.Font.GothamBold else Enum.Font.GothamMedium),"Current step not highlighted")
   end
  end
- local prep=snapshot("Prepare");prep.preparationRequired=3;prep.preparedCount=1;api.render(prep,true)
+ local prep=snapshot("Prepare");prep.preparationRequired=3;prep.preparedCount=1;api.render(prep,true,0)
  assert(root:FindFirstChild("Step2"):FindFirstChild("Title").Text==Strings.text(lang,"jobScrape"),"Visible plan skips wall cleaning")
  assert(root:FindFirstChild("Note").Text==Strings.text(lang,"scrapePlanHint"),"Plan lost native instruction")
- prep.preparedCount=3;api.render(prep,true)
+ prep.preparedCount=3;api.render(prep,true,0)
  assert(root:FindFirstChild("Step2"):FindFirstChild("Title").Text==Strings.text(lang,"jobPrepare"),"Confirmed cleaning did not restore protection")
  local s=snapshot("Painting");s.count=96
- api.render(s,true)
+ api.render(s,true,0)
  assert(root:FindFirstChild("Step4"):FindFirstChild("State").Text==Strings.text(lang,"workPlanCurrent"),"Full mask accepted wall")
  assert(root:FindFirstChild("Note").Text==Strings.text(lang,"workPlanReviewHint"),"Missing review instruction")
  s.phase,s.surfaceIndex,s.surfaceTotal="SurfaceReady",1,2
- local caption=api.render(s,true)
+ local caption=api.render(s,true,0)
  assert(caption==string.format(Strings.text(lang,"surfaceProgress"),1,2).." · "..Strings.text(lang,"workPlanWallChecked"),"Intermediate wall advertised handover")
  assert(root:FindFirstChild("Step5"):FindFirstChild("State").Text==Strings.text(lang,"workPlanNext"),"First wall enabled final step")
  assert(root:FindFirstChild("Note").Text==Strings.text(lang,"workPlanNextHint"),"No next-wall explanation")
  s.phase,s.surfaceIndex,s.count="ChooseMaterial",2,0
- api.render(s,true)
+ api.render(s,true,0)
  assert(root:FindFirstChild("Step4"):FindFirstChild("State").Text==Strings.text(lang,"workPlanNext"),"New wall retained old check")
 end
+local withRoller=snapshot("ChooseMaterial")
+api.render(withRoller,true,52)
+assert(root.Position.Y.Offset==336 and workBody.CanvasSize.Y.Offset==718,"Pro roller row overlaps the work plan")
+api.render(withRoller,true,0)
+assert(root.Position.Y.Offset==284 and workBody.CanvasSize.Y.Offset==666,"Work plan did not return after hiding the roller")
 assert(#pool==29 and workBody.CanvasPosition.Y==85,"Render allocated objects or stole scroll position")
 for _,phase in {"Offer","Completed","Unknown"}do
- assert(api.render(snapshot(phase),true)==nil and not root.Visible and workBody.CanvasSize.Y.Offset==274,"Stale plan survived inactive phase")
+ assert(api.render(snapshot(phase),true,0)==nil and not root.Visible and workBody.CanvasSize.Y.Offset==274,"Stale plan survived inactive phase")
 end
-assert(api.render(nil,true)==nil and api.render(snapshot("Inspect"),false)==nil,"Unready profile exposed plan")
+assert(api.render(nil,true,0)==nil and api.render(snapshot("Inspect"),false,0)==nil,"Unready profile exposed plan")
 local s=snapshot("Inspect");s.available=false
-assert(api.render(s,true)==nil,"Unavailable snapshot exposed plan")
+assert(api.render(s,true,0)==nil,"Unavailable snapshot exposed plan")
 local other=Instance.new("ScrollingFrame");other.CanvasSize=UDim2.fromOffset(0,274)
-local second=Controller.start(other,language);second.render(snapshot("Ready"),true)
-api.render(snapshot("Prepare"),true)
+local second=Controller.start(other,language);second.render(snapshot("Ready"),true,0)
+api.render(snapshot("Prepare"),true,0)
 assert(root:FindFirstChild("Step2"):FindFirstChild("State").Text==Strings.text(lang,"workPlanCurrent"),"Other player's render changed current plan")
 assert(other:FindFirstChild("WorkPlan"):FindFirstChild("Step5"):FindFirstChild("State").Text==Strings.text(lang,"workPlanCurrent"),"Instances share renderer state")
 workBody.onDestroy();local before=#pool
-assert(api.render(snapshot("Painting"),true)==nil and #pool==before,"Destroyed body revived renderer")
+assert(api.render(snapshot("Painting"),true,0)==nil and #pool==before,"Destroyed body revived renderer")
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
     script.write(header + body + "\n" + checks)

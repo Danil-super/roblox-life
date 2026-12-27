@@ -29,7 +29,7 @@ Storage.name = plan.name
 Storage.scope = plan.scope
 Storage.blocked = plan.blocked
 
-function Storage.create(): Store.Adapter
+local function adapter(name: string, playerRecords: boolean): Store.Adapter
 	local blocked = Storage.blocked
 	if blocked then
 		return {
@@ -54,14 +54,14 @@ function Storage.create(): Store.Adapter
 	return {
 		update = function(key: string, transform: (unknown) -> unknown): (boolean, unknown)
 			local ok, result = pcall(function(): unknown
-				local active = store or DataStoreService:GetDataStore(Storage.name, Storage.scope)
+				local active = store or DataStoreService:GetDataStore(name, Storage.scope)
 				store = active
 				return active:UpdateAsync(
 					key,
 					function(current: unknown, info: DataStoreKeyInfo?): ...unknown
 						local nextValue = transform(current)
-						if nextValue == nil then
-							return nil
+						if nextValue == nil or not playerRecords then
+							return nextValue
 						end
 						local owner = tonumber(string.sub(key, 8))
 						assert(owner ~= nil, "Expected player:<UserId> key")
@@ -72,6 +72,18 @@ function Storage.create(): Store.Adapter
 			return ok, result
 		end,
 	}
+end
+
+function Storage.create(): Store.Adapter
+	return adapter(Storage.name, true)
+end
+
+function Storage.giftJournal(): Store.Adapter
+	return adapter(Storage.name .. "_Gifts", false)
+end
+
+function Storage.teamJournal(): Store.Adapter
+	return adapter(Storage.name .. "_Teams", false)
 end
 
 return Storage

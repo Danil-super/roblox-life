@@ -24,6 +24,7 @@ local function gui(name)
     return g
 end
 local phone, jobs, paint, nav = gui("HomePanel"),gui("JobsPanel"),gui("PaintToolbar"),gui("JobNavigation")
+local build = gui("BuildToolbar")
 local results = gui("ResultsPanel")
 local profile = gui("ProfilePanel")
 local roomPlan = gui("RoomPlanPanel")
@@ -33,7 +34,7 @@ local abandon = gui("AbandonPanel")
 local screen = {Enabled=true, changed=signal(), Destroying=signal()}
 local modalOpen=nil
 function screen:SetAttribute(name,value) assert(name=="ModalOpen");modalOpen=value end
-function screen:GetChildren() return {phone,jobs,paint,nav,results,profile,roomPlan,client,guide,abandon} end
+function screen:GetChildren() return {phone,jobs,paint,build,nav,results,profile,roomPlan,client,guide,abandon} end
 function screen:GetPropertyChangedSignal() return self.changed end
 local GuiService = {TouchControlsEnabled=true}
 local Enum={CoreGuiType={Chat="Chat"}}
@@ -66,6 +67,12 @@ paint:set(false);paint:set(true);assert(chatEnabled,"Destroyed HUD changed chat"
 Controller.start(screen);phone:set(true);paint:set(true)
 assert(not chatEnabled,"Earlier visible panel hid the painting mode")
 paint:set(false);assert(chatEnabled and not GuiService.TouchControlsEnabled)
+''',
+    "build_hides_chat_and_restores_initial_state": '''
+Controller.start(screen);build:set(true);assert(not chatEnabled and modalOpen)
+paint:set(true);build:set(false);assert(not chatEnabled and chatWrites==1)
+paint:set(false);assert(chatEnabled and chatWrites==2)
+chatEnabled=false;build:set(true);screen.Destroying:Fire();assert(not chatEnabled)
 ''',
     "abandon_confirmation": '''
 Controller.start(screen);jobs:set(true);abandon:set(true);jobs:set(false)

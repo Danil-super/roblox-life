@@ -24,23 +24,32 @@ local saved = nil
 local capturedIds, capturedMetadata = nil, nil
 local current = {value=1}
 local info = {GetMetadata=function() return {marker="preserved"} end}
-local backend = {UpdateAsync=function(_self,key,transform)
+local journalValues={}
+local backend = {UpdateAsync=function(self,key,transform)
     writes += 1
     if fail then error("Network failure") end
-    local nextValue, ids, metadata = transform(current,info)
+    local old = current
+    if self.storeSuffix ~= "" then old = journalValues[self.storeSuffix] end
+    local nextValue, ids, metadata = transform(old,info)
     capturedIds, capturedMetadata = ids, metadata
     saved = nextValue
-    if nextValue~=nil then current=nextValue end
+    if nextValue~=nil then
+        if self.storeSuffix ~= "" then journalValues[self.storeSuffix] = nextValue else current=nextValue end
+    end
     if loseReply then loseReply=false;error("Reply lost after commit") end
     return nextValue
 end}
 local DataStoreService = {GetDataStore=function(_self,name,scope)
     calls += 1
     local expected = if studio then "NeighborhoodFixer_P0_StudioQA_v1" else "NeighborhoodFixer_P0_v1"
-    assert(name==expected,"Wrong DataStore namespace")
+    local suffix = if SCENARIO=="gifts" then "_Gifts" elseif SCENARIO=="teams" then "_Teams" else ""
+    if SCENARIO=="named" then
+        suffix = if calls == 2 then "_Gifts" elseif calls == 3 then "_Teams" else ""
+    end
+    assert(name==expected..suffix,"Wrong DataStore namespace")
     assert(scope==(if SCENARIO=="named" then "qa-roundtrip-1" else "global"),"Wrong DataStore scope")
     if failLookup then error("Initial DataStore lookup failed") end
-    return backend
+    return {UpdateAsync=backend.UpdateAsync,storeSuffix=suffix}
 end}
 local RunService = {IsStudio=function() return studio end}
 local values = {
@@ -63,18 +72,41 @@ end}
 local game = {GameId=universeId,PlaceId=456}
 '''
 scenarios = {
+    "gifts": r'''
+local adapter=Storage.giftJournal()
+local ok,value=adapter.update("gift:0123456789abcdef0123456789abcdef",function()return "Accepted" end)
+assert(ok and value=="Accepted" and writes==1 and calls==1)
+assert(capturedIds==nil and capturedMetadata==nil,"Journal assigned profile metadata")
+''',
+    "teams": r'''
+local adapter=Storage.teamJournal()
+local ok,value=adapter.update("team:0123456789abcdef0123456789abcdef",function()return "Accepted" end)
+assert(ok and value=="Accepted" and writes==1 and calls==1)
+assert(capturedIds==nil and capturedMetadata==nil,"Team journal assigned profile metadata")
+''',
     "preview": r'''
 assert(Storage.preview and calls==0,"Preview accessed cloud")
 local adapter=Storage.create()
 assert(adapter.update("player:123",function(old) assert(old==nil,"Fresh preview not empty");return {value=2} end),"Preview write")
 local ok,value=adapter.update("player:123",function(old) assert(old.value==2,"Preview lost data");return old end)
 assert(ok and value.value==2 and calls==0,"Preview used cloud or lost data")
+local gifts=Storage.giftJournal()
+assert(gifts.update("gift:one",function(old) assert(old==nil);return "Refund" end))
+local journalOk,decision=gifts.update("gift:one",function(old)return old end)
+assert(journalOk and decision=="Refund" and calls==0,"Preview journal accessed cloud or lost its result")
+local teams=Storage.teamJournal()
+assert(teams.update("gift:one",function(old) assert(old==nil,"Preview team journal shared the gift namespace");return "Accepted" end))
+assert(calls==0,"Preview team journal accessed cloud")
 ''',
     "blocked": r'''
 assert(Storage.blocked=="CloudTestWrongExperience" and not Storage.preview,"Wrong experience did not block")
 local adapter=Storage.create()
 local ok,reason=adapter.update("player:123",function() transforms+=1;return {} end)
 assert(not ok and reason=="CloudTestWrongExperience" and calls==0 and transforms==0,"Blocked mode accessed data")
+for _,journal in {Storage.giftJournal(),Storage.teamJournal()} do
+    local allowed,why=journal.update("attempt",function()transforms+=1;return {} end)
+    assert(not allowed and why=="CloudTestWrongExperience" and calls==0 and transforms==0,"Blocked journal accessed data")
+end
 ''',
     "cloud": r'''
 assert(not Storage.preview and Storage.blocked==nil,"Cloud mode not ready")
@@ -97,7 +129,13 @@ assert(calls==1 and writes==2 and transforms==0 and not Storage.preview,"Cloud f
     "named": r'''
 assert(not Storage.preview and Storage.scope=="qa-roundtrip-1","Named run picked the default scope")
 assert(Storage.create().update("player:123",function()return {value=3} end),"Named run did not reach the scoped store")
-assert(calls==1 and writes==1,"Unexpected named run lookup or write count")
+local gift,team=Storage.giftJournal(),Storage.teamJournal()
+assert(calls==1 and writes==1,"Journal construction performed an unexpected lookup")
+assert(gift.update("journal:shared-key",function(old)assert(old==nil);return "Refund" end))
+assert(team.update("journal:shared-key",function(old)assert(old==nil);return "Accepted" end))
+assert(gift.update("journal:shared-key",function(old)assert(old=="Refund");return old end))
+assert(team.update("journal:shared-key",function(old)assert(old=="Accepted");return old end))
+assert(calls==3 and writes==5 and capturedIds==nil and capturedMetadata==nil,"Named journals did not isolate and cache their stores")
 ''',
     "lookup": r'''
 local adapter=Storage.create()

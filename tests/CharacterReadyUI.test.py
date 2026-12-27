@@ -33,6 +33,7 @@ local Enum={CameraType={Custom="Custom"}}
 local paint={Visible=false,IsA=function()return true end}
 local screen={Parent={},Destroying=signal(),GetAttribute=function()return false end,FindFirstChild=function()return paint end}
 local panel={Visible=false};local heading,message,lang={},{},{}
+local UDim2={new=function()return {}end}
 local retry,exit={Activated=signal()},{Activated=signal()}
 local locale="en";local function language()return locale end
 local seenError,awaiting,exiting,epoch=false,false,false,0

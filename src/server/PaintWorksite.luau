@@ -8,7 +8,7 @@ function Worksite.attach(room: Model): API
 		floor and floor:IsA("BasePart") and cloth and cloth:IsA("BasePart"),
 		"Worksite floor/protection missing"
 	)
-	local frame = floor.CFrame * CFrame.new(0, floor.Size.Y / 2, 0)
+	local base = floor.CFrame * CFrame.new(0, floor.Size.Y / 2, 0)
 	local canvas, tape = Color3.fromRGB(225, 218, 197), Color3.fromRGB(202, 180, 126)
 	cloth.Color, cloth.Material = canvas, Enum.Material.Fabric
 	cloth.CanCollide, cloth.CanQuery, cloth.CanTouch, cloth.CastShadow = false, false, false, false
@@ -28,6 +28,7 @@ function Worksite.attach(room: Model): API
 		end
 	end
 	local function build(secondary: boolean): ()
+		local frame = base * CFrame.new(base:PointToObjectSpace(cloth.CFrame.Position).X, 0, 0)
 		local group = Instance.new("Model")
 		group.Name = "PaintWorksite"
 		local dark, metal = Color3.fromRGB(54, 71, 72), Color3.fromRGB(170, 182, 181)

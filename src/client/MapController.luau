@@ -175,6 +175,9 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 					elseif s then s.areaKey
 					else "clientApartment"
 			)
+		if s and s.address then
+			clientLabel.Text ..= " №" .. s.address
+		end
 		clientLabel.Visible = d ~= nil and not homeTarget
 		clientIcon.Visible = d ~= nil and not homeTarget
 		local current = root

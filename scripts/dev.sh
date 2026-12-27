@@ -26,10 +26,18 @@ case "${1:-check}" in
     done
     python3 tests/Desktop.test.py
     python3 tests/SeatReturn.test.py
+    python3 tests/VisitService.test.py
+    python3 tests/GiftService.test.py
+    python3 tests/TeamService.test.py
     python3 tests/HomePlannerUI.test.py
     python3 tests/InventoryUI.test.py
     python3 tests/ShopFinishesUI.test.py
     python3 tests/HomeLights.test.py
+    python3 tests/StoolService.test.py
+    python3 tests/CourierHandover.test.py
+    python3 tests/RoadDrive.test.py
+    python3 tests/DoorService.test.py
+    python3 tests/DistrictJobsUI.test.py
     python3 tests/HomeLightsUI.test.py
     python3 tests/WorldSignsUI.test.py
     python3 tests/ProfileLifecycle.test.py

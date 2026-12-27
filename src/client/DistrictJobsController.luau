@@ -1,0 +1,231 @@
+--!strict
+local Sites = require("./DistrictSites")
+local District = {}
+function District.start(
+	jobs: Frame,
+	heading: TextLabel,
+	player: Player,
+	rates: Instance,
+	t: (string) -> string,
+	eligible: () -> boolean,
+	choose: (string) -> ()
+)
+	local function button(parent: Instance, name: string): TextButton
+		local b = Instance.new("TextButton")
+		b.Name, b.Font, b.TextSize, b.TextWrapped = name, Enum.Font.GothamMedium, 15, true
+		b.BackgroundColor3, b.TextColor3 =
+			Color3.fromRGB(55, 120, 102), Color3.fromRGB(244, 239, 224)
+		b.ZIndex, b.Parent = 12, parent
+		return b
+	end
+	local open = button(jobs, "District")
+	open.AnchorPoint, open.Position, open.Size =
+		Vector2.new(1, 0), UDim2.new(1, -16, 0, 6), UDim2.new(0.5, -20, 0, 44)
+	local page = Instance.new("Frame")
+	page.Name, page.Size, page.BackgroundColor3, page.ZIndex, page.Active, page.Visible, page.Parent =
+		"DistrictPage", UDim2.fromScale(1, 1), jobs.BackgroundColor3, 15, true, false, jobs
+	local title = Instance.new("TextLabel")
+	title.Name, title.Size, title.Position =
+		"Title", UDim2.new(1, -32, 0, 40), UDim2.fromOffset(16, 4)
+	title.Font, title.TextSize, title.BackgroundTransparency, title.TextColor3, title.Parent =
+		Enum.Font.GothamBold, 20, 1, open.TextColor3, page
+	local list = Instance.new("ScrollingFrame")
+	list.Name, list.Position, list.Size =
+		"List", UDim2.fromOffset(8, 48), UDim2.new(1, -16, 1, -108)
+	list.BackgroundTransparency, list.BorderSizePixel, list.ScrollBarThickness, list.CanvasSize, list.Parent =
+		1, 0, 4, UDim2.fromOffset(0, 518), page
+	local back = button(page, "Back")
+	back.Position, back.Size = UDim2.new(0, 16, 1, -54), UDim2.new(0.5, -20, 0, 44)
+	local sort = button(page, "Sort")
+	sort.Position, sort.Size = UDim2.new(0.5, 4, 1, -54), back.Size
+	local byPay = false
+	local kinds: { Sites.Kind } =
+		{ "Workshop", "Courier", "Repair", "Moving", "Renovation", "Lamp", "Atelier" }
+	local cards: { [string]: TextButton } = {}
+	local order: { number } = {}
+	local amounts: { number } = {}
+	local function terms(kind: string): (string?, string?, number?)
+		local homes = workspace:FindFirstChild("Homes")
+		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
+		if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
+			return nil, nil, nil
+		end
+		if kind == "Courier" or kind == "Moving" or kind == "Renovation" or kind == "Atelier" then
+			local part, stage = Sites.station(room, kind)
+			local info = Sites.deliveryStep(kind, stage, part)
+			local depot = room:FindFirstChild(kind)
+			if (kind == "Courier" or kind == "Moving") and depot and part then
+				local address, pay = depot:GetAttribute("Address"), depot:GetAttribute("OfferPay")
+				if type(address) == "number" and type(pay) == "number" then
+					local price = "$" .. pay .. " · №" .. address
+					if kind == "Moving" and not info then
+						local rent = depot:GetAttribute("Rent")
+						if type(rent) ~= "number" then
+							return nil, nil, nil
+						end
+						price = if depot:GetAttribute("OwnVanEligible") == true
+							then string.format(t("districtOwnVanQuote"), pay + rent, pay)
+							else string.format(
+								t("districtMoveQuote"),
+								address,
+								pay + rent,
+								rent,
+								pay
+							)
+					end
+					return price,
+						if info
+							then t(info.action)
+							elseif depot:GetAttribute("Tall") then t("moveWardrobe")
+							elseif depot:GetAttribute("StrapsRequired") then t(
+								"moveStrapsOrder"
+							)
+							elseif depot:GetAttribute("SortRequired") then t(
+								if depot:GetAttribute("Fragile")
+									then "courierSortCeramics"
+									else "courierSort"
+							)
+							elseif depot:GetAttribute("Fragile") then t("courierCeramics")
+							else nil,
+						pay
+				end
+				return nil, nil, nil
+			end
+			if (kind == "Renovation" or kind == "Atelier") and info and part and depot then
+				if stage == "Completed" then
+					return t(if kind == "Atelier" then "atelierProject" else "nookProject"),
+						t(info.action),
+						0
+				end
+				local pay = depot:GetAttribute("OfferPay")
+				if type(pay) == "number" then
+					return "$" .. pay, t(info.action), pay
+				end
+			end
+		end
+		if kind == "Repair" or kind == "Workshop" or kind == "Lamp" then
+			local station, stage = Sites.station(room, kind)
+			if not station then
+				return nil, nil, nil
+			end
+			local nextAction = Sites.workAction(room, kind, stage)
+			if not nextAction and not Sites.canStart(room, kind) then
+				return nil, nil, nil
+			end
+			if kind == "Repair" or kind == "Lamp" then
+				local door =
+					room:FindFirstChild(if kind == "Lamp" then "LampBench" else "RepairDoor")
+				local pay = if door then door:GetAttribute("OfferPay") else nil
+				if type(pay) == "number" then
+					return "$" .. pay,
+						if nextAction
+							then t(nextAction)
+							elseif door and door:GetAttribute("Paired") then t("doorPairBrief")
+							elseif door and door:GetAttribute("Precision") then t(
+								"doorPrecisionBrief"
+							)
+							else nil,
+						pay
+				end
+			elseif nextAction then
+				local bench = room:FindFirstChild("StoolBench")
+				local quote = if bench then bench:GetAttribute("Quote") else nil
+				if type(quote) == "number" then
+					return "$" .. quote, t(nextAction), quote
+				end
+			else
+				local bench = room:FindFirstChild("StoolBench")
+				local featured = if bench then bench:GetAttribute("CommissionKit") else nil
+				local maximum = if bench then bench:GetAttribute("CommissionQuote") else nil
+				if
+					type(maximum) == "number"
+					and (featured == "stool" or featured == "shelf" or featured == "cabinet")
+				then
+					return string.format(t("assemblyCommissionMax"), maximum),
+						t("assemblyCommission-" .. featured),
+						maximum
+				end
+				local lo, hi = rates:GetAttribute("WorkshopMin"), rates:GetAttribute("WorkshopMax")
+				if type(lo) == "number" and type(hi) == "number" then
+					return "$" .. lo .. "–$" .. hi, nil, lo
+				end
+			end
+		end
+		return nil, nil, nil
+	end
+	for index, kind in kinds do
+		order[index] = index
+		local b = button(list, kind)
+		b.Size = UDim2.new(1, -16, 0, 68)
+		cards[kind] = b
+		b.Activated:Connect(function()
+			if jobs.Visible and page.Visible and eligible() and terms(kind) then
+				choose(kind)
+			end
+		end)
+	end
+	local function render()
+		local unlocked = player:GetAttribute("OnboardingStep") == "DONE"
+		open.Visible = unlocked
+		heading.Size = if unlocked then UDim2.new(0.5, -20, 0, 32) else UDim2.new(1, -32, 0, 32)
+		open.Text = t("districtJobs")
+		open.Active = unlocked and eligible()
+		open.AutoButtonColor = open.Active
+		if not jobs.Visible or not unlocked or not open.Active then
+			page.Visible = false
+		end
+		if not page.Visible then
+			return
+		end
+		title.Text, back.Text = t("districtJobs"), t("districtBack")
+		sort.Text = t(if byPay then "offersByPay" else "districtByWork")
+		for index, kind in kinds do
+			local b = cards[kind]
+			local pay, step, amount = terms(kind)
+			amounts[index] = amount or -1
+			b.Text = t("districtCard" .. kind)
+				.. "\n"
+				.. (
+					if pay
+						then pay .. " · " .. (step or t("districtDirections"))
+						elseif kind == "Lamp" then t("lampUnlock")
+						else t("districtBusy")
+				)
+			b.Active, b.AutoButtonColor, b.BackgroundTransparency =
+				pay ~= nil, pay ~= nil, if pay then 0 else 0.55
+		end
+		table.sort(order, function(a, b)
+			if byPay and amounts[a] ~= amounts[b] then
+				return amounts[a] > amounts[b]
+			end
+			return a < b
+		end)
+		for row, index in order do
+			cards[kinds[index]].Position = UDim2.fromOffset(8, (row - 1) * 74)
+		end
+	end
+	sort.Activated:Connect(function()
+		if jobs.Visible and page.Visible and eligible() then
+			byPay = not byPay
+			list.CanvasPosition = Vector2.zero
+			render()
+		end
+	end)
+	open.Activated:Connect(function()
+		if jobs.Visible and open.Visible and eligible() then
+			page.Visible = true
+			list.CanvasPosition = Vector2.zero
+			render()
+		end
+	end)
+	back.Activated:Connect(function()
+		page.Visible = false
+	end)
+	jobs:GetPropertyChangedSignal("Visible"):Connect(function()
+		if not jobs.Visible then
+			page.Visible = false
+		end
+	end)
+	return render
+end
+return District

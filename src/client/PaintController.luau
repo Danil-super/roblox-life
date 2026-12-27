@@ -33,8 +33,10 @@ function Controller.start(
 		return Color3.new(table.unpack(Config.palette[id] or Config.color))
 	end
 	local function brushScale(): number
-		return if snapshot and snapshot.toolId == "wide"
+		local id = if snapshot then snapshot.toolId else nil
+		return if id == "wide"
 			then Config.wideRollerRadius / Config.rollerRadius
+			elseif id == "pro" then Config.proRollerRadius / Config.rollerRadius
 			else 1
 	end
 	local previousCameraType: Enum.CameraType? = nil
