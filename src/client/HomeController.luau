@@ -675,7 +675,14 @@ function Controller.start(
 			and not rentalNotice.Visible
 			and os.clock() < toastUntil
 		if workToast.Visible and receipt then
-			workToast.Text = string.format(t("districtReceiptToast"), receipt.dollars, receipt.xp)
+			local key = if record
+					and record.door == 1
+					and receipt.kind == "Repair"
+					and receipt.next == "Lamp"
+					and districtAvailable(s, "Lamp")
+				then "districtReceiptFirstLampToast"
+				else "districtReceiptToast"
+			workToast.Text = string.format(t(key), receipt.dollars, receipt.xp)
 		end
 		if career.Visible then
 			careerTitle.Text, careerBack.Text = t("careerTitle"), t("backHome")
