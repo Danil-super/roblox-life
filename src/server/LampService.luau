@@ -74,12 +74,13 @@ function Service.start(profiles: Profiles.API)
 				then (if work.emitter then amber else blue)
 				elseif tested then Color3.fromRGB(124, 235, 173)
 				else metal
-			local caption = feedback
-				or (
-					if stage == "Diagnose" or stage == "Replace"
-						then (if work.emitter then "lampAmber" else "lampBlue")
-						else "lampHint" .. stage
-				)
+			local signal = if work.emitter then "Amber" else "Blue"
+			-- Keep the written module cue available after a mistake; the indicator alone uses color.
+			local caption = if feedback == "lampWrongSignal" or feedback == "lampWrongPart"
+				then feedback .. signal
+				elseif feedback then feedback
+				elseif stage == "Diagnose" or stage == "Replace" then "lamp" .. signal
+				else "lampHint" .. stage
 			local function choice(key: string, alternate: boolean)
 				prompt(point, key, caption, alternate, function(hum)
 					local saved = profiles.read(owner)
