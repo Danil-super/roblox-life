@@ -212,7 +212,7 @@ function Controller.start(
 	local splitRouteSize = UDim2.new(0.5, -20, 0, 44)
 	nextCeramics.Position, nextCeramics.Size = UDim2.new(0.5, 4, 0, 54), splitRouteSize
 	nextCeramics.ZIndex, nextCeramics.Visible, nextCeramics.Selectable = 11, false, false
-	nextCeramics.SelectionOrder = nextWork.SelectionOrder + 1
+	nextWork.SelectionOrder, nextCeramics.SelectionOrder = 0, 1
 	local fullRouteSize = nextWork.Size
 	local receiptOffset = 0
 	inventoryTitle.Visible = false
