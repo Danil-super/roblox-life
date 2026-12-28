@@ -1,21 +1,30 @@
 --!strict
 local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
 local Strings = require(game:GetService("ReplicatedStorage").Shared.Strings)
 local Controller = {}
 function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 	local player = Players.LocalPlayer
 	local homes = workspace:WaitForChild("Homes")
 	local prompts: { [ProximityPrompt]: boolean } = {}
-	local function paint(prompt: ProximityPrompt): ()
-		prompt.Enabled = prompt:GetAttribute("Owner") == player.UserId
-			and screen.Enabled
-			and screen:GetAttribute("ModalOpen") ~= true
-			and player:GetAttribute("ProfileStatus") == "Ready"
+	local function isBikeHint(prompt: ProximityPrompt): boolean
+		return prompt.Name == "CourierAction"
+			and prompt:GetAttribute("ActionKey") == "courierMount"
+			and prompt:GetAttribute("CaptionKey") == "courierRideHint"
+	end
+	local function localize(prompt: ProximityPrompt): ()
 		local key, caption, number =
 			prompt:GetAttribute("ActionKey"),
 			prompt:GetAttribute("CaptionKey"),
 			prompt:GetAttribute("Number")
 		if type(key) == "string" and type(caption) == "string" and type(number) == "number" then
+			if isBikeHint(prompt) then
+				local input = UIS.PreferredInput
+				caption = if input == Enum.PreferredInput.Touch
+					then "courierRideTouchHint"
+					elseif input == Enum.PreferredInput.KeyboardAndMouse then caption
+					else "courierRideNeutralHint"
+			end
 			prompt.ActionText = Strings.text(language(), key)
 			prompt.ObjectText = string.format(
 				Strings.text(language(), caption),
@@ -25,6 +34,13 @@ function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 				prompt:GetAttribute("Rent") or 0
 			)
 		end
+	end
+	local function paint(prompt: ProximityPrompt): ()
+		prompt.Enabled = prompt:GetAttribute("Owner") == player.UserId
+			and screen.Enabled
+			and screen:GetAttribute("ModalOpen") ~= true
+			and player:GetAttribute("ProfileStatus") == "Ready"
+		localize(prompt)
 	end
 	local function render(): ()
 		for prompt in prompts do
@@ -58,6 +74,13 @@ function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 		screen:GetAttributeChangedSignal("ModalOpen"):Connect(render),
 		screen:GetPropertyChangedSignal("Enabled"):Connect(render),
 		player:GetAttributeChangedSignal("ProfileStatus"):Connect(render),
+		UIS:GetPropertyChangedSignal("PreferredInput"):Connect(function()
+			for prompt in prompts do
+				if prompt:GetAttribute("Owner") == player.UserId and isBikeHint(prompt) then
+					localize(prompt)
+				end
+			end
+		end),
 	}
 	for _, instance in homes:GetDescendants() do
 		track(instance)
