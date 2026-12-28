@@ -168,6 +168,7 @@ local os = { clock=function() return now end, time=function() return 1000+math.f
 
 checks = r'''
 local record, loseResponse, attempts = nil, false, 0
+local storageNow, leaseSeconds = 1000, 60
 local adapter = { update=function(key, transform)
     assert(key == "player:7")
     local value = transform(record)
@@ -176,8 +177,12 @@ local adapter = { update=function(key, transform)
     return true, value
 end }
 
+local function newSession(token)
+    return Store.new(adapter,7,token,function() return storageNow end,leaseSeconds)
+end
+
 local function spawn(token,fresh)
-    local session = Store.new(adapter,7,token,os.time,60)
+    local session = newSession(token)
     assert(session.load())
     -- This scenario starts after the tutorial has been completed.
     if fresh then
@@ -221,6 +226,11 @@ local function spawn(token,fresh)
     sync = Renovation.attach(profiles,owner,home,room)
     site = assert(home.model:FindFirstChild("Renovation"))
     publish()
+    local function destroyScene()
+        owner.Character:Destroy()
+        home.model:Destroy()
+        room.model:Destroy()
+    end
     return {
         session=session, owner=owner, site=site, publish=publish,
         walk=function(p) root.CFrame = CFrame.new(p.Parent.Position) end,
@@ -231,10 +241,9 @@ local function spawn(token,fresh)
         end,
         close=function()
             assert(session.close())
-            owner.Character:Destroy()
-            home.model:Destroy()
-            room.model:Destroy()
+            destroyScene()
         end,
+        abandon=destroyScene,
     }
 end
 
@@ -341,33 +350,60 @@ local previous = attempts
 loseResponse = true
 local submit = use(player,"nookSubmit")
 assert(attempts == previous+1 and player.session.status() == "Uncertain")
-assert(record.profile.wallet.dollars == 360 and #seen == 0, "Lost response must not show unconfirmed pay")
+assert(player.session.read() == nil and #seen == 0, "Lost response must not show unconfirmed pay")
+local committed = record.profile
+local operationId = assert(committed.renovationReceipt).operationId
+assert(committed.wallet.dollars == 360 and committed.progression.xp == 90)
 loseResponse = false
-assert(player.session.retry())
-player.publish()
-phase(player,"Completed")
-local paid = player.session.read()
-assert(paid.wallet.dollars == 360 and paid.progression.xp == 90 and paid.progression.paintingXP == 0)
-assert(paid.nookLightTested and paid.readingLight == "Cool")
-assert(paid.renovationMask == string.rep("1",96))
-assert(#paid.recentOperations == 1 and #seen == 1 and seen[1].owner == player.owner)
-assert(seen[1].payload.operationId == paid.renovationReceipt.operationId
-    and seen[1].payload.dollars == 360 and seen[1].payload.xp == 90)
-assert(seen[1].payload.finish.masks[1] == paid.renovationMask and #seen[1].pieces > 0)
-submit.PromptButtonHoldBegan:fire(player.owner)
-now += .4
-submit.Triggered:fire(player.owner)
-assert(attempts == previous+1 and not prompt(player.site,"nookSubmit"))
-player.close()
+
+local expectedReviews = 0
+if abandonPending then
+    -- Abrupt server exit: no recovery loop and no lease release from the old session.
+    local commitId, fence = record.commitId, record.fence
+    player.abandon()
+    assert(player.session.status() == "Uncertain")
+    storageNow = record.leaseUntil - 1
+    local ok, reason = newSession("before-expiry").load()
+    assert(not ok and reason == "Locked", "A different server acquired the unexpired lease")
+    assert(record.commitId == commitId and record.fence == fence)
+    storageNow += 1
+else
+    assert(player.session.retry())
+    player.publish()
+    phase(player,"Completed")
+    assert(#seen == 1 and seen[1].owner == player.owner)
+    assert(seen[1].payload.operationId == operationId
+        and seen[1].payload.dollars == 360 and seen[1].payload.xp == 90)
+    assert(seen[1].payload.finish.masks[1] == committed.renovationMask and #seen[1].pieces > 0)
+    submit.PromptButtonHoldBegan:fire(player.owner)
+    now += .4
+    submit.Triggered:fire(player.owner)
+    assert(attempts == previous+1 and not prompt(player.site,"nookSubmit"))
+    player.close()
+    expectedReviews = 1
+end
 
 player = spawn("after-payment")
 phase(player,"Completed")
-assert(#seen == 1 and not prompt(player.site,"nookSubmit"), "Rejoin repeated the payment UI")
+assert(#seen == expectedReviews and not prompt(player.site,"nookSubmit"), "Rejoin repeated the payment UI")
+local paid = assert(player.session.read())
+assert(paid.wallet.dollars == 360 and paid.progression.xp == 90 and paid.progression.paintingXP == 0,
+    "Rejoin did not preserve the one settled payout")
+assert(paid.nookLightTested and paid.readingLight == "Cool")
+assert(paid.renovationMask == string.rep("1",96))
+assert(#paid.recentOperations == 1 and paid.revision == committed.revision)
+assert(paid.renovationReceipt.operationId == operationId)
 use(player,"nookReviewResult")
-assert(attempts == previous+1 and #seen == 2 and seen[2].payload.operationId == paid.renovationReceipt.operationId)
+assert(attempts == previous+1 and #seen == expectedReviews+1)
+local reopened = seen[expectedReviews+1]
+assert(reopened.owner == player.owner and reopened.payload.operationId == operationId)
+assert(reopened.payload.dollars == 360 and reopened.payload.xp == 90)
+assert(reopened.payload.finish.masks[1] == paid.renovationMask and #reopened.pieces > 0)
 assert(player.session.read().wallet.dollars == 360 and player.session.read().progression.xp == 90)
 player.close()
-print("PASS Nina service: real prompts, respawn, shelf/light restoration, one confirmed payout and rejoin review")
+print(if abandonPending
+    then "PASS Nina service: new server recovered one settled payout after the old lease expired"
+    else "PASS Nina service: real prompts, respawn, shelf/light restoration, one confirmed payout and rejoin review")
 '''
 
 modules = [
@@ -379,7 +415,9 @@ modules = [
     ("NookShelf.luau", "local Shelf = {}", "NookShelf"),
     ("RenovationService.luau", "local Service = {}", "Renovation"),
 ]
-with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools", encoding="utf-8") as script:
-    script.write(geometry + fixture + "".join(module(*spec) for spec in modules) + checks)
-    script.flush()
-    subprocess.run([str(ROOT/".tools/bin/luau"), script.name], cwd=ROOT, check=True)
+harness = geometry + fixture + "".join(module(*spec) for spec in modules)
+for abandon_pending in (False, True):
+    with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools", encoding="utf-8") as script:
+        script.write(harness + f"\nlocal abandonPending = {str(abandon_pending).lower()}\n" + checks)
+        script.flush()
+        subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
