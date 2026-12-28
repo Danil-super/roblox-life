@@ -44,11 +44,20 @@ function District.start(
 	local cards: { [string]: TextButton } = {}
 	local order: { number } = {}
 	local amounts: { number } = {}
-	local function terms(kind: string): (string?, string?, number?)
+	local available: { boolean } = {}
+	local active: { boolean } = {}
+	local function hasActiveStep(stage: unknown, action: unknown): boolean
+		return action ~= nil
+			and stage ~= nil
+			and stage ~= "Offer"
+			and stage ~= "Paid"
+			and stage ~= "Completed"
+	end
+	local function terms(kind: string): (string?, string?, number?, boolean)
 		local homes = workspace:FindFirstChild("Homes")
 		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
 		if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
-			return nil, nil, nil
+			return nil, nil, nil, false
 		end
 		if kind == "Courier" or kind == "Moving" or kind == "Renovation" or kind == "Atelier" then
 			local part, stage = Sites.station(room, kind)
@@ -61,7 +70,7 @@ function District.start(
 					if kind == "Moving" and not info then
 						local rent = depot:GetAttribute("Rent")
 						if type(rent) ~= "number" then
-							return nil, nil, nil
+							return nil, nil, nil, false
 						end
 						price = if depot:GetAttribute("OwnVanEligible") == true
 							then string.format(t("districtOwnVanQuote"), pay + rent, pay)
@@ -87,30 +96,32 @@ function District.start(
 							)
 							elseif depot:GetAttribute("Fragile") then t("courierCeramics")
 							else nil,
-						pay
+						pay,
+						hasActiveStep(stage, info)
 				end
-				return nil, nil, nil
+				return nil, nil, nil, false
 			end
 			if (kind == "Renovation" or kind == "Atelier") and info and part and depot then
 				if stage == "Completed" then
 					return t(if kind == "Atelier" then "atelierProject" else "nookProject"),
 						t(info.action),
-						0
+						0,
+						false
 				end
 				local pay = depot:GetAttribute("OfferPay")
 				if type(pay) == "number" then
-					return "$" .. pay, t(info.action), pay
+					return "$" .. pay, t(info.action), pay, hasActiveStep(stage, info)
 				end
 			end
 		end
 		if kind == "Repair" or kind == "Workshop" or kind == "Lamp" then
 			local station, stage = Sites.station(room, kind)
 			if not station then
-				return nil, nil, nil
+				return nil, nil, nil, false
 			end
 			local nextAction = Sites.workAction(room, kind, stage)
 			if not nextAction and not Sites.canStart(room, kind) then
-				return nil, nil, nil
+				return nil, nil, nil, false
 			end
 			if kind == "Repair" or kind == "Lamp" then
 				local door =
@@ -125,13 +136,14 @@ function District.start(
 								"doorPrecisionBrief"
 							)
 							else nil,
-						pay
+						pay,
+						hasActiveStep(stage, nextAction)
 				end
 			elseif nextAction then
 				local bench = room:FindFirstChild("StoolBench")
 				local quote = if bench then bench:GetAttribute("Quote") else nil
 				if type(quote) == "number" then
-					return "$" .. quote, t(nextAction), quote
+					return "$" .. quote, t(nextAction), quote, true
 				end
 			else
 				local bench = room:FindFirstChild("StoolBench")
@@ -143,15 +155,16 @@ function District.start(
 				then
 					return string.format(t("assemblyCommissionMax"), maximum),
 						t("assemblyCommission-" .. featured),
-						maximum
+						maximum,
+						false
 				end
 				local lo, hi = rates:GetAttribute("WorkshopMin"), rates:GetAttribute("WorkshopMax")
 				if type(lo) == "number" and type(hi) == "number" then
-					return "$" .. lo .. "–$" .. hi, nil, lo
+					return "$" .. lo .. "–$" .. hi, nil, lo, false
 				end
 			end
 		end
-		return nil, nil, nil
+		return nil, nil, nil, false
 	end
 	for index, kind in kinds do
 		order[index] = index
@@ -181,9 +194,11 @@ function District.start(
 		sort.Text = t(if byPay then "offersByPay" else "districtByWork")
 		for index, kind in kinds do
 			local b = cards[kind]
-			local pay, step, amount = terms(kind)
+			local pay, step, amount, working = terms(kind)
 			amounts[index] = amount or -1
-			b.Text = t("districtCard" .. kind)
+			available[index], active[index] = pay ~= nil, pay ~= nil and working
+			b.Text = (if active[index] then t("districtResume") .. " · " else "")
+				.. t("districtCard" .. kind)
 				.. "\n"
 				.. (
 					if pay
@@ -195,13 +210,20 @@ function District.start(
 				pay ~= nil, pay ~= nil, if pay then 0 else 0.55
 		end
 		table.sort(order, function(a, b)
-			if byPay and amounts[a] ~= amounts[b] then
-				return amounts[a] > amounts[b]
+			if byPay then
+				if amounts[a] ~= amounts[b] then
+					return amounts[a] > amounts[b]
+				end
+			elseif active[a] ~= active[b] then
+				return active[a]
+			elseif available[a] ~= available[b] then
+				return available[a]
 			end
 			return a < b
 		end)
 		for row, index in order do
-			cards[kinds[index]].Position = UDim2.fromOffset(8, (row - 1) * 74)
+			local card = cards[kinds[index]]
+			card.Position, card.SelectionOrder = UDim2.fromOffset(8, (row - 1) * 74), row
 		end
 	end
 	sort.Activated:Connect(function()

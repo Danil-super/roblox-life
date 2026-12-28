@@ -68,6 +68,20 @@ local function order(expected)
  for row,kind in expected do assert(card(kind).Position.Y==(row-1)*74,kind.." row "..row) end
 end
 order({"Workshop","Courier","Repair","Moving","Renovation"})
+local chosenBefore=#selected
+door.attrs.Phase="Inspect";render();order({"Repair","Workshop","Courier","Moving","Renovation"})
+assert(card("Repair").Text:find(t("districtResume"),1,true),"Current job has no resume label")
+assert(card("Repair").SelectionOrder==1 and #selected==chosenBefore,"Reordering activated a route or left old gamepad order")
+lang="ru";render();assert(card("Repair").Text:find("Продолжить",1,true),"Resume not in Russian")
+sort.click();order({"Renovation","Moving","Repair","Workshop","Courier"})
+assert(card("Repair").SelectionOrder==3,"Payout sort affected by active job")
+sort.click();order({"Repair","Workshop","Courier","Moving","Renovation"})
+door.attrs.Phase="Paid";render();order({"Workshop","Courier","Repair","Moving","Renovation"})
+assert(not card("Repair").Text:find(t("districtResume"),1,true),"Completed job still marked active")
+door.attrs.Phase="Offer";lang="en";render()
+moving.attrs.Rent=nil;render();order({"Workshop","Courier","Repair","Renovation"})
+assert(not card("Moving").Active and card("Moving").SelectionOrder>4,"Unavailable job blocked active rows")
+moving.attrs.Rent=30;render()
 sort.click();order({"Renovation","Moving","Repair","Workshop","Courier"})
 for _,locale in {"ru","en"} do
  lang=locale;render()
