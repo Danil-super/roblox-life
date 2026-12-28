@@ -21,6 +21,7 @@ local HomeLights = require("./HomeLights")
 local Service = {}
 type Context = {
 	editorId: string,
+	rented: boolean?,
 	character: Model?,
 	saving: boolean,
 	tokens: number,
@@ -77,6 +78,15 @@ function Service.start(profiles: ProfileService.API): ()
 			c.editorId = Http:GenerateGUID(false)
 		end
 		return c
+	end
+	local function syncEditorLayout(c: Context, profile: Profile.Profile)
+		local lease = profile.housing.lease
+		local rented = lease ~= nil and lease.remaining > 0
+		-- The same world home can switch layouts on a confirmed rent or expiry.
+		if c.rented ~= nil and c.rented ~= rented then
+			c.editorId = Http:GenerateGUID(false)
+		end
+		c.rented = rented
 	end
 	local function root(player: Player): BasePart?
 		local char = player.Character
@@ -216,6 +226,9 @@ function Service.start(profiles: ProfileService.API): ()
 		end
 		local c = context(player)
 		local p = profiles.read(player)
+		if p then
+			syncEditorLayout(c, p)
+		end
 		local home = profiles.home(player)
 		local items: { Types.Owned } = {}
 		local catalog: { Types.Product } = {}
@@ -430,6 +443,8 @@ function Service.start(profiles: ProfileService.API): ()
 			send(player, "Unavailable", purchaseRequestId, nil, placementRequestId, storeRequestId)
 			return
 		end
+		-- A command may arrive before the deferred HomeService.changed listener.
+		syncEditorLayout(c, p)
 		if action ~= "buy" and d.editorId ~= c.editorId then
 			send(player, "StaleRevision", nil, nil, placementRequestId, storeRequestId)
 			return

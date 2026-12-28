@@ -9,6 +9,8 @@ source = (ROOT / "src/server/HomeService.luau").read_text()
 a = source.index("\tcommand.OnServerEvent:Connect")
 b = source.index("\nend\nreturn Service", a)
 body = source[a:b]
+a = source.index("\tlocal function syncEditorLayout(")
+editor_layout = source[a:source.index("\n\tlocal function root(", a)]
 header = r'''
 local Profile=require("../src/server/Domain/Profile")
 local Furniture=require("../src/server/Domain/Furniture")
@@ -25,8 +27,11 @@ local function context()return c end
 local now=0
 local os={clock=function() now+=1;return now end,time=function()return 0 end}
 local home=true
+local shop=false
 local function atHome()return home end
-local function atShop()return false end
+local function atShop()return shop end
+local generated=0
+local Http={GenerateGUID=function()generated+=1;return "fixture-id-"..generated end}
 local writes,reconciles=0,0
 local available=true
 local profiles={read=function() return if available then p else nil end,change=function(_,mutate,guard)
@@ -60,6 +65,25 @@ d.price=nil;handler(player,d);handler(player,d)
 assert(writes==1 and p.wallet.dollars==100 and p.housing.lease and p.housing.revision==1)
 handler(player,packet("before-rent",0,5))
 assert(writes==1 and replies[#replies].error=="StaleRevision")
+handler(player,packet("new-revision-old-editor",1,5))
+assert(writes==1 and replies[#replies].error=="StaleRevision" and
+    replies[#replies].placementAck=="new-revision-old-editor","A fresh revision revived the old editor")
+local current=packet("new-revision-new-editor",1,5)
+current.editorId=c.editorId
+handler(player,current)
+assert(writes==2 and replies[#replies].placementAck=="new-revision-new-editor" and
+    replies[#replies].error==nil and p.housing.placements.plant.x==5,
+    "The current apartment editor could not install an owned item")
+''',
+    "buy_ack_away_with_old_editor_after_room_change": r'''
+p.onboarding={completed=true,step="DONE"}
+p.wallet.dollars=900
+handler(player,{action="rent",editorId="editor",revision=0})
+assert(writes==1 and p.wallet.dollars==600,"Fixture rent failed")
+home=false;shop=true
+handler(player,{action="buy",editorId="editor",requestId="shop-buy",catalogId="floor-plant-v1"})
+assert(c.editorId~="editor" and writes==2 and p.wallet.dollars==420,"Room transition blocked a shop purchase")
+assert(replies[#replies].ack=="shop-buy" and replies[#replies].error==nil,"Purchase ack disappeared")
 ''',
     "indigo_uses_confirmed_general_xp": r'''
 p.onboarding={completed=true,step="DONE"}
@@ -143,6 +167,6 @@ assert(writes==0)
 }
 for name,checks in cases.items():
     with tempfile.NamedTemporaryFile("w",suffix=".luau",dir=ROOT/".tools")as f:
-        f.write(header+body+checks);f.flush()
+        f.write(header+editor_layout+body+checks);f.flush()
         subprocess.run([str(ROOT/".tools/bin/luau"),f.name],cwd=ROOT,check=True)
     print("PASS PlacementAdapter:",name)

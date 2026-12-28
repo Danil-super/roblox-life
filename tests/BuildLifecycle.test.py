@@ -119,3 +119,99 @@ with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as sc
     script.flush()
     subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
 print("PASS BuildLifecycle: HUD destruction removes guides, clears placement and releases camera binding")
+
+# Exercise the exact server snapshot and command editor guards around real rental
+# transitions, then deliver that snapshot to the existing client cleanup path.
+server = (ROOT / "src/server/HomeService.luau").read_text()
+a = server.index("\tlocal contexts:")
+context_code = server[a:server.index("\n\tlocal function root(", a)]
+a = server.index("\t\tlocal c = context(player)", server.index("\tlocal function send("))
+snapshot_code = server[a:server.index("\n\t\tlocal items:", a)]
+command_start = server.index('if action == "sync" then')
+a = server.index("\t\tlocal p = profiles.read(player)", command_start)
+command_gate = server[a:server.index('\n\t\tif action == "probe"', a)]
+rental_setup = r'''
+local Profile=require("../src/server/Domain/Profile")
+local Rental=require("../src/server/Domain/Rental")
+local Terms=require("../src/server/Domain/RentalRules")
+local Economy=require("../src/server/Domain/Economy")
+local Furniture=require("../src/server/Domain/Furniture")
+local p=Profile.new(7)
+p.onboarding={step="DONE",completed=true}
+p.wallet.dollars=1200
+player.Character={}
+local available=true
+local profiles={read=function()return if available then p else nil end,home=function()return {} end}
+local seq=0
+local Http={GenerateGUID=function()seq+=1;return "editor-"..seq end}
+local reply
+local function send(_,reason)reply=reason end
+'''
+rental_cases = r'''
+local initial=roomSnapshot().editorId
+assert(Economy.purchase(p,"bought-plant","floor-plant-v1","plant",1),"Fixture purchase failed")
+local dorm={x=8,z=6,rotationY=0,mode="Grid"}
+local alcove={x=-10,z=-6,rotationY=0,mode="Grid"}
+assert(Furniture.place(p,"plant",dorm,p.housing.revision),"Fixture dorm placement failed")
+assert(roomSnapshot().editorId==initial,"Ordinary furniture placement invalidated its layout")
+
+-- Command arrives after the profile's rental transaction but before HomeService
+-- reconciles its models or sends its next snapshot. A newer revision isn't enough.
+assert(Rental.pay(p,p.housing.revision),"Could not rent the apartment")
+assert(not mayEdit("place",initial) and reply=="StaleRevision",
+    "An old dorm editor accepted the apartment revision before the next snapshot")
+local apartment=roomSnapshot().editorId
+assert(apartment~=initial and mayEdit("place",apartment),"Apartment editor missing")
+assert(mayEdit("buy",initial),"Shop purchase unexpectedly required the current room editor")
+assert(Furniture.place(p,"plant",alcove,p.housing.revision),"Fixture apartment placement failed")
+assert(roomSnapshot().editorId==apartment,"Same-layout placement invalidated the apartment editor")
+
+-- Losing a read, moving through the timer, or renewing inside the grace period
+-- must not disrupt an open apartment editor.
+available=false
+assert(roomSnapshot().editorId==apartment,"Unavailable profile invented a room change")
+available=true
+assert(Rental.consume(p,1) and roomSnapshot().editorId==apartment,"Ordinary tick closed the editor")
+assert(Rental.consume(p,Terms.term-1) and roomSnapshot().editorId==apartment,"Entering grace closed the editor")
+assert(Rental.pay(p,p.housing.revision) and roomSnapshot().editorId==apartment,"Renewal closed the editor")
+snapshot=roomSnapshot()
+assert(Rental.consume(p,Terms.term+Terms.grace),"Could not expire the apartment")
+local free=roomSnapshot()
+assert(free.homeName==snapshot.homeName and free.revision~=snapshot.revision,
+    "The lease did not change layouts inside the same World home")
+assert(free.editorId~=apartment and not mayEdit("place",apartment) and reply=="StaleRevision",
+    "An old apartment editor accepted the new dorm revision")
+update(free)
+assert(not active and pending==nil and not bar.Visible and camera.CameraType=="Custom",
+    "Expiry left the apartment preview or pending placement open in the dorm")
+assert(destroyed==1 and guideDestroyed==1 and unbound==1 and not inventory.Visible,
+    "Layout change retained guides or blocked exploration")
+assert(mayEdit("probe",free.editorId) and p.housing.placements.plant.x==8,
+    "New dorm editor or its original furniture did not return")
+
+assert(Rental.pay(p,p.housing.revision),"Could not rent again")
+local returned=roomSnapshot().editorId
+assert(returned~=free.editorId and returned~=apartment and mayEdit("place",returned),
+    "Renting again allowed a previous layout's editor")
+assert(p.housing.placements.plant.x==-10,"Retiring the editor changed archived furniture")
+'''
+snapshot = """
+local function roomSnapshot()
+""" + snapshot_code + """
+ return {editorId=c.editorId,homeName="Home_1",available=p~=nil,nearHome=true,revision=if p then p.housing.revision else 0}
+end
+"""
+gate = """
+local function mayEdit(action, editorId)
+ local c=context(player)
+ local d={editorId=editorId,revision=p.housing.revision}
+""" + command_gate + """
+ return true
+end
+"""
+with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
+    script.write(header + exit_callback + stop + "\n" + update + "\n" + rental_setup
+                 + context_code + snapshot + gate + rental_cases)
+    script.flush()
+    subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
+print("PASS BuildLifecycle: confirmed room changes retire old editors and preserve renewed leases")
