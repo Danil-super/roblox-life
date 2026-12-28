@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Check that local acceptance refuses existing progress and false console evidence."""
 import copy
+from contextlib import redirect_stderr
+from io import StringIO
 import json
 from pathlib import Path
 import subprocess
@@ -254,6 +256,140 @@ assert(#connections==1,"Observer must clean up through the existing connection l
             self.assertEqual(report["status"], "recorded")
             self.assertEqual(report["paintingWork"], expected)
             self.assertEqual(len(report["milestones"]), 6)
+
+    def test_workshop_requires_first_fit_on_the_same_owned_fresh_stool_bench(self):
+        harness = r"""
+local connections = {}
+local chosen = "Workshop"
+local progress = 4
+local callback
+local emitted = {}
+local function emit(kind)
+    table.insert(emitted, kind)
+end
+local status, onboarding = "Ready", "DONE"
+local p = {UserId=-1,GetAttribute=function(_, key)
+    if key=="ProfileStatus" then return status end
+    assert(key=="OnboardingStep")
+    return onboarding
+end}
+local function model(attrs)
+    return {
+        IsA=function(_, kind)return kind=="Model" end,
+        GetAttribute=function(_, key)return attrs[key] end,
+        FindFirstChild=function(self, name)return self[name] end,
+    }
+end
+local original = {Kit="stool", Step=0}
+local homeAttrs = {OwnerUserId=-1}
+local home = model(homeAttrs)
+local homes = {["Home_-1"]=home,FindFirstChild=function(self, name)return self[name] end}
+home.StoolBench = model(original)
+local workspace = {FindFirstChild=function(_, name)
+    assert(name=="Homes")
+    return homes
+end}
+local game = {GetService=function(_, name)
+    assert(name=="RunService")
+    return {Heartbeat={Connect=function(_, f)callback=f;return {} end}}
+end}
+""" + studio_local_qa.WORKSHOP_FIT_OBSERVER + r"""
+local function stages(attrs, start, finish)
+    for step=start,finish do attrs.Step=step;callback() end
+end
+stages(original,0,5) -- no voluntary choice yet
+progress=5
+chosen="Courier"
+stages(original,0,5)
+chosen="Workshop"
+stages(original,4,5) -- resumed mid-order, no offer baseline
+homeAttrs.OwnerUserId=10
+stages(original,0,5)
+homeAttrs.OwnerUserId=-1
+original.Kit="shelf"
+stages(original,0,5)
+original.Kit="stool"
+stages(original,0,4)
+local replacement={Kit="stool",Step=5}
+home.StoolBench=model(replacement)
+callback() -- not the bench where the leg was selected
+status="Error"
+stages(replacement,0,5)
+status="Ready"
+onboarding="PLACE"
+stages(replacement,0,5)
+onboarding="DONE"
+stages(replacement,0,2)
+stages(replacement,4,5) -- missed stage, not reliable evidence
+stages(replacement,0,4)
+stages(replacement,6,6) -- powered press advances by two, not the measured leg fit
+assert(#emitted==0,"A choice, stale bench, foreign owner, wrong kit or skipped action was counted")
+stages(replacement,0,4)
+callback() -- repeated 4 (pick up), not a fit
+assert(#emitted==0,"Picking a leg was counted as a fit")
+stages(replacement,5,5)
+stages(replacement,0,8)
+assert(#emitted==1 and emitted[1]=="first_workshop_fit","Expected exactly one confirmed first leg fit")
+assert(#connections==1,"Observer must clean up through the existing connection list")
+"""
+        binary = ROOT / ".tools/bin/luau"
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "workshop-observer.luau"
+            path.write_text(harness)
+            subprocess.run([str(binary) if binary.is_file() else "luau", str(path)], check=True)
+
+    def test_optional_workshop_evidence_is_scoped_and_sanitized(self):
+        entries = [{"step": name, "seconds": i} for i, name in enumerate(studio_local_qa.MILESTONES)]
+        entries[-1]["choice"] = "Workshop"
+        valid = dict(event="first_session", schema=1, trace="mine", step="first_workshop_fit",
+                     seconds=13, benchName="private", userId=-1)
+        output = json.dumps([valid | {"trace": "old"}, valid | {"seconds": 2},
+                             valid | {"seconds": True}, valid | {"step": "first_paint_work"},
+                             valid, valid | {"seconds": 17}])
+        evidence = studio_local_qa.first_session_workshop_fit(output, "mine", entries)
+        self.assertEqual(evidence, {"seconds": 13})
+        self.assertIsNone(studio_local_qa.first_session_workshop_fit(output, "mine", entries[:-1]))
+        entries[-1]["choice"] = "Painting"
+        self.assertIsNone(studio_local_qa.first_session_workshop_fit(output, "mine", entries))
+
+    def test_workshop_mode_waits_only_for_workshop_after_choice(self):
+        class Fake:
+            def __init__(self, outputs):
+                self.outputs = iter(outputs)
+            def tool(self, name, args):
+                if name != "get_console_output":
+                    raise AssertionError(name)
+                return next(self.outputs)
+
+        event = json.dumps(dict(event="first_session", schema=1, trace="mine",
+                                step="first_workshop_fit", seconds=113))
+        cases = (("Workshop", ["", event], ["Play"], {"seconds": 113}),
+                 ("Workshop", [""], ["Edit"], None),
+                 ("Courier", [event], [], None))
+        for choice, outputs, states, expected in cases:
+            entries = [{"step": name, "seconds": i} for i, name in enumerate(studio_local_qa.MILESTONES)]
+            entries[-1]["choice"] = choice
+            qa = studio_local_qa.FirstSessionQA(Fake(outputs), "one")
+            qa.token, qa.paint_work, qa.workshop_fit = "mine", True, True
+            report = {"milestones": entries, "paintingWork": None, "workshopFit": None}
+            with patch.object(studio_local_qa, "operate", side_effect=states), patch.object(studio_local_qa.time, "sleep"):
+                qa.observe(report, 20)
+            self.assertEqual(report["status"], "recorded")
+            self.assertEqual(report["workshopFit"], expected)
+            self.assertIsNone(report["paintingWork"])
+            self.assertEqual(report["milestones"], entries)
+
+    def test_workshop_flag_requires_passive_observation(self):
+        args = ["qa", "--studio-id", "one", "--observe-workshop-fit"]
+        error = StringIO()
+        with (patch.object(sys, "argv", args),
+              patch.object(studio_local_qa, "StudioRpc") as connection,
+              redirect_stderr(error)):
+            with self.assertRaises(SystemExit) as result:
+                studio_local_qa.main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn("--observe-workshop-fit requires --observe", error.getvalue())
+        connection.assert_not_called()
 
     def test_ctrl_c_keeps_the_observation_separate_from_automation(self):
         class FakeObserver:

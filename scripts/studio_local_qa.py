@@ -50,6 +50,38 @@ end))
 '''
 
 
+# StoolService publishes the stage on the server-owned bench only after handling
+# an action. In solo Preview, require the same owned stool bench from offer
+# through 4 (kitFit) -> 5 (kitHex). Missing/replaced stages are not evidence.
+WORKSHOP_FIT_OBSERVER = r'''local watchedBench: Model? = nil
+local previousStep: number? = nil
+local fitted = false
+table.insert(connections,game:GetService("RunService").Heartbeat:Connect(function()
+ if progress~=5 or chosen~="Workshop" or fitted then return end
+ local homes=workspace:FindFirstChild("Homes")
+ local home=if homes then homes:FindFirstChild("Home_"..p.UserId) else nil
+ local bench=if home and home:IsA("Model") and home:GetAttribute("OwnerUserId")==p.UserId
+  then home:FindFirstChild("StoolBench") else nil
+ if p:GetAttribute("ProfileStatus")~="Ready" or p:GetAttribute("OnboardingStep")~="DONE"
+  or not bench or not bench:IsA("Model") or bench:GetAttribute("Kit")~="stool" then
+  watchedBench,previousStep=nil,nil
+  return
+ end
+ if bench~=watchedBench then watchedBench,previousStep=bench,nil end
+ local step=bench:GetAttribute("Step")
+ local prior=previousStep
+ if step==0 then
+  previousStep=0
+ elseif type(step)=="number" and prior~=nil and step==prior+1 and step<=5 then
+  previousStep=step
+  if step==5 then fitted=true;emit("first_workshop_fit") end
+ elseif step~=prior then
+  previousStep=nil
+ end
+end))
+'''
+
+
 def validate_start(state: dict) -> None:
     expected = {"ready": True, "preview": True, "dollars": 0, "xp": 0, "step": "INTRO", "building": False}
     if any(type(state.get(key)) is not type(value) or state[key] != value for key, value in expected.items()):
@@ -347,23 +379,36 @@ def first_session_milestones(raw: str, trace: str, previous: list[dict] | None =
 
 
 
-def first_session_paint_work(raw: str, trace: str, milestones: list[dict]) -> dict | None:
-    if len(milestones) != len(MILESTONES) or milestones[-1].get("choice") != "Painting":
+def _first_session_work(raw: str, trace: str, milestones: list[dict], choice: str, step: str) -> dict | None:
+    if len(milestones) != len(MILESTONES) or milestones[-1].get("choice") != choice:
         return None
     for event in diagnostic_batches(raw, "first_session"):
         seconds = event.get("seconds")
-        if (event.get("trace") == trace and event.get("step") == "first_paint_work"
+        if (event.get("trace") == trace and event.get("step") == step
                 and type(seconds) is int and seconds >= milestones[-1]["seconds"]):
             return {"seconds": seconds}
     return None
 
 
+def first_session_paint_work(raw: str, trace: str, milestones: list[dict]) -> dict | None:
+    return _first_session_work(raw, trace, milestones, "Painting", "first_paint_work")
+
+
+def first_session_workshop_fit(raw: str, trace: str, milestones: list[dict]) -> dict | None:
+    return _first_session_work(raw, trace, milestones, "Workshop", "first_workshop_fit")
+
+
 class FirstSessionQA(LocalQA):
     paint_work = False
+    workshop_fit = False
+
     def begin(self) -> None:
         self.verify_start()
         self.lua('assert(#game.Players:GetPlayers()==1,"Observation requires solo Play")', "Server")
         self.observing = True
+        optional_observers = (PAINT_WORK_OBSERVER if self.paint_work else "") + (
+            WORKSHOP_FIT_OBSERVER if self.workshop_fit else ""
+        )
         self.lua('''local p=game.Players.LocalPlayer
 local h=p.PlayerGui.NeighborhoodHUD
 local char=p.Character
@@ -419,7 +464,7 @@ local function observePanel(name: string,choice: string)
 end
 observePanel("JobsPanel","Painting")
 observePanel("RoomPlanPanel","Room")
-''' + (PAINT_WORK_OBSERVER if self.paint_work else "") + '''emit("ready")
+''' + optional_observers + '''emit("ready")
 return "First-session observer attached"''')
         self.note("Наблюдение началось. Управление у участника.")
 
@@ -440,7 +485,14 @@ return "First-session observer attached"''')
                     report["paintingWork"] = evidence
                     self.note(f"Первый мазок подтверждён сервером · {evidence['seconds']} сек")
                     waiting_for_paint = False
-            if complete and not waiting_for_paint:
+            waiting_for_workshop = self.workshop_fit and complete and events[-1]["choice"] == "Workshop"
+            if waiting_for_workshop:
+                evidence = first_session_workshop_fit(raw, self.token, events)
+                if evidence:
+                    report["workshopFit"] = evidence
+                    self.note(f"Первая ножка установлена · {evidence['seconds']} сек")
+                    waiting_for_workshop = False
+            if complete and not (waiting_for_paint or waiting_for_workshop):
                 report["status"] = "recorded"
                 return
             if time.monotonic() >= deadline or operate(self.client, "status", self.studio_id) == "Edit":
@@ -461,10 +513,14 @@ def main() -> None:
     parser.add_argument("--observe", action="store_true", help="Record a human-controlled first session")
     parser.add_argument("--observe-paint-work", action="store_true",
                         help="After a voluntary Painting choice, wait for the first confirmed stroke")
+    parser.add_argument("--observe-workshop-fit", action="store_true",
+                        help="After a voluntary Workshop choice, wait for the first correct stool leg fit")
     parser.add_argument("--seconds", type=int, default=1200, help="Observation time limit")
     args = parser.parse_args()
     if args.observe_paint_work and not args.observe:
         parser.error("--observe-paint-work requires --observe")
+    if args.observe_workshop_fit and not args.observe:
+        parser.error("--observe-workshop-fit requires --observe")
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
     client, qa = None, None
@@ -475,11 +531,15 @@ def main() -> None:
         report.update(mode="observation", milestones=[])
         if args.observe_paint_work:
             report["paintingWork"] = None
+        if args.observe_workshop_fit:
+            report["workshopFit"] = None
     try:
         client = StudioRpc()
         qa = FirstSessionQA(client, args.studio_id) if args.observe else LocalQA(client, args.studio_id)
         if args.observe_paint_work:
             qa.paint_work = True
+        if args.observe_workshop_fit:
+            qa.workshop_fit = True
         report["steps"] = qa.steps
         qa.begin()
         if args.observe:
