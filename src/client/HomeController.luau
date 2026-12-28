@@ -208,12 +208,13 @@ function Controller.start(
 	local nextWork = button(careerBody, "NextDistrict")
 	nextWork.Position, nextWork.Size = UDim2.fromOffset(16, 54), UDim2.new(1, -32, 0, 44)
 	nextWork.ZIndex, nextWork.Visible = 11, false
-	local nextCeramics = button(careerBody, "NextCeramics")
+	local nextAlternative = button(careerBody, "NextAlternative")
 	local splitRouteSize = UDim2.new(0.5, -20, 0, 44)
-	nextCeramics.Position, nextCeramics.Size = UDim2.new(0.5, 4, 0, 54), splitRouteSize
-	nextCeramics.ZIndex, nextCeramics.Visible, nextCeramics.Selectable = 11, false, false
-	nextWork.SelectionOrder, nextCeramics.SelectionOrder = 0, 1
+	nextAlternative.Position, nextAlternative.Size = UDim2.new(0.5, 4, 0, 54), splitRouteSize
+	nextAlternative.ZIndex, nextAlternative.Visible, nextAlternative.Selectable = 11, false, false
+	nextWork.SelectionOrder, nextAlternative.SelectionOrder = 0, 1
 	local fullRouteSize = nextWork.Size
+	local alternativeRoute: ("Courier" | "Renovation")? = nil
 	local receiptOffset = 0
 	inventoryTitle.Visible = false
 	inventoryInfo.Position, inventoryInfo.Size = UDim2.fromOffset(16, 52), UDim2.new(1, -32, 0, 54)
@@ -539,14 +540,17 @@ function Controller.start(
 		local station, step = Sites.station(room, kind)
 		return station ~= nil and step ~= nil and (kind ~= "Renovation" or step ~= "Painting")
 	end
-	local function receiptOffer(room: Instance, kind: "Courier" | "Moving"): Instance?
+	local function receiptOffer(
+		room: Instance,
+		kind: "Courier" | "Moving" | "Renovation"
+	): Instance?
 		local station, step = Sites.station(room, kind)
 		local depot = room:FindFirstChild(kind)
 		-- A paid route advertises the next offer before a new order is accepted.
 		if
 			not station
 			or not depot
-			or (step ~= "Offer" and step ~= "Paid")
+			or (step ~= "Offer" and not (kind ~= "Renovation" and step == "Paid"))
 			or depot:GetAttribute("Phase") ~= step
 		then
 			return nil
@@ -554,34 +558,42 @@ function Controller.start(
 		local pay = depot:GetAttribute("OfferPay")
 		return if type(pay) == "number" and pay > 0 and pay < math.huge then depot else nil
 	end
-	local function firstCourierChoices(s: Types.Snapshot?): boolean
+	local function firstReceiptAlternative(s: Types.Snapshot?): ("Courier" | "Renovation")?
 		if
 			not s
 			or not s.available
 			or s.onboarding ~= "DONE"
 			or player:GetAttribute("ProfileStatus") ~= "Ready"
 		then
-			return false
+			return nil
 		end
 		local record = s.career
 		local receipt = if record then record.lastDistrict else nil
-		if
-			not record
-			or record.parcel ~= 1
-			or not receipt
-			or receipt.kind ~= "Courier"
-			or receipt.next ~= "Moving"
-		then
-			return false
+		if not record or not receipt then
+			return nil
 		end
-		local room = ownedRoom(s)
+		local firstCourier = receipt.kind == "Courier"
+			and receipt.next == "Moving"
+			and record.parcel == 1
+		local firstAssembly = receipt.kind == "Workshop"
+			and receipt.next == "Workshop"
+			and record.assembly == 1
+			and not record.nook
+		local room = if firstCourier or firstAssembly then ownedRoom(s) else nil
 		if not room then
-			return false
+			return nil
 		end
-		local courier = receiptOffer(room, "Courier")
-		return courier ~= nil
-			and courier:GetAttribute("Fragile") == true
-			and receiptOffer(room, "Moving") ~= nil
+		if firstCourier then
+			local courier = receiptOffer(room, "Courier")
+			return if courier
+					and courier:GetAttribute("Fragile") == true
+					and receiptOffer(room, "Moving")
+				then "Courier"
+				else nil
+		end
+		return if Sites.canStart(room, "Workshop") and receiptOffer(room, "Renovation")
+			then "Renovation"
+			else nil
 	end
 	local function followDistrict(kind: Sites.Kind): boolean
 		if planBlocked() or not districtAvailable(state, kind) then
@@ -738,10 +750,15 @@ function Controller.start(
 			careerTitle.Text, careerBack.Text = t("careerTitle"), t("backHome")
 			careerBody.Visible = record ~= nil
 			receiptLabel.Visible, nextWork.Visible = receipt ~= nil, receipt ~= nil
-			local choose = not planBlocked() and firstCourierChoices(s)
-			nextCeramics.Visible, nextCeramics.Active, nextCeramics.Selectable =
+			alternativeRoute = if not planBlocked() then firstReceiptAlternative(s) else nil
+			local choose = alternativeRoute ~= nil
+			nextAlternative.Visible, nextAlternative.Active, nextAlternative.Selectable =
 				choose, choose, choose
-			nextCeramics.Text = t("careerFirstCeramicsRoute")
+			nextAlternative.Text = t(
+				if alternativeRoute == "Renovation"
+					then "careerFirstNookRoute"
+					else "careerFirstCeramicsRoute"
+			)
 			nextWork.Size = if choose then splitRouteSize else fullRouteSize
 			local offset = if receipt then 108 else 0
 			if record and receiptOffset ~= offset then
@@ -763,8 +780,11 @@ function Controller.start(
 					receipt.dollars,
 					receipt.xp
 				)
-				nextWork.Text =
-					t(if choose then "careerFirstMoveRoute" else "careerGo" .. receipt.next)
+				nextWork.Text = t(
+					if alternativeRoute == "Courier"
+						then "careerFirstMoveRoute"
+						else "careerGo" .. receipt.next
+				)
 			end
 			nextWork.Active = receipt ~= nil
 				and not planBlocked()
@@ -1058,20 +1078,22 @@ function Controller.start(
 			and career.Visible
 			and nextWork.Active
 			and receipt
-			and (not nextCeramics.Visible or firstCourierChoices(s))
+			and (alternativeRoute == nil or firstReceiptAlternative(s) == alternativeRoute)
 			and followDistrict(receipt.next :: Sites.Kind)
 		then
 			render()
 		end
 	end)
-	nextCeramics.Activated:Connect(function()
+	nextAlternative.Activated:Connect(function()
+		local kind = alternativeRoute
 		if
 			screen.Enabled
 			and career.Visible
-			and nextCeramics.Visible
-			and nextCeramics.Active
-			and firstCourierChoices(state)
-			and followDistrict("Courier")
+			and nextAlternative.Visible
+			and nextAlternative.Active
+			and kind ~= nil
+			and firstReceiptAlternative(state) == kind
+			and followDistrict(kind)
 		then
 			render()
 		end
