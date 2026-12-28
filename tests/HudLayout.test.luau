@@ -190,7 +190,10 @@ for _, h in { 299, 300, 311, 312, 316 } do
 		w = hud.objective.w - 28,
 		h = 44,
 	}
-	assert(not overlaps(action, { x = 0, y = h / 3, w = w * 0.4, h = h * 2 / 3 }))
+	assert(
+		not overlaps(action, { x = 0, y = h / 3, w = w * 0.4, h = h * 2 / 3 }),
+		"Landscape action enters thumbstick capture near the height breakpoint"
+	)
 end
 assert(not Layout.compute(522, 224, true, true).compactStatus, "Normal landscape breakpoint moved")
 assert(not Layout.compute(280, 608, true, true).compactStatus, "Portrait became narrow landscape")
