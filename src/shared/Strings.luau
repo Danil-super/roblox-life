@@ -361,6 +361,8 @@ en["arrived"] = "You’re here"
 ru["arrived"] = "Ты на месте"
 en["routeDistance"] = "%d studs away"
 ru["routeDistance"] = "До цели: %d"
+en["routeCompactAddressDistance"], ru["routeCompactAddressDistance"] =
+	"№%d · %d studs", "№%d · %d до цели"
 en["workWall"] = "WALL TO PAINT"
 ru["workWall"] = "СТЕНА ДЛЯ ПОКРАСКИ"
 en["useActionBelow"] = "Use the yellow button below"

@@ -463,9 +463,14 @@ local function resize(): ()
 	place(objective, layout.objective)
 	local compactWallet = layout.wallet.h <= 64
 	title.Visible = not compactWallet
-	balance.Position = UDim2.fromOffset(14, if compactWallet then 8 else 28)
-	balance.Size = if compactWallet then UDim2.new(1, -28, 1, -16) else UDim2.new(1, -28, 0, 36)
-	balance.TextSize = if compactWallet then 24 else 28
+	balance.Position = if layout.compactStatus
+		then UDim2.fromOffset(8, 2)
+		else UDim2.fromOffset(14, if compactWallet then 8 else 28)
+	balance.Size = if layout.compactStatus
+		then UDim2.new(1, -16, 1, -4)
+		elseif compactWallet then UDim2.new(1, -28, 1, -16)
+		else UDim2.new(1, -28, 0, 36)
+	balance.TextSize = if layout.compactStatus then 14 elseif compactWallet then 24 else 28
 	local compactError = layout.compact
 		and not layout.minimal
 		and screen:GetAttribute("JobHintError") == true
@@ -481,11 +486,19 @@ local function resize(): ()
 	apps.Position = UDim2.fromOffset(0, if shortPhone then 64 else 104)
 	apps.Size = UDim2.new(1, 0, 1, if shortPhone then -144 else -184)
 	local action = objective:FindFirstChild("NextAction")
-	if action and action:IsA("GuiObject") then
+	if action and action:IsA("TextButton") then
+		local inset = if layout.compactStatus then 8 else 14
 		action.Visible = ready
-		action.Position =
-			UDim2.fromOffset(14, if layout.minimal then 8 elseif layout.compact then 48 else 92)
-		action.Size = UDim2.new(1, -28, 0, if layout.compact then Theme.touchTarget else 48)
+		action.Position = UDim2.fromOffset(
+			inset,
+			if layout.compactStatus
+				then 0
+				elseif layout.minimal then 8
+				elseif layout.compact then 48
+				else 92
+		)
+		action.Size = UDim2.new(1, -2 * inset, 0, if layout.compact then Theme.touchTarget else 48)
+		action.TextSize = if layout.compactStatus then 13 else 15
 	end
 	local routes: { [string]: Layout.Rect } = { JobNavigation = layout.navigation }
 	for name, rect in routes do
@@ -500,7 +513,7 @@ local function resize(): ()
 		local bottom = if touch
 			then size.Y - Theme.touchTarget - Theme.margin
 			else layout.objective.y - Theme.gap
-		local fits = y + Theme.touchTarget <= bottom
+		local fits = not layout.compactStatus and y + Theme.touchTarget <= bottom
 		reward.Position = UDim2.new(0.5, 0, 0, y)
 		reward:SetAttribute("Fits", fits)
 		if not fits then
