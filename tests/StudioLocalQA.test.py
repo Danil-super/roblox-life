@@ -158,6 +158,7 @@ class LocalQA(unittest.TestCase):
         harness = r"""
 local connections = {}
 local chosen = "Painting"
+local observeNext = false
 local progress = 4
 local callback
 local fired = {}
@@ -261,6 +262,7 @@ assert(#connections==1,"Observer must clean up through the existing connection l
         harness = r"""
 local connections = {}
 local chosen = "Workshop"
+local observeNext = false
 local progress = 4
 local callback
 local emitted = {}
@@ -389,6 +391,152 @@ assert(#connections==1,"Observer must clean up through the existing connection l
                 studio_local_qa.main()
         self.assertEqual(result.exception.code, 2)
         self.assertIn("--observe-workshop-fit requires --observe", error.getvalue())
+        connection.assert_not_called()
+
+
+    def test_next_action_cli_follows_courier_after_jobs_without_confusing_route_and_work(self):
+        harness = r"""
+local connections, updates, heartbeat = {}, {}, {}
+local observeNext, progress, seconds = true, 3, 10
+local function emit(step, _, kind)
+    local choice = if kind then ',"choice":"' .. kind .. '"' else ""
+    print('{"schema":1,"event":"first_session","trace":"mine","step":"' .. step
+        .. '","seconds":' .. seconds .. choice .. "}")
+end
+local function signal(key)
+    return {Connect=function(_, f) updates[key]=f; return {} end}
+end
+local function instance(kind, values)
+    return {
+        IsA=function(_, expected) return kind==expected end,
+        FindFirstChild=function(self, name) return self[name] end,
+        GetAttribute=function(_, key) return values[key] end,
+    }
+end
+local owner = {OwnerUserId=-1}
+local room = instance("Model", owner)
+local parcel = {Phase="Offer"}
+room.Courier = instance("Folder", parcel)
+local lock = {Phase="Offer"}
+room.RepairDoor = instance("Model", lock)
+local player = {ProfileStatus="Ready",OnboardingStep="DONE"}
+local p = instance("Player", player)
+p.UserId = -1
+local workspace = {FindFirstChild=function(_, name)
+    assert(name=="Homes")
+    return {FindFirstChild=function(_, key)
+        assert(key=="Home_-1")
+        return room
+    end}
+end}
+local game = {GetService=function(_, name)
+    assert(name=="RunService")
+    return {Heartbeat={Connect=function(_, f)
+        table.insert(heartbeat, f)
+        return {}
+    end}}
+end}
+local liveTravel = ""
+local h = {GetAttribute=function() return liveTravel end,
+    FindFirstChild=function(self,name) return self[name] end,
+    GetAttributeChangedSignal=function(_,key) return signal(key) end}
+for _, name in {"JobsPanel","RoomPlanPanel"} do
+    local panel = instance("GuiObject", {})
+    panel.GetPropertyChangedSignal=function() return signal(name) end
+    h[name]=panel
+end
+local function tick()
+    for _, callback in heartbeat do callback() end
+end
+""" + studio_local_qa.EXPLORATION_OBSERVER + studio_local_qa.DISTRICT_ACTION_OBSERVER + r"""
+h.JobsPanel.Visible=true
+updates.JobsPanel() -- Too early, unrelated to the first furniture installation.
+progress=4
+seconds=20;updates.JobsPanel()
+seconds=22;updates.JobsPanel() -- Same menu is not a switch.
+seconds=30;liveTravel="Courier:true:POST";updates.TravelState()
+parcel.Phase="Pickup";tick() -- Acceptance is not pickup.
+lock.Phase="Inspect";tick()
+lock.Phase="Diagnose";tick() -- Inspection is not the correct diagnosis.
+local old=room.Courier
+room.Courier=instance("Folder",{Phase="Carry"})
+tick() -- A late model at a progressed phase is not the observed job transition.
+room.Courier=old
+parcel.Phase="Pickup";tick()
+owner.OwnerUserId=7;parcel.Phase="Carry";tick()
+owner.OwnerUserId=-1;parcel.Phase="Pickup";tick()
+seconds=42;parcel.Phase="Carry";tick();tick()
+"""
+        binary = ROOT / ".tools/bin/luau"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "next-action.luau"
+            path.write_text(harness)
+            emitted = subprocess.run([str(binary) if binary.is_file() else "luau", str(path)],
+                                     check=True, capture_output=True, text=True)
+            events = [json.loads(line) for line in emitted.stdout.splitlines()]
+            self.assertEqual([event["step"] for event in events],
+                             ["explore", "choice", "explore_switch", "first_courier_pickup"])
+            baseline = [{"schema": 1, "event": "first_session", "trace": "mine",
+                         "step": step, "seconds": seconds} | fields for step, seconds, fields in (
+                ("ready", 0, {}), ("accepted", 2, {}), ("paid", 6, {"dollars": 250}),
+                ("bought", 12, {"dollars": 70}),
+                ("placed", 18, {"dollars": 70, "catalogId": "floor-plant-v1"}),
+            )]
+
+            class Fake:
+                output = iter((baseline + events[:2], events[2:3], events[3:]))
+
+                def tool(self, name, args):
+                    if name != "get_console_output":
+                        raise AssertionError(name)
+                    return json.dumps(next(self.output))
+
+                def close(self):
+                    pass
+
+            args = ["qa", "--studio-id", "one", "--observe", "--observe-next-action", "--seconds", "60"]
+            with (patch.object(sys, "argv", args), patch.object(studio_local_qa, "ROOT", root),
+                  patch.object(studio_local_qa, "StudioRpc", return_value=Fake()),
+                  patch.object(studio_local_qa, "operate", return_value="Play"),
+                  patch.object(studio_local_qa.FirstSessionQA, "begin"),
+                  patch.object(studio_local_qa.time, "sleep"),
+                  patch.object(studio_local_qa.uuid, "uuid4") as uuid):
+                uuid.return_value.hex = "mine"
+                studio_local_qa.main()
+            report = json.loads((root / ".tools/first-session/latest.json").read_text())
+            self.assertEqual(report["schema"], 1)
+            self.assertEqual(report["status"], "recorded")
+            self.assertEqual(report["milestones"][-1]["choice"], "Painting")  # Legacy navigation label only.
+            self.assertEqual(report["firstNavigation"], {"kind": "Jobs", "seconds": 20})
+            self.assertEqual(report["navigationSwitch"], {"kind": "Courier", "seconds": 30})
+            self.assertEqual(report["firstAction"], {"kind": "Courier", "seconds": 42, "step": "first_courier_pickup"})
+
+    def test_next_action_discards_routes_old_runs_and_invalid_evidence(self):
+        entries = [{"step": name, "seconds": i} for i, name in enumerate(studio_local_qa.MILESTONES)]
+        entries[-1]["choice"] = "Workshop"
+        report = {"milestones": entries}
+        event = {"schema": 1, "event": "first_session", "trace": "mine", "seconds": 9,
+                 "step": "first_door_diagnosis", "jobId": "private"}
+        raw = json.dumps([event | {"step": "choice", "choice": "Repair"},
+                          event | {"trace": "older"}, event | {"seconds": 1},
+                          event | {"seconds": True}, event | {"step": {}}])
+        studio_local_qa.observe_next_progress(raw, "mine", report)
+        self.assertIsNone(report.get("firstAction"))
+        studio_local_qa.observe_next_progress(json.dumps(event), "mine", report)
+        self.assertEqual(report["firstAction"], {"kind": "Repair", "seconds": 9, "step": "first_door_diagnosis"})
+        studio_local_qa.observe_next_progress(json.dumps(event | {"seconds": 10, "step": "first_paint_work"}),
+                                              "mine", report)
+        self.assertEqual(report["firstAction"]["kind"], "Repair")
+
+    def test_next_action_flag_requires_passive_observation(self):
+        args = ["qa", "--studio-id", "one", "--observe-next-action"]
+        with (patch.object(sys, "argv", args), patch.object(studio_local_qa, "StudioRpc") as connection,
+              redirect_stderr(StringIO()) as error):
+            with self.assertRaises(SystemExit) as result:
+                studio_local_qa.main()
+        self.assertEqual(result.exception.code, 2)
+        self.assertIn("--observe-next-action requires --observe", error.getvalue())
         connection.assert_not_called()
 
     def test_ctrl_c_keeps_the_observation_separate_from_automation(self):

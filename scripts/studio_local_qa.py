@@ -17,7 +17,7 @@ PREFIX = "_G.RobloxLifeLocalQA"
 FIRST_SESSION = "_G.RobloxLifeFirstSession"
 MILESTONES = ("ready", "accepted", "paid", "bought", "placed", "choice")
 MILESTONE_LABELS = ("Начало", "Заказ принят", "Выплата получена", "Предмет куплен",
-                    "Предмет установлен", "Следующее занятие выбрано")
+                    "Предмет установлен", "Первое меню или маршрут открыты")
 
 
 # Optional local evidence: JobService sends confirmed work snapshots via JobState.
@@ -27,7 +27,8 @@ local paintWork: string? = nil
 local zeroSeq: number? = nil
 local painted = false
 table.insert(connections,game.ReplicatedStorage.JobState.OnClientEvent:Connect(function(s)
- if progress~=5 or chosen~="Painting" or painted or s.available~=true or s.error~=nil then return end
+ if progress<4 or (not observeNext and (progress~=5 or chosen~="Painting"))
+  or painted or s.available~=true or s.error~=nil then return end
  if s.phase=="Offer" or s.phase=="Completed" then
   paintJob,paintWork,zeroSeq=nil,nil,nil
   return
@@ -57,7 +58,7 @@ WORKSHOP_FIT_OBSERVER = r'''local watchedBench: Model? = nil
 local previousStep: number? = nil
 local fitted = false
 table.insert(connections,game:GetService("RunService").Heartbeat:Connect(function()
- if progress~=5 or chosen~="Workshop" or fitted then return end
+ if progress<4 or (not observeNext and (progress~=5 or chosen~="Workshop")) or fitted then return end
  local homes=workspace:FindFirstChild("Homes")
  local home=if homes then homes:FindFirstChild("Home_"..p.UserId) else nil
  local bench=if home and home:IsA("Model") and home:GetAttribute("OwnerUserId")==p.UserId
@@ -81,6 +82,71 @@ table.insert(connections,game:GetService("RunService").Heartbeat:Connect(functio
 end))
 '''
 
+
+
+# Local-only evidence from server-authored phase transitions in the player's room.
+# Require the same site on both sides. A mere route, accepted order or sitting
+# on the bike is not evidence. A missed intermediate phase remains unconfirmed.
+DISTRICT_ACTION_OBSERVER = r'''local function watchDistrict(name: string, class: string, before: {[string]: boolean}, after: string, step: string)
+ local previous: Instance? = nil
+ local phase: string? = nil
+ local observed = false
+ table.insert(connections,game:GetService("RunService").Heartbeat:Connect(function()
+  if progress<4 or observed then return end
+  local homes=workspace:FindFirstChild("Homes")
+  local home=if homes then homes:FindFirstChild("Home_"..p.UserId) else nil
+  local site=if home and home:IsA("Model") and home:GetAttribute("OwnerUserId")==p.UserId
+   then home:FindFirstChild(name) else nil
+  if p:GetAttribute("ProfileStatus")~="Ready" or p:GetAttribute("OnboardingStep")~="DONE"
+   or not site or not site:IsA(class) then
+   previous,phase=nil,nil
+   return
+  end
+  local current=site:GetAttribute("Phase")
+  if site==previous and phase and before[phase] and current==after then
+   observed=true;emit(step)
+  end
+  previous,phase=site,if type(current)=="string" then current else nil
+ end))
+end
+watchDistrict("Courier","Folder",{Pickup=true,Sort=true},"Carry","first_courier_pickup")
+watchDistrict("RepairDoor","Model",{Diagnose=true},"Parts","first_door_diagnosis")
+'''
+
+
+EXPLORATION_OBSERVER = r'''local chosen: string? = nil
+local firstNavigation: string? = nil
+local switched = false
+local function chose(legacyChoice: string, navigation: string)
+ if progress<4 then return end
+ if observeNext then
+  if firstNavigation==nil then
+   firstNavigation=navigation;emit("explore",nil,navigation)
+  elseif not switched and firstNavigation~=navigation then
+   switched=true;emit("explore_switch",nil,navigation)
+  end
+ end
+ if progress==4 then
+  chosen=legacyChoice;progress=5;emit("choice",nil,legacyChoice)
+ end
+end
+table.insert(connections,h:GetAttributeChangedSignal("TravelState"):Connect(function()
+ local travel=h:GetAttribute("TravelState")
+ if type(travel)~="string" then return end
+ local target=travel:match("^(%a+):true:")
+ if target=="Workshop" or target=="Courier" or target=="Repair" then chose(target,target) end
+end))
+local function observePanel(name: string,legacyChoice: string,navigation: string)
+ local panel=h:FindFirstChild(name)
+ assert(panel and panel:IsA("GuiObject"),"Missing first-session panel")
+ local view=panel
+ table.insert(connections,view:GetPropertyChangedSignal("Visible"):Connect(function()
+  if view.Visible then chose(legacyChoice,navigation) end
+ end))
+end
+observePanel("JobsPanel","Painting","Jobs")
+observePanel("RoomPlanPanel","Room","RoomPlan")
+'''
 
 def validate_start(state: dict) -> None:
     expected = {"ready": True, "preview": True, "dollars": 0, "xp": 0, "step": "INTRO", "building": False}
@@ -398,16 +464,49 @@ def first_session_workshop_fit(raw: str, trace: str, milestones: list[dict]) -> 
     return _first_session_work(raw, trace, milestones, "Workshop", "first_workshop_fit")
 
 
+def observe_next_progress(raw: str, trace: str, report: dict) -> None:
+    """Record only the first actual action; never infer it from navigation."""
+    placed_at = next((entry["seconds"] for entry in report["milestones"] if entry["step"] == "placed"), None)
+    if placed_at is None or report.get("firstAction") is not None:
+        return
+    navigation = ("Jobs", "RoomPlan", "Workshop", "Courier", "Repair")
+    actions = {
+        "first_paint_work": "Painting",
+        "first_workshop_fit": "Workshop",
+        "first_courier_pickup": "Courier",
+        "first_door_diagnosis": "Repair",
+    }
+    for event in diagnostic_batches(raw, "first_session"):
+        step, seconds = event.get("step"), event.get("seconds")
+        if event.get("trace") != trace or type(seconds) is not int or seconds < placed_at or not isinstance(step, str):
+            continue
+        if step in actions:
+            report["firstAction"] = {"kind": actions[step], "seconds": seconds, "step": step}
+            return
+        kind = event.get("choice")
+        if kind not in navigation:
+            continue
+        first = report.get("firstNavigation")
+        if step == "explore" and first is None:
+            report["firstNavigation"] = {"kind": kind, "seconds": seconds}
+        elif (step == "explore_switch" and first is not None and kind != first["kind"]
+              and seconds >= first["seconds"] and report.get("navigationSwitch") is None):
+            report["navigationSwitch"] = {"kind": kind, "seconds": seconds}
+
+
 class FirstSessionQA(LocalQA):
     paint_work = False
     workshop_fit = False
+    next_action = False
 
     def begin(self) -> None:
         self.verify_start()
         self.lua('assert(#game.Players:GetPlayers()==1,"Observation requires solo Play")', "Server")
         self.observing = True
-        optional_observers = (PAINT_WORK_OBSERVER if self.paint_work else "") + (
-            WORKSHOP_FIT_OBSERVER if self.workshop_fit else ""
+        optional_observers = (
+            (PAINT_WORK_OBSERVER if self.paint_work or self.next_action else "")
+            + (WORKSHOP_FIT_OBSERVER if self.workshop_fit or self.next_action else "")
+            + (DISTRICT_ACTION_OBSERVER if self.next_action else "")
         )
         self.lua('''local p=game.Players.LocalPlayer
 local h=p.PlayerGui.NeighborhoodHUD
@@ -421,6 +520,7 @@ local connections: { RBXScriptConnection }={}
 ''' + FIRST_SESSION + '''={trace=trace,connections=connections}
 local start=os.clock()
 local progress=0
+local observeNext=''' + ("true" if self.next_action else "false") + '''
 local function emit(step: string,dollars: number?,choice: string?,catalogId: string?)
  print(game.HttpService:JSONEncode({schema=1,event="first_session",trace=trace,
   step=step,seconds=math.floor(os.clock()-start+.5),dollars=dollars,choice=choice,catalogId=catalogId}))
@@ -442,29 +542,7 @@ table.insert(connections,game.ReplicatedStorage.HomeState.OnClientEvent:Connect(
   end
  end
 end))
-local chosen: string? = nil
-local function chose(choice: string)
- if progress==4 then
-  chosen=choice;progress=5;emit("choice",nil,choice)
- end
-end
-table.insert(connections,h:GetAttributeChangedSignal("TravelState"):Connect(function()
- local travel=h:GetAttribute("TravelState")
- if type(travel)~="string" then return end
- local target=travel:match("^(%a+):true:")
- if target=="Workshop" or target=="Courier" or target=="Repair" then chose(target) end
-end))
-local function observePanel(name: string,choice: string)
- local panel=h:FindFirstChild(name)
- assert(panel and panel:IsA("GuiObject"),"Missing first-session panel")
- local view=panel
- table.insert(connections,view:GetPropertyChangedSignal("Visible"):Connect(function()
-  if view.Visible then chose(choice) end
- end))
-end
-observePanel("JobsPanel","Painting")
-observePanel("RoomPlanPanel","Room")
-''' + optional_observers + '''emit("ready")
+''' + EXPLORATION_OBSERVER + optional_observers + '''emit("ready")
 return "First-session observer attached"''')
         self.note("Наблюдение началось. Управление у участника.")
 
@@ -478,6 +556,10 @@ return "First-session observer attached"''')
                     self.note(f"{MILESTONE_LABELS[index]} · {events[index]['seconds']} сек")
                 report["milestones"] = events
             complete = len(events) == len(MILESTONES)
+            action = None
+            if self.next_action:
+                observe_next_progress(raw, self.token, report)
+                action = report.get("firstAction")
             waiting_for_paint = self.paint_work and complete and events[-1]["choice"] == "Painting"
             if waiting_for_paint:
                 evidence = first_session_paint_work(raw, self.token, events)
@@ -492,7 +574,11 @@ return "First-session observer attached"''')
                     report["workshopFit"] = evidence
                     self.note(f"Первая ножка установлена · {evidence['seconds']} сек")
                     waiting_for_workshop = False
-            if complete and not (waiting_for_paint or waiting_for_workshop):
+            if action is not None:
+                self.note(f"Первое действие подтверждено: {action['kind']} · {action['seconds']} сек")
+                report["status"] = "recorded" if complete else "partial"
+                return
+            if complete and not (self.next_action or waiting_for_paint or waiting_for_workshop):
                 report["status"] = "recorded"
                 return
             if time.monotonic() >= deadline or operate(self.client, "status", self.studio_id) == "Edit":
@@ -515,12 +601,16 @@ def main() -> None:
                         help="After a voluntary Painting choice, wait for the first confirmed stroke")
     parser.add_argument("--observe-workshop-fit", action="store_true",
                         help="After a voluntary Workshop choice, wait for the first correct stool leg fit")
+    parser.add_argument("--observe-next-action", action="store_true",
+                        help="After placement, record navigation separately from the first confirmed work action")
     parser.add_argument("--seconds", type=int, default=1200, help="Observation time limit")
     args = parser.parse_args()
     if args.observe_paint_work and not args.observe:
         parser.error("--observe-paint-work requires --observe")
     if args.observe_workshop_fit and not args.observe:
         parser.error("--observe-workshop-fit requires --observe")
+    if args.observe_next_action and not args.observe:
+        parser.error("--observe-next-action requires --observe")
     if args.seconds <= 0:
         parser.error("--seconds must be positive")
     client, qa = None, None
@@ -529,6 +619,8 @@ def main() -> None:
     report = {"schema": 1, "status": "failed", "steps": [], "startedAt": datetime.now(timezone.utc).isoformat()}
     if args.observe:
         report.update(mode="observation", milestones=[])
+        if args.observe_next_action:
+            report.update(firstNavigation=None, navigationSwitch=None, firstAction=None)
         if args.observe_paint_work:
             report["paintingWork"] = None
         if args.observe_workshop_fit:
@@ -540,6 +632,8 @@ def main() -> None:
             qa.paint_work = True
         if args.observe_workshop_fit:
             qa.workshop_fit = True
+        if args.observe_next_action:
+            qa.next_action = True
         report["steps"] = qa.steps
         qa.begin()
         if args.observe:
