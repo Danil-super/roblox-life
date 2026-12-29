@@ -7,6 +7,7 @@ local Config = require("./EconomyConfig")
 local Access = require("./RoomAccess")
 local Team = require("./TeamProject")
 local Move = require("./MovingJob")
+local WorkwearCatalog = require("./WorkwearCatalog")
 
 export type Receipt = {
 	operationId: string,
@@ -66,8 +67,15 @@ export type Atelier = {
 	layout: AtelierLayout?,
 	receipt: Receipt?,
 }
+export type Workwear = {
+	catalogId: string,
+	paidDollars: number,
+	acquiredAt: number,
+	equipped: boolean,
+}
 export type Profile = {
 	schemaVersion: number,
+	workwear: Workwear?,
 	stoolsBuilt: number?,
 	shelvesBuilt: number?,
 	cabinetsBuilt: number?,
@@ -110,7 +118,7 @@ export type Profile = {
 	recentOperations: { Receipt },
 }
 type Data = { [string]: unknown }
-local Profile = { CHECKPOINT_SCHEMA_VERSION = 27 }
+local Profile = { CHECKPOINT_SCHEMA_VERSION = 27, WORKWEAR_SCHEMA_VERSION = 28 }
 local steps = {
 	INTRO = 1,
 	JOB_LIST = 2,
@@ -322,6 +330,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	end
 	local root = asMap(raw, {
 		"schemaVersion",
+		"workwear",
 		"stoolsBuilt",
 		"shelvesBuilt",
 		"cabinetsBuilt",
@@ -360,7 +369,7 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	local version = root.schemaVersion
 	if
 		type(version) ~= "number"
-		or not Profile.integer(version, 1, Profile.CHECKPOINT_SCHEMA_VERSION)
+		or not Profile.integer(version, 1, Profile.WORKWEAR_SCHEMA_VERSION)
 	then
 		return nil, "UnsupportedVersion"
 	end
@@ -821,6 +830,29 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		end
 		profile.onboarding =
 			{ step = onboarding.step :: string, completed = onboarding.completed :: boolean }
+	end
+	-- Only a completed purchase introduces v28. Do not silently drop an
+	-- outfit from an older profile or create one on login.
+	if version == Profile.WORKWEAR_SCHEMA_VERSION then
+		local item = asMap(root.workwear, { "catalogId", "paidDollars", "acquiredAt", "equipped" })
+		if
+			not profile.onboarding.completed
+			or not item
+			or item.catalogId ~= WorkwearCatalog.id
+			or item.paidDollars ~= WorkwearCatalog.price
+			or not Profile.integer(item.acquiredAt, 1, 9007199254740991)
+			or type(item.equipped) ~= "boolean"
+		then
+			return nil, "Corrupt"
+		end
+		profile.workwear = {
+			catalogId = WorkwearCatalog.id,
+			paidDollars = WorkwearCatalog.price,
+			acquiredAt = item.acquiredAt :: number,
+			equipped = item.equipped,
+		}
+	elseif root.workwear ~= nil then
+		return nil, "Corrupt"
 	end
 	if version == 22 or (version > 22 and housing.access ~= nil) then
 		local mode = Access.decode(housing.access)

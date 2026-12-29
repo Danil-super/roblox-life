@@ -1878,6 +1878,12 @@ en["closeDividerDoor"] = "Slide closed"
 ru["closeDividerDoor"] = "Закрыть дверь"
 en["dividerOccupied"] = "Doorway occupied · step clear"
 ru["dividerOccupied"] = "Проём занят · отойди в сторону"
+en["workwearBuy"], ru["workwearBuy"] = "Buy apron", "Купить фартук"
+en["workwearWear"], ru["workwearWear"] = "Put on apron", "Надеть фартук"
+en["workwearRemove"], ru["workwearRemove"] = "Take off apron", "Снять фартук"
+en["workwearPrice"], ru["workwearPrice"] = "Work apron · $%d", "Рабочий фартук · $%d"
+en["workwearNeed"], ru["workwearNeed"] = "Need $%d more", "Не хватает $%d"
+en["workwearLocker"], ru["workwearLocker"] = "Your workwear", "Твоя рабочая форма"
 function Strings.text(language: string, key: string): string
 	return (if language == "ru" then ru[key] else en[key]) or en[key] or key
 end
