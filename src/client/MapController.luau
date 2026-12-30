@@ -105,7 +105,9 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 		end
 		local remaining: number? = nil
 		local d = if s then s.destination else nil
-		local homeTarget = s ~= nil and s.kind == "Home"
+		local portalLeg = s ~= nil
+			and (s.actionKey == "homePortalEnter" or s.actionKey == "homePortalExit")
+		local homeTarget = s ~= nil and s.kind == "Home" and not portalLeg
 		target.Visible = d ~= nil and base ~= nil and not homeTarget
 		outline.Color = if homeTarget then playerDot.BackgroundColor3 else house.BackgroundColor3
 		homeLegendOutline.Color = outline.Color
@@ -170,8 +172,9 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 			t("mapYou"),
 			t(if homeTarget then "mapHomeGoal" else "home"),
 			t(
-				if s and s.kind == "Shop"
-					then "mapShop"
+				if portalLeg and s
+					then s.actionKey or "homePortalDoor"
+					elseif s and s.kind == "Shop" then "mapShop"
 					elseif s then s.areaKey
 					else "clientApartment"
 			)

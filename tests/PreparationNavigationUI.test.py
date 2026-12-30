@@ -11,15 +11,16 @@ local enabled=true;local calls=0;local observed
 local function preparationGoal(s,r)calls+=1;observed=s;assert(r==root);if s and enabled then return prepGoal,prepPart end;return nil,nil end
 local Goals={isDistrict=require("../src/shared/NavigationGoal").isDistrict,job=function(s,near)assert(s==state);return base end}
 local room={FindFirstChild=function(_,name)assert(name=="HomeSpawn");return homeSpawn end}
-local homes={FindFirstChild=function()return room end}
+local homes={FindFirstChild=function()return room end,GetAttribute=function(_,k)assert(k=="PersonalHomeGateEnabled");return false end}
 local shop={FindFirstChild=function(_,name)assert(name=="Counter");return counter end}
 function homeSpawn:IsA(k)return k=="BasePart"end;function counter:IsA(k)return k=="BasePart"end
 local workspace={FindFirstChild=function(_,name)return if name=="Homes"then homes else shop end}
 local last,displayed
 local navigation={update=function(g,p,r,a)last={goal=g,target=p,root=r,active=a}end,route=function()return{},1 end}
 local map={update=function(_,_,g)displayed=g end}
-local player={GetAttribute=function()return nil end};local function typeof()return "nil"end
+local player={UserId=7,GetAttribute=function()return nil end};local screen={GetAttribute=function()return nil end};local function typeof()return "nil"end
 local function t(k)return k end
+ACTUAL_PORTAL_ROUTE
 local function run(travel,active)
  local s=state;local rootPart=root;local target=wall;local goal=travel or base;local nearWall=false;local navigating=active~=false
 '''
@@ -30,6 +31,8 @@ enabled=false;run(nil);assert(last.goal==base and last.target==wall and displaye
 enabled=true;run(nil,false);assert(not last.active,"Projection bypassed existing navigation guard")
 print("PASS PreparationNavigationUI: actual JobController bridge, one map/route, Shop/Home reset/precedence and guard")
 '''
+portal=(ROOT/'src/client/HomePortalRoute.luau').read_text();portal=portal[portal.index('local Route = {}'):]
+header=header.replace('ACTUAL_PORTAL_ROUTE','local Geometry=require(\"../src/shared/HomePortalGeometry\")\nlocal PortalRoute=(function()\n'+portal+'\nend)()')
 nav=(ROOT/'src/client/JobNavigation.luau').read_text();a=nav.index('\t\t\t\tif target then');b=nav.index('\n\t\t\telseif nextPoint then',a);beacon=nav[a:b]
 head=r'''
 local Strings=require("../src/shared/Strings");local lang="en";local function t(k)return Strings.text(lang,k)end

@@ -44,7 +44,9 @@ local function distanceText(
 		else t(if status == "Finding" then "routeFinding" else "routeUnavailable")
 end
 function Navigation.start(screen: ScreenGui, activate: () -> ())
-	local route = WalkingRoute.start(game:GetService("Players").LocalPlayer.UserId)
+	local route = WalkingRoute.start(game:GetService("Players").LocalPlayer.UserId, function()
+		return screen:GetAttribute("VisitingOwnerId")
+	end)
 	local waypoint = Instance.new("Part")
 	waypoint.Name, waypoint.Size = "WalkingRouteMarker", Vector3.new(1, 0.12, 1)
 	waypoint.Anchored, waypoint.CanCollide, waypoint.CanTouch, waypoint.CanQuery =
@@ -173,8 +175,10 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 				nextPoint, remaining, status = route.update(root.Position, goal, s.key, os.clock())
 			end
 			arrow.Visible = near or nextPoint ~= nil
-			distance.Text =
-				distanceText(t, near, remaining, status, if short then s.address else nil)
+			distance.Text = if near
+					and (s.actionKey == "homePortalEnter" or s.actionKey == "homePortalExit")
+				then t("homePortalAtDoor")
+				else distanceText(t, near, remaining, status, if short then s.address else nil)
 			local nameKey = s.labelKey
 			local suffix = if s.address then " №" .. s.address else ""
 			destination.Text = if near

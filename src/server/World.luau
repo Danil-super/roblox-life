@@ -3,18 +3,24 @@ local ServerStorage = game:GetService("ServerStorage")
 local Rules = require("./Domain/RoomRules")
 local Access = require("./Domain/RoomAccess")
 local Scenery = require("./NeighborhoodScenery")
+local PortalScene = require("./HomePortalScene")
+local settings = ServerStorage:FindFirstChild("DevelopmentSettings")
+local gate = if settings then settings:FindFirstChild("PersonalHomeGateEnabled") else nil
+local gateEnabled = gate ~= nil and gate:IsA("BoolValue") and gate.Value
 export type Home = {
 	model: Model,
 	origin: Vector3,
 	spawn: SpawnLocation,
 	ownerId: number,
 	acceptsVisits: boolean,
+	portal: PortalScene.Portal?,
 }
 local World = {}
 local rooms: { [Model]: Home } = {}
 local visits: { [number]: Home } = {}
 local ended = Instance.new("BindableEvent")
 World.visitEnded = ended.Event
+workspace:WaitForChild("Homes"):SetAttribute("PersonalHomeGateEnabled", gateEnabled)
 
 local function cloneRoom(
 	player: Player,
@@ -40,6 +46,9 @@ local function cloneRoom(
 		templateName == "ClientApartmentTemplate_v1",
 		player.UserId
 	)
+	local portal = if gateEnabled and templateName == "StarterDormTemplate_v1"
+		then PortalScene.create(model, origin)
+		else nil
 	-- Guidance costs only; authoritative intrusion checks remain in ProfileService.
 	local volume = Instance.new("Part")
 	volume.Name = "NavigationVolume"
@@ -48,7 +57,7 @@ local function cloneRoom(
 	volume.Anchored, volume.Transparency = true, 1
 	volume.CanCollide, volume.CanTouch, volume.CanQuery = false, false, false
 	local modifier = Instance.new("PathfindingModifier")
-	modifier.Label = "RoomOwner_" .. player.UserId
+	modifier.Label = (if portal then "PortalHome_" else "RoomOwner_") .. player.UserId
 	modifier.Parent = volume
 	volume.Parent = model
 	model.Parent = workspace:WaitForChild("Homes")
@@ -58,9 +67,15 @@ local function cloneRoom(
 		spawn = spawn,
 		ownerId = player.UserId,
 		acceptsVisits = templateName == "StarterDormTemplate_v1",
+		portal = portal,
 	}
 	rooms[model] = home
 	return home
+end
+
+function World.registered(home: Home): boolean
+	local homes = workspace:FindFirstChild("Homes")
+	return homes ~= nil and rooms[home.model] == home and home.model.Parent == homes
 end
 
 function World.createHome(player: Player, slot: number): Home

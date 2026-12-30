@@ -27,6 +27,7 @@ case "${1:-check}" in
     python3 tests/Desktop.test.py
     python3 tests/SeatReturn.test.py
     python3 tests/VisitService.test.py
+    python3 tests/HomePortal.test.py
     python3 tests/WorkwearService.test.py
     python3 tests/GiftService.test.py
     python3 tests/TeamService.test.py

@@ -2,6 +2,7 @@
 local Service = game:GetService("PathfindingService")
 local RS = game:GetService("ReplicatedStorage")
 local Progress = require(RS.Shared.PathProgress)
+local Geometry = require(RS.Shared.HomePortalGeometry)
 export type API = {
 	update: (Vector3, Vector3, string, number) -> (Vector3?, number?, string),
 	clear: () -> (),
@@ -15,7 +16,7 @@ end
 local function valid(v: Vector3): boolean
 	return finite(v.X) and finite(v.Y) and finite(v.Z)
 end
-function Route.start(ownerId: number): API
+function Route.start(ownerId: number, visiting: (() -> unknown)?): API
 	local points: { Vector3 } = {}
 	local flat: { Progress.Point } = {}
 	local index, version, retryAt = 1, 0, 0
@@ -48,8 +49,9 @@ function Route.start(ownerId: number): API
 		goal, identity = nil, ""
 		release()
 	end
-	local function costs(): { [string]: number }
+	local function costs(position: Vector3): { [string]: number }
 		local result: { [string]: number } = {}
+		local guest = if visiting then visiting() else nil
 		local homes = workspace:FindFirstChild("Homes")
 		if homes then
 			for _, room in homes:GetChildren() do
@@ -58,7 +60,19 @@ function Route.start(ownerId: number): API
 					then volume:FindFirstChildOfClass("PathfindingModifier")
 					else nil
 				if modifier then
-					result[modifier.Label] = if room:GetAttribute("OwnerUserId") == ownerId
+					local propertyOwner = room:GetAttribute("OwnerUserId")
+					local guestExit = false
+					if
+						type(guest) == "number"
+						and guest == propertyOwner
+						and modifier.Label == "PortalHome_" .. guest
+						and volume
+						and volume:IsA("BasePart")
+					then
+						local p = position - volume.Position
+						guestExit = Geometry.contains(p.X, p.Y + 4.5, p.Z)
+					end
+					result[modifier.Label] = if propertyOwner == ownerId or guestExit
 						then 1
 						else math.huge
 				end
@@ -114,7 +128,7 @@ function Route.start(ownerId: number): API
 			if dirty and not busy and now >= retryAt then
 				busy, dirty, retryAt = true, false, now + 0.75
 				local stamp = version
-				local regionCosts = costs()
+				local regionCosts = costs(position)
 				task.spawn(function()
 					local created: Path? = nil
 					local raw: { PathWaypoint } = {}

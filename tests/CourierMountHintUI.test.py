@@ -54,11 +54,12 @@ local homes = { DescendantAdded = signal(), DescendantRemoving = signal() }
 function homes:GetDescendants() return { own, foreign, unload, malformed } end
 local workspace = { WaitForChild = function(_, key) assert(key == "Homes"); return homes end }
 local status, modal, language = "Ready", false, "en"
-local statusChanged, modalChanged, hudChanged = signal(), signal(), signal()
+local statusChanged, modalChanged, hudChanged, visitChanged = signal(), signal(), signal(), signal()
+local currentVisit=nil
 local player = { UserId = 7, GetAttribute = function() return status end }
 function player:GetAttributeChangedSignal(key) assert(key == "ProfileStatus"); return statusChanged end
-local screen = { Enabled = true, Destroying = signal(), GetAttribute = function() return modal end }
-function screen:GetAttributeChangedSignal(key) assert(key == "ModalOpen"); return modalChanged end
+local screen = { Enabled = true, Destroying = signal(), GetAttribute = function(_,key) return if key=="VisitingOwnerId"then currentVisit else modal end }
+function screen:GetAttributeChangedSignal(key) assert(key == "ModalOpen" or key == "VisitingOwnerId");return if key=="VisitingOwnerId"then visitChanged else modalChanged end
 function screen:GetPropertyChangedSignal(key) assert(key == "Enabled"); return hudChanged end
 local services = {
     Players = { LocalPlayer = player },
@@ -71,6 +72,13 @@ cases = r'''
 local render = Controller.start(screen, function() return language end)
 assert(own.Enabled and not foreign.Enabled and unload.Enabled)
 assert(own.ObjectText == "Ride to №301 · W/S + A/D", own.ObjectText)
+local visitorExit=prompt("HomePortalExit",8,"homePortalExit","homePortalDoor",0)
+local visitorEntry=prompt("HomePortalEntry",8,"homePortalEnter","homePortalDoor",0)
+homes.DescendantAdded:fire(visitorExit);homes.DescendantAdded:fire(visitorEntry)
+assert(not visitorExit.Enabled and not visitorEntry.Enabled,"Unadmitted guest saw entry/exit")
+currentVisit=8;visitChanged:fire()
+assert(visitorExit.Enabled and not visitorEntry.Enabled and visitorExit.ActionText=="Leave room","Private visit hint should enable only guest exit")
+currentVisit=nil;visitChanged:fire();assert(not visitorExit.Enabled,"Revoked guest retained visible exit")
 local originalUnload, originalForeign = unload.ObjectText, foreign.ObjectText
 local mountAction = own.ActionText
 input("Touch")
