@@ -62,7 +62,16 @@ local oldNew=Instance.new
 local liveConnections=0
 Instance.new=function(class)
  local o=oldNew(class)
- if class=="Part" then o.Transparency=0 end
+ -- Actual detached Shape captures class, immutable attributes and static properties.
+ -- Extend only the fixture's instance read surface; preserve all query/motion defaults.
+ o.ClassName=class;o.Archivable=true
+ function o:GetAttributes()return table.clone(self.attrs)end
+ if class=="Model" then function o:GetScale()return 1 end end
+ if class=="Part" then
+  o.Transparency=0;o.CastShadow=true;o.Reflectance=0;o.CollisionGroup="Default"
+  o.LocalTransparencyModifier=0;o.PivotOffset=CFrame.new(0,0,0);o.Shape="Block"
+ end
+ if class=="PointLight" then o.Enabled=true end
  function o:GetPivot()return self.PrimaryPart and self.PrimaryPart.CFrame or CFrame.new(0,0,0)end
  function o:GetConnectedParts()if self.unknownLinks then error("unavailable connected parts")end;return self.links or {} end
  return o
@@ -150,6 +159,7 @@ local actualMove=World.moveCharacter
 World.moveCharacter=function(...)worldMoveCalls+=1;return actualMove(...)end
 """
 
+shape = "\nlocal Shape=(function()\n"+fragment("src/server/OwnWorkshopShape.luau","local Shape = {}")+"\nend)()\n"
 scene = "\nlocal WorkshopScene=(function()\nlocal Geometry=WorkshopGeometry\n"+fragment("src/server/OwnWorkshopScene.luau","local Scene = {}")+"\nend)()\n"
 cargo = "\nlocal Cargo=(function()\n"+fragment("src/server/CourierScene.luau","local Scene = {}","function Scene.parcel(")+fragment("src/server/CourierScene.luau","function Scene.post(","function Scene.bike(")+"\nreturn Scene\nend)()\n"
 door = "\nlocal DoorScene=(function()\n"+fragment("src/server/DoorScene.luau","local Scene = {}")+"\nend)()\n"
@@ -169,6 +179,17 @@ local Service=(function()
 '''+service+"\nend)()\n"
 
 tests=r'''
+-- The new real Shape module must be wired, not a bypassed constructor guard.
+do
+ local view=assert(WorkshopScene.create(1,"Assembly"),"Detached source fixture absent")
+ assert(WorkshopScene.verify(view,1,"Assembly",nil),"Canonical detached signature rejected")
+ local peg=assert(view.model:FindFirstChild("WorkshopDetails"):FindFirstChild("Pegboard"),"Authored pegboard absent")
+ peg:SetAttribute("FixtureMutation",true)
+ assert(not WorkshopScene.verify(view,1,"Assembly",nil),"Shape fingerprint accepted altered base attribute")
+ peg:SetAttribute("FixtureMutation",nil)
+ assert(WorkshopScene.verify(view,1,"Assembly",nil),"Restored exact detached signature rejected")
+ view.model:Destroy()
+end
 local quoteA={quoteId="fixture-a",catalogId="test-only",templateId="fixture-assembly",templateVersion=1,dollars=17}
 local quoteB={quoteId="fixture-b",catalogId="test-only",templateId="fixture-supplies",templateVersion=1,dollars=19}
 local templates={{templateId="fixture-assembly",templateVersion=1,layout="Assembly"},{templateId="fixture-supplies",templateVersion=1,layout="Supplies"}}
@@ -452,7 +473,7 @@ replacement.Character.Parent=nil;tick(10);assert(not cell(replacement),"Gone att
 stop();tick(10);assert(not workspace:FindFirstChild("OwnWorkshops") and not gate(replacement) and profiles.changed:Count()==0 and Players.PlayerRemoving:Count()==0,"Stop leaked folder/facade/listener")
 print("PASS R3a: failure, stale callbacks, return-home observation and stop cleanup")
 '''
-source=prefix+portal+scenery+world+scene+cargo+door+locker+lamp+bell+service+tests
+source=prefix+portal+scenery+world+shape+scene+cargo+door+locker+lamp+bell+service+tests
 with tempfile.NamedTemporaryFile(mode="w",suffix=".luau",dir=ROOT/".tools",encoding="utf-8") as f:
     f.write(source);f.flush()
     subprocess.run([str(ROOT/".tools/bin/luau"),f.name],check=True)

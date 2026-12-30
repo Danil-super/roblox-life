@@ -36,11 +36,25 @@ local function inverse(f)
  end
  return out
 end
+local priorIndex=meta.__index
+meta.__index=function(f,k)
+ if k=="PointToObjectSpace" then return function(self,v)return (inverse(self)*CFrame.new(v)).Position end end
+ return priorIndex(f,k)
+end
 local oldNew=Instance.new
 Instance.new=function(kind)
  local o=oldNew(kind)
- o.Name=kind
- if kind=="Part" then o.Transparency=0 end
+ o.Name=kind;o.Archivable=true
+ if kind=="Part" then
+  o.Transparency=0;o.CanCollide=true;o.CanQuery=true;o.CanTouch=true;o.CastShadow=true
+  o.Reflectance=0;o.CollisionGroup="Default";o.LocalTransparencyModifier=0
+  o.PivotOffset=CFrame.identity;o.Shape="Block"
+ end
+ if kind=="PointLight" then o.Enabled=true end
+ function o:GetAttributes()return table.clone(self.attributes)end
+ function o:GetAttribute(k)return self.attributes[k]end
+ function o:GetScale()return 1 end
+ function o:IsDescendantOf(root)local parent=self.Parent;while parent do if parent==root then return true end;parent=parent.Parent end;return false end
  local callbacks={}
  o.Destroying={Once=function(_,fn)table.insert(callbacks,fn)end}
  local oldDestroy=o.Destroy
@@ -84,6 +98,7 @@ models=wrap("src/assets/ClientDecorModels.luau","local Models =","Prop")
 cabinet=wrap("src/server/CabinetBench.luau","local Cabinet =","Cabinet")
 shelf=wrap("src/server/ShelfBench.luau","local Shelf =","Shelf")
 bench=wrap("src/server/StoolBench.luau","local Bench =","Bench")
+shape=wrap("src/server/OwnWorkshopShape.luau","local Shape =","Shape")
 workshop=wrap("src/server/OwnWorkshopScene.luau","local Scene =","Workshop")
 cargo_source=(ROOT/"src/server/CourierScene.luau").read_text()
 cargo_part=cargo_source[cargo_source.index("local function part("):cargo_source.index("function Scene.parcel(")]
@@ -282,6 +297,6 @@ right.model:Destroy()
 print("PASS OwnWorkshopScene: actual sealed opaque 16-slot model per layout, old world/Lev clearance, three real kit renderers, Part budget "..maxParts)
 '''
 with tempfile.NamedTemporaryFile("w",suffix=".luau",dir=ROOT/".tools") as script:
-    script.write(header+models+cabinet+shelf+bench+cargo+lev_build+workshop+existing+checks)
+    script.write(header+models+cabinet+shelf+bench+cargo+lev_build+shape+workshop+existing+checks)
     script.flush()
     subprocess.run([str(ROOT/".tools/bin/luau"),script.name],cwd=ROOT,check=True)
