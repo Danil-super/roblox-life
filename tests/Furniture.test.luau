@@ -160,4 +160,107 @@ test("rectangular table footprint changes wall clearance when rotated", function
 		"Rotated table moved inward should fit"
 	)
 end)
+test("construction bays reserve a reversible door approach", function()
+	local p = profile()
+	assert(Economy.purchase(p, "divider-buy", "oak-divider-v1", "divider", 3), "Buy divider")
+	local cash = p.wallet.dollars
+	for _, raw in { pose(0, 1), pose(9, 2), pose(9, 1, 90), pose(-9, 1, 0, "Free") } do
+		local ok, reason = Furniture.place(p, "divider", raw, 0)
+		assert(
+			not ok and reason == "ConstructionBay" and p.housing.revision == 0,
+			"Invalid bay accepted"
+		)
+	end
+	assert(Furniture.place(p, "plant-a", pose(10, 1), 0), "Occupy approach")
+	assert(not Furniture.place(p, "divider", pose(9, 1), 1), "Built over owned plant")
+	assert(Furniture.place(p, "divider", pose(-9, 1, 180), 1), "Clear bay rejected")
+	assert(not Furniture.place(p, "plant-b", pose(-10, 2), 2), "Door approach blocked")
+	p = Profile.copy(p)
+	assert(
+		Furniture.place(p, "divider", pose(-9, 1, 180), 1) and p.housing.revision == 2,
+		"Placement replay after reload"
+	)
+	assert(
+		Furniture.store(p, "divider", 2) and Furniture.place(p, "plant-b", pose(-10, 2), 3),
+		"Store did not free bay"
+	)
+	assert(
+		p.wallet.dollars == cash and p.inventory.divider ~= nil,
+		"Lost ownership or double charged"
+	)
+end)
+test("divider kit persists on its own item across moves, storage and reload", function()
+	local p = profile()
+	assert(
+		Economy.purchase(p, "divider-buy", "oak-divider-v1", "divider", 3),
+		"Initial divider purchase"
+	)
+	assert(Furniture.place(p, "divider", pose(9, 1), 0), "Initial divider placement")
+	assert(not Profile.fitDividerDoor(p, "divider", true, 1), "Training incomplete")
+	p.onboarding = { completed = true, step = "DONE" }
+	local cash, xp = p.wallet.dollars, p.progression.xp
+	assert(not Profile.fitDividerDoor(p, "foreign", true, 1), "Unknown item accepted a door")
+	assert(not Profile.fitDividerDoor(p, "divider", true, 0), "Stale room revision")
+	assert(Profile.fitDividerDoor(p, "divider", true, 1), "Door installation failed")
+	local revision = p.revision
+	assert(
+		not Profile.fitDividerDoor(p, "divider", true, 2) and p.revision == revision,
+		"Retry changed profile revision"
+	)
+	assert(Furniture.place(p, "divider", pose(-9, 1, 180), 2), "Left bay rejected")
+	assert(Furniture.store(p, "divider", 3), "Store failed")
+	p = Profile.copy(p)
+	assert(
+		p.schemaVersion == 16 and p.inventory.divider.doorFitted,
+		"Stored door lost after reload"
+	)
+	assert(not Profile.fitDividerDoor(p, "divider", false, 4), "Door removed in storage")
+	assert(Furniture.place(p, "divider", pose(9, 1), 4), "Right bay rejected")
+	assert(Profile.setRoomFinish(p, "wallClay", 5), "Finish failed on door profile")
+	assert(Profile.fitDividerDoor(p, "divider", false, 6), "Removal failed")
+	p = Profile.copy(p)
+	assert(
+		p.schemaVersion == 16 and p.housing.wallFinish == "wallClay",
+		"Finish or version lost on removal"
+	)
+	assert(
+		p.inventory.divider.doorFitted == nil and p.housing.revision == 7,
+		"Removal lost revision or kept door"
+	)
+	assert(p.wallet.dollars == cash and p.progression.xp == xp, "Door changed rewards")
+end)
+test("saved door requires a supported divider and schema", function()
+	local p = profile()
+	p.onboarding = { completed = true, step = "DONE" }
+	assert(Profile.setRoomFinish(p, "wallClay", 0), "Failed legacy room finish")
+	assert(
+		Economy.purchase(p, "divider-buy", "oak-divider-v1", "divider", 3),
+		"Failed legacy divider purchase"
+	)
+	assert(Furniture.place(p, "divider", pose(9, 1), 1), "Failed legacy divider placement")
+	p = Profile.copy(p)
+	assert(p.schemaVersion == 15, "Unexpected legacy room version")
+	assert(Profile.advanceRenovation(p, "Materials"), "Failed to start room project")
+	p.inventory.divider.doorFitted = true
+	assert(not Profile.decode(p, 1), "Older schema accepted fitted door")
+	p.inventory.divider.doorFitted = nil
+	assert(Profile.fitDividerDoor(p, "divider", true, 2), "Legacy migration rejected")
+	p = Profile.copy(p)
+	assert(
+		p.housing.wallFinish == "wallClay" and p.renovationStage == "Materials",
+		"Migration lost finish or active project"
+	)
+	assert(
+		Profile.advanceRenovation(p, "Delivered") and Profile.copy(p).schemaVersion == 16,
+		"Project changed door schema"
+	)
+	p.inventory.divider.modelVersion = 2
+	assert(not Profile.decode(p, 1), "Unknown divider model")
+	p.inventory.divider.modelVersion = 1
+	p.inventory.divider.doorFitted = false
+	assert(not Profile.decode(p, 1), "Malformed door flag")
+	p.inventory.divider.doorFitted = nil
+	p.inventory["plant-a"].doorFitted = true
+	assert(not Profile.decode(p, 1), "Unrelated furniture accepted fitted door")
+end)
 print(passed .. " furniture tests passed")

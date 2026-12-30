@@ -1,0 +1,136 @@
+--!strict
+local Players = game:GetService("Players")
+local Profiles = require("./ProfileService")
+local OwnerPrompt = require("./OwnerPrompt")
+local Lamp = require("./Domain/LampRepair")
+local Economy = require("./Domain/Economy")
+local Config = require("./Domain/EconomyConfig")
+
+local Service = {}
+function Service.start(profiles: Profiles.API)
+	local function attach(owner: Player)
+		local home, profile = profiles.home(owner), profiles.read(owner)
+		if
+			not home
+			or not profile
+			or not profile.onboarding.completed
+			or (profile.doorsRepaired or 0) == 0
+			or home.model:FindFirstChild("LampBench")
+		then
+			return
+		end
+		local model = Instance.new("Model")
+		model.Name = "LampBench"
+		model:SetAttribute("OfferPay", Config.lampPay.dollars)
+		local origin = home.origin + Vector3.new(-17.5, 0, 22)
+		local teal = Color3.fromRGB(49, 112, 104)
+		local metal = Color3.fromRGB(59, 67, 75)
+		local amber, blue = Color3.fromRGB(255, 187, 80), Color3.fromRGB(100, 184, 255)
+		local function piece(name: string, size: Vector3, offset: Vector3, color: Color3): Part
+			local part = Instance.new("Part")
+			part.Name, part.Size, part.Position, part.Color = name, size, origin + offset, color
+			part.Anchored, part.CanCollide, part.CanQuery, part.CanTouch = true, false, false, false
+			part.Material, part.Parent = Enum.Material.Metal, model
+			return part
+		end
+		piece("Table", Vector3.new(4.2, 0.21, 2.1), Vector3.new(0, 2, 0), teal)
+		for _, x in { -1.62, 1.62 } do
+			piece("Trestle", Vector3.new(0.24, 2, 1.5), Vector3.new(x, 1, 0), metal)
+		end
+		piece("Base", Vector3.new(1.2, 0.14, 1.1), Vector3.new(0, 2.16, 0), metal)
+		piece("Post", Vector3.new(0.15, 1.75, 0.15), Vector3.new(0, 3.05, 0), teal)
+		piece("Shade", Vector3.new(1.4, 0.37, 1.2), Vector3.new(0, 4.05, 0), teal)
+		local lens = piece("Lens", Vector3.new(1.15, 0.08, 0.95), Vector3.new(0, 3.83, 0), metal)
+		local cartridge =
+			piece("Module", Vector3.new(0.43, 0.18, 0.5), Vector3.new(-0.28, 2.27, 0), metal)
+		local indicator =
+			piece("Indicator", Vector3.new(0.2, 0.16, 0.1), Vector3.new(0, 2.23, 0.58), metal)
+		local point = piece("WorkPoint", Vector3.one * 0.2, Vector3.new(0, 3, 0.75), metal)
+		point.Transparency = 1
+		local light = Instance.new("PointLight")
+		light.Range, light.Color, light.Enabled, light.Parent =
+			7, Color3.fromRGB(255, 221, 161), false, lens
+		local near, prompt = OwnerPrompt.bind(profiles, owner, home, model, "DoorAction")
+		local sequence = (profile.lampsRepaired or 0) + 1
+		local work = Lamp.new(sequence)
+		local function draw(feedback: string?)
+			point:ClearAllChildren()
+			local stage = work.stage
+			model:SetAttribute("Phase", stage)
+			model:SetAttribute(
+				"RouteAction",
+				if stage == "Offer" or stage == "Paid" then nil else Lamp.actions[stage]
+			)
+			local tested = stage == "High" or stage == "Submit" or stage == "Paid"
+			cartridge.Color = if stage == "Low" or tested
+				then (if work.emitter then amber else blue)
+				else metal
+			light.Enabled = tested
+			light.Brightness = if stage == "High" then 0.7 else 2
+			lens.Color, lens.Material =
+				if tested then light.Color else metal,
+				if tested then Enum.Material.Neon else Enum.Material.Metal
+			indicator.Color = if stage == "Diagnose" or stage == "Replace"
+				then (if work.emitter then amber else blue)
+				elseif tested then Color3.fromRGB(124, 235, 173)
+				else metal
+			local signal = if work.emitter then "Amber" else "Blue"
+			-- Keep the written module cue available after a mistake; the indicator alone uses color.
+			local caption = if feedback == "lampWrongSignal" or feedback == "lampWrongPart"
+				then feedback .. signal
+				elseif feedback then feedback
+				elseif stage == "Diagnose" or stage == "Replace" then "lamp" .. signal
+				else "lampHint" .. stage
+			local function choice(key: string, alternate: boolean)
+				prompt(point, key, caption, alternate, function(hum)
+					local saved = profiles.read(owner)
+					if not saved then
+						return
+					end
+					local message: string? = nil
+					if stage == "Submit" then
+						if (saved.lampsRepaired or 0) < sequence then
+							profiles.change(owner, function(candidate)
+								return Economy.repairLamp(candidate, sequence, os.time())
+							end, function()
+								return work.stage == "Submit" and near(point) == hum
+							end)
+						end
+						if model.Parent ~= home.model then
+							return
+						end
+						saved = profiles.read(owner)
+						if saved and saved.lampsRepaired == sequence then
+							work.stage = "Paid"
+						else
+							message = "kitRetry"
+						end
+					else
+						if stage == "Paid" then
+							sequence = (saved.lampsRepaired or 0) + 1
+							work = Lamp.new(sequence)
+						end
+						message = Lamp.advance(work, key)
+					end
+					draw(message)
+				end, Config.lampPay.dollars)
+			end
+			if stage == "Diagnose" then
+				choice("lampTraceEmitter", false)
+				choice("lampTraceControl", true)
+			elseif stage == "Replace" then
+				choice("lampFitEmitter", false)
+				choice("lampFitControl", true)
+			else
+				choice(Lamp.actions[stage], false)
+			end
+		end
+		model.Parent = home.model
+		draw(nil)
+	end
+	profiles.changed:Connect(attach)
+	for _, player in Players:GetPlayers() do
+		attach(player)
+	end
+end
+return Service

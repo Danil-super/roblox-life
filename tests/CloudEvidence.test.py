@@ -68,6 +68,8 @@ class CloudEvidenceTests(unittest.TestCase):
         header = r'''
 local Profile = require("../src/server/Domain/Profile")
 local Jobs = require("../src/server/Domain/Jobs")
+local Painting = require("../src/server/Domain/Painting")
+local PaintConfig = require("../src/shared/PaintConfig")
 local now = os.time()
 local storeName = "NeighborhoodFixer_P0_StudioQA_v1"
 local Storage = {name=storeName, scope="qa-test-1", preview=false}
@@ -80,7 +82,16 @@ local RunService = {
 }
 local profile=Profile.new(314)
 assert(Jobs.accept(profile,"tutorial-qa"),"Game fixture could not accept tutorial")
-profile.jobs.active.checkpoint={columns=12,rows=8,masks={string.rep("1",84)..string.rep("0",12)}}
+local work=Painting.new("tutorial-qa","wall-qa",0,PaintConfig)
+assert(Painting.step(work,"inspect",nil,0,true) and Painting.step(work,"prepare",nil,0,true))
+assert(Painting.step(work,"choose","warm-white",0,true))
+for row=1,7 do
+    local points={}
+    for col=1,12 do table.insert(points,{u=(col-.5)/12,v=(row-.5)/8}) end
+    assert(Painting.batch(work,work.seq+1,points,true,row*2,true),"Fixture paint row failed")
+end
+assert(work.count==84 and Jobs.checkpoint(profile,work,14),"Fixture did not save its checked wall")
+assert(profile.schemaVersion==Profile.CHECKPOINT_SCHEMA_VERSION,"Fixture did not use the merged profile format")
 local player={UserId=314}
 local attrs={ProfileStatus="Ready",StorageMode="Persistent",PaintingXP=0,OnboardingStep="NAVIGATE"}
 local stats={FindFirstChild=function(_,name)

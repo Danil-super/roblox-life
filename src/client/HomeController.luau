@@ -14,6 +14,7 @@ local Goals = require(RS.Shared.NavigationGoal)
 local Build = require("./BuildController")
 local RoomPlanner = require("./HomePlannerController")
 local Objective = require(RS.Shared.HomeObjective)
+local Sites = require("./DistrictSites")
 local Controller = {}
 function Controller.start(
 	screen: ScreenGui,
@@ -36,7 +37,9 @@ function Controller.start(
 	local purchase: PurchaseFlow.Pending? = nil
 	local storing: StoreFlow.Pending? = nil
 	local purchasedItem: string? = nil
-	local routeTarget: ("Home" | "Shop")? = nil
+	local routeTarget: ("Home" | "Shop" | Sites.Kind)? = nil
+	local workshopStep: (number | string)? = nil
+	local workshopGoal: Goals.Goal? = nil
 	local syncAt = 0
 	local listKey = ""
 	local focus: { tab: string, id: string }? = nil
@@ -60,6 +63,20 @@ function Controller.start(
 			end
 		end
 		return if best then best.id else nil
+	end
+	local function shopCatalog(s: Types.Snapshot): { Types.Product }
+		if s.onboarding == "BUY" then
+			local first = firstProduct(s)
+			for index, product in s.catalog do
+				if product.id == first and index > 1 then
+					local ordered = table.clone(s.catalog)
+					table.remove(ordered, index)
+					table.insert(ordered, 1, product)
+					return ordered
+				end
+			end
+		end
+		return s.catalog
 	end
 	local function t(key: string): string
 		return Strings.text(language(), key)
@@ -88,6 +105,16 @@ function Controller.start(
 		l.Parent = parent
 		return l
 	end
+	local rentalNotice = text(screen, "RentalNotice", 88, 44, 14)
+	rentalNotice.AnchorPoint = Vector2.new(0.5, 0)
+	rentalNotice.Position, rentalNotice.Size = UDim2.new(0.5, 0, 0, 88), UDim2.new(0.8, 0, 0, 44)
+	local noticeLimit = Instance.new("UISizeConstraint")
+	noticeLimit.MaxSize, noticeLimit.Parent = Vector2.new(340, 44), rentalNotice
+	rentalNotice.BackgroundColor3, rentalNotice.BackgroundTransparency =
+		Color3.fromRGB(26, 43, 43), 0.08
+	rentalNotice.ZIndex, rentalNotice.Visible = 9, false
+	round(rentalNotice)
+	local noticeUntil, rentalPhase = 0, ""
 	local function button(parent: Instance, name: string): TextButton
 		local b = Instance.new("TextButton")
 		b.Name = name
@@ -100,6 +127,14 @@ function Controller.start(
 		round(b)
 		return b
 	end
+	local workToast = button(screen, "DistrictReward")
+	workToast.AnchorPoint, workToast.Position, workToast.Size =
+		rentalNotice.AnchorPoint, rentalNotice.Position, rentalNotice.Size
+	local toastLimit = Instance.new("UISizeConstraint")
+	toastLimit.MaxSize, toastLimit.Parent = noticeLimit.MaxSize, workToast
+	workToast.ZIndex, workToast.Visible = 9, false
+	local seenCareer, toastUntil = false, 0
+	local lastWorkId: string? = nil
 	local function panel(name: string): (Frame, TextLabel, TextLabel, ScrollingFrame, TextButton)
 		local f = Instance.new("Frame")
 		f.Name = name
@@ -132,6 +167,55 @@ function Controller.start(
 	local shop, shopTitle, shopInfo, shopBody, shopBack = panel("ShopPanel")
 	local inventory, inventoryTitle, inventoryInfo, inventoryBody, inventoryBack =
 		panel("InventoryPanel")
+	local career, careerTitle, careerInfo, careerBody, careerBack = panel("CareerPanel")
+	local paintRecord = text(careerBody, "Paint", 0, 40, 16)
+	local assemblyRecord = text(careerBody, "Assembly", 98, 70, 16)
+	local repairRecord = text(careerBody, "Repair", 226, 70, 16)
+	local transportRecord = text(careerBody, "Transport", 354, 76, 16)
+	local projectRecord = text(careerBody, "Project", 488, 44, 16)
+	local finishRecord = text(careerBody, "Finish", 588, 60, 14)
+	local careerActions: { [string]: TextButton } = {}
+	for _, row in
+		{
+			{ y = 42, actions = { "Painting" } },
+			{ y = 172, actions = { "Workshop" } },
+			{ y = 300, actions = { "Repair", "Lamp" } },
+			{ y = 434, actions = { "Courier", "Moving" } },
+			{ y = 536, actions = { "Renovation", "Atelier" } },
+		}
+	do
+		for index, action in row.actions do
+			local b = button(careerBody, "Go" .. action)
+			b.Position = if index == 1
+				then UDim2.fromOffset(16, row.y)
+				else UDim2.new(0.5, 4, 0, row.y)
+			b.Size = if #row.actions == 1
+				then UDim2.new(1, -32, 0, 44)
+				else UDim2.new(0.5, -20, 0, 44)
+			b.ZIndex = 11
+			careerActions[action] = b
+		end
+	end
+	careerBody.CanvasSize = UDim2.fromOffset(0, 656)
+	local careerPositions: { [GuiObject]: UDim2 } = {}
+	for _, row in careerBody:GetChildren() do
+		if row:IsA("GuiObject") then
+			careerPositions[row] = row.Position
+		end
+	end
+	local receiptLabel = text(careerBody, "LastDistrict", 0, 52, 14)
+	receiptLabel.ZIndex, receiptLabel.Visible = 11, false
+	local nextWork = button(careerBody, "NextDistrict")
+	nextWork.Position, nextWork.Size = UDim2.fromOffset(16, 54), UDim2.new(1, -32, 0, 44)
+	nextWork.ZIndex, nextWork.Visible = 11, false
+	local nextAlternative = button(careerBody, "NextAlternative")
+	local splitRouteSize = UDim2.new(0.5, -20, 0, 44)
+	nextAlternative.Position, nextAlternative.Size = UDim2.new(0.5, 4, 0, 54), splitRouteSize
+	nextAlternative.ZIndex, nextAlternative.Visible, nextAlternative.Selectable = 11, false, false
+	nextWork.SelectionOrder, nextAlternative.SelectionOrder = 0, 1
+	local fullRouteSize = nextWork.Size
+	local alternativeRoute: ("Courier" | "Renovation")? = nil
+	local receiptOffset = 0
 	inventoryTitle.Visible = false
 	inventoryInfo.Position, inventoryInfo.Size = UDim2.fromOffset(16, 52), UDim2.new(1, -32, 0, 54)
 	local filters = Instance.new("Frame")
@@ -172,32 +256,30 @@ function Controller.start(
 		shop.Visible = false
 		inventory.Visible = false
 		planner.hide()
+		career.Visible = false
 	end
 	local function show(tab: string): ()
-		if tab ~= "Shop" then
+		if tab ~= "Shop" and tab ~= "Career" then
 			routeTarget = nil
 		end
 		exclusive()
 		homePanel.Visible = false
 		hidePanels()
+		career.Visible = tab == "Career"
 		shop.Visible = tab == "Shop"
 		inventory.Visible = tab == "Furniture"
 		if tab == "Room" then
 			planner.show()
 		end
-		local current = state
 		if
 			tab == "Shop"
 			and focus == nil
-			and current
-			and current.available
-			and current.onboarding == "BUY"
-			and purchase == nil
+			and (
+				player:GetAttribute("OnboardingStep") == "BUY"
+				or (state and state.onboarding == "BUY")
+			)
 		then
-			local productId = firstProduct(current)
-			if productId then
-				focus = { tab = "Shop", id = productId }
-			end
+			shopBody.CanvasPosition = Vector2.zero
 		end
 		listKey = ""
 		send("sync", nil)
@@ -304,7 +386,7 @@ function Controller.start(
 			products[product.id] = product
 		end
 		local offset = 0
-		for _, base in s.catalog do
+		for _, base in shopCatalog(s) do
 			if Finishes.variants[base.id] then
 				continue
 			end
@@ -442,25 +524,326 @@ function Controller.start(
 		send("store", packet)
 	end
 
+	local function ownedRoom(s: Types.Snapshot?): Instance?
+		local homes = workspace:FindFirstChild("Homes")
+		local room = if homes and s then homes:FindFirstChild(s.homeName) else nil
+		return if room and room:GetAttribute("OwnerUserId") == player.UserId then room else nil
+	end
+	local function districtAvailable(s: Types.Snapshot?, kind: string): boolean
+		if not s or not s.available or s.onboarding ~= "DONE" then
+			return false
+		end
+		local room = ownedRoom(s)
+		if not room then
+			return false
+		end
+		local station, step = Sites.station(room, kind)
+		return station ~= nil and step ~= nil and (kind ~= "Renovation" or step ~= "Painting")
+	end
+	local function receiptOffer(
+		room: Instance,
+		kind: "Courier" | "Moving" | "Renovation"
+	): Instance?
+		local station, step = Sites.station(room, kind)
+		local depot = room:FindFirstChild(kind)
+		-- A paid route advertises the next offer before a new order is accepted.
+		if
+			not station
+			or not depot
+			or (step ~= "Offer" and not (kind ~= "Renovation" and step == "Paid"))
+			or depot:GetAttribute("Phase") ~= step
+		then
+			return nil
+		end
+		local pay = depot:GetAttribute("OfferPay")
+		return if type(pay) == "number" and pay > 0 and pay < math.huge then depot else nil
+	end
+	local function firstReceiptAlternative(s: Types.Snapshot?): ("Courier" | "Renovation")?
+		if
+			not s
+			or not s.available
+			or s.onboarding ~= "DONE"
+			or player:GetAttribute("ProfileStatus") ~= "Ready"
+		then
+			return nil
+		end
+		local record = s.career
+		local receipt = if record then record.lastDistrict else nil
+		if not record or not receipt then
+			return nil
+		end
+		local firstCourier = receipt.kind == "Courier"
+			and receipt.next == "Moving"
+			and record.parcel == 1
+		local firstAssembly = receipt.kind == "Workshop"
+			and receipt.next == "Workshop"
+			and record.assembly == 1
+			and not record.nook
+		local room = if firstCourier or firstAssembly then ownedRoom(s) else nil
+		if not room then
+			return nil
+		end
+		if firstCourier then
+			local courier = receiptOffer(room, "Courier")
+			return if courier
+					and courier:GetAttribute("Fragile") == true
+					and receiptOffer(room, "Moving")
+				then "Courier"
+				else nil
+		end
+		return if Sites.canStart(room, "Workshop") and receiptOffer(room, "Renovation")
+			then "Renovation"
+			else nil
+	end
+	local function followDistrict(kind: Sites.Kind): boolean
+		if planBlocked() or not districtAvailable(state, kind) then
+			return false
+		end
+		routeTarget, workshopStep = kind, nil
+		exclusive()
+		hidePanels()
+		homePanel.Visible = false
+		return true
+	end
+	local function updateWorkshop(s: Types.Snapshot?): ()
+		workshopGoal = nil
+		local kind = routeTarget
+		if
+			kind ~= "Workshop"
+			and kind ~= "Courier"
+			and kind ~= "Repair"
+			and kind ~= "Lamp"
+			and kind ~= "Moving"
+			and kind ~= "Renovation"
+			and kind ~= "Atelier"
+		then
+			return
+		end
+		local room = ownedRoom(s)
+		if not s or not s.available or not room then
+			routeTarget = nil
+			return
+		end
+		local station, step, offset = Sites.station(room, kind)
+		local courierStep = Sites.deliveryStep(kind, step, station)
+		local workAction = Sites.workAction(room, kind, step)
+		if
+			(kind == "Renovation" and step == "Painting")
+			or not station
+			or not step
+			or not offset
+			or (workshopStep ~= nil and step ~= workshopStep and not courierStep and not workAction)
+		then
+			routeTarget = nil
+			return
+		end
+		workshopStep = step
+		local point = station.CFrame:PointToWorldSpace(offset)
+		local labelKey = if kind == "Workshop"
+			then "workshopDesk"
+			elseif courierStep then courierStep.label
+			elseif kind == "Courier" then "districtCourier"
+			elseif kind == "Moving" then "districtMoving"
+			elseif kind == "Lamp" then "districtLamp"
+			else "districtRepair"
+		local root = if player.Character
+			then player.Character:FindFirstChild("HumanoidRootPart")
+			else nil
+		local depot = if courierStep and courierStep.group == "Recipient"
+			then room:FindFirstChild(kind)
+			else nil
+		local address = if depot then depot:GetAttribute("Address") else nil
+		local goal: Goals.Goal = {
+			address = if type(address) == "number" then address else nil,
+			key = kind .. ":" .. s.homeName .. (if courierStep then ":" .. tostring(step) else ""),
+			kind = kind,
+			roomName = s.homeName,
+			destination = { point.X, point.Y, point.Z },
+			labelKey = labelKey,
+			areaKey = labelKey,
+			actionKey = if courierStep
+				then courierStep.action
+				elseif workAction then workAction
+				elseif kind == "Workshop" then "workshopPrompt"
+				else "districtPrompt",
+			available = true,
+			near = (kind ~= "Workshop" or s.nearHome)
+				and root ~= nil
+				and root:IsA("BasePart")
+				and step ~= "Ride"
+				and (root.Position - point).Magnitude
+					<= (if step == "Unload" or step == "Handover" then 7 else 3.5),
+		}
+		workshopGoal = goal
+	end
 	local function render(): ()
 		local s = state
+		updateWorkshop(s)
 		local selected = routeTarget
 		screen:SetAttribute(
 			"TravelState",
 			if selected
 				then selected .. ":" .. tostring(s ~= nil and s.available) .. ":" .. tostring(
-					s ~= nil and (if selected == "Home" then s.nearHome else s.nearShop)
+					if Goals.isDistrict(selected)
+						then workshopGoal ~= nil and workshopGoal.near
+						else s ~= nil and (if selected == "Home"
+							then s.nearHome
+							else s.nearShop)
 				)
 				else ""
 		)
 		local cue = homeObjective()
 		screen:SetAttribute("HomeObjectiveState", if cue then cue.key else "")
 		planner.render(s, planBlocked())
+		local rental = if s then s.rental else nil
+		local phase = if not rental
+			then rentalPhase
+			elseif rental.remaining > rental.grace then "Active"
+			elseif rental.remaining > 0 then "Grace"
+			elseif rental.returned then "Returned"
+			else ""
+		if phase ~= rentalPhase then
+			rentalPhase = phase
+			noticeUntil = 0
+		end
+		local canNotify = (phase == "Grace" or phase == "Returned")
+			and screen:GetAttribute("ModalOpen") ~= true
+		if canNotify and noticeUntil == 0 then
+			noticeUntil = os.clock() + 12
+		end
+		rentalNotice.Visible = canNotify and os.clock() < noticeUntil
+		if rentalNotice.Visible then
+			rentalNotice.Text = t("rentNotice" .. phase)
+		end
 		if storing or (focus and focus.tab == "Furniture") then
 			inventoryFilter = "All"
 		end
 		local inventoryView = Inventory.project(if s then s.items else {}, inventoryFilter)
 		local ready = s ~= nil and s.available and player:GetAttribute("ProfileStatus") == "Ready"
+		local record = if ready and s then s.career else nil
+		local receipt = if record then record.lastDistrict else nil
+		if record then
+			local id = if receipt then receipt.id else nil
+			if seenCareer and receipt and id ~= lastWorkId then
+				toastUntil = os.clock() + 10
+			end
+			seenCareer, lastWorkId = true, id
+		end
+		workToast.Visible = receipt ~= nil
+			and screen.Enabled
+			and workToast:GetAttribute("Fits") == true
+			and not planBlocked()
+			and screen:GetAttribute("ModalOpen") ~= true
+			and not rentalNotice.Visible
+			and os.clock() < toastUntil
+		if workToast.Visible and receipt then
+			local key = if record
+					and record.door == 1
+					and receipt.kind == "Repair"
+					and receipt.next == "Lamp"
+					and districtAvailable(s, "Lamp")
+				then "districtReceiptFirstLampToast"
+				else "districtReceiptToast"
+			workToast.Text = string.format(t(key), receipt.dollars, receipt.xp)
+		end
+		if career.Visible then
+			careerTitle.Text, careerBack.Text = t("careerTitle"), t("backHome")
+			careerBody.Visible = record ~= nil
+			receiptLabel.Visible, nextWork.Visible = receipt ~= nil, receipt ~= nil
+			alternativeRoute = if not planBlocked() then firstReceiptAlternative(s) else nil
+			local choose = alternativeRoute ~= nil
+			nextAlternative.Visible, nextAlternative.Active, nextAlternative.Selectable =
+				choose, choose, choose
+			nextAlternative.Text = t(
+				if alternativeRoute == "Renovation"
+					then "careerFirstNookRoute"
+					else "careerFirstCeramicsRoute"
+			)
+			nextWork.Size = if choose then splitRouteSize else fullRouteSize
+			local offset = if receipt then 108 else 0
+			if record and receiptOffset ~= offset then
+				for entry, position in careerPositions do
+					entry.Position = UDim2.new(
+						position.X.Scale,
+						position.X.Offset,
+						position.Y.Scale,
+						position.Y.Offset + offset
+					)
+				end
+				receiptOffset = offset
+				careerBody.CanvasSize = UDim2.fromOffset(0, 656 + offset)
+			end
+			if receipt then
+				receiptLabel.Text = string.format(
+					t("districtReceipt"),
+					t("districtReceipt" .. receipt.kind),
+					receipt.dollars,
+					receipt.xp
+				)
+				nextWork.Text = t(
+					if alternativeRoute == "Courier"
+						then "careerFirstMoveRoute"
+						else "careerGo" .. receipt.next
+				)
+			end
+			nextWork.Active = receipt ~= nil
+				and not planBlocked()
+				and districtAvailable(s, receipt.next)
+			nextWork.AutoButtonColor, nextWork.BackgroundTransparency =
+				nextWork.Active, if nextWork.Active then 0 else 0.55
+			if record then
+				careerInfo.Text = string.format(
+					t("careerLevel"),
+					record.level,
+					record.xp,
+					record.toNext,
+					record.reputation
+				)
+				paintRecord.Text = string.format(t("careerPaint"), record.paint, record.paintingXP)
+				assemblyRecord.Text =
+					string.format(t("careerAssembly"), record.assemblyXP, record.assembly)
+				if record.assemblyKinds ~= nil then
+					assemblyRecord.Text ..= "\n" .. (if record.assemblyKinds == 3
+						then t("careerPressEarned")
+						else string.format(t("careerPressGoal"), record.assemblyKinds))
+				end
+				repairRecord.Text = if record.lamps ~= nil and record.door > 0
+					then string.format(
+						t("careerRepairAndLamp"),
+						record.repairXP,
+						record.door,
+						record.lamps
+					)
+					else string.format(t("careerRepair"), record.repairXP, record.door)
+				transportRecord.Text = string.format(
+					t("careerTransport"),
+					record.transportXP,
+					record.parcel,
+					record.move
+				)
+				repairRecord.Text ..= if record.door == 0 then "\n" .. t("lampUnlock") else ""
+				transportRecord.Text ..= if record.parcel > 0 and record.move == 0
+					then "\n" .. t("careerTryMoving")
+					else ""
+				for kind, actionButton in careerActions do
+					actionButton.Text = t(
+						if kind == "Renovation" and record.nook
+							then "careerSeeProject"
+							elseif kind == "Atelier" and record.atelier then "careerSeeAtelier"
+							else "careerGo" .. kind
+					)
+					actionButton.Active = not planBlocked()
+						and (kind == "Painting" or districtAvailable(s, kind))
+					actionButton.AutoButtonColor = actionButton.Active
+					actionButton.BackgroundTransparency = if actionButton.Active then 0 else 0.55
+				end
+				projectRecord.Text = t(if record.nook then "careerNookDone" else "careerNookOpen")
+				finishRecord.Text =
+					t(if record.level >= 2 then "careerFinishEarned" else "careerFinishGoal")
+			else
+				careerInfo.Text = t("offerWaiting")
+			end
+		end
 		for _, entry in sections do
 			local section: Inventory.Filter = entry.id
 			local b = filterButtons[section]
@@ -530,6 +913,7 @@ function Controller.start(
 			.. tostring(s.available)
 			.. tostring(s.nearHome)
 			.. tostring(s.nearShop)
+			.. s.onboarding
 			.. s.dollars
 			.. s.revision
 			.. (
@@ -649,16 +1033,89 @@ function Controller.start(
 			end
 		end)
 	end
+	for kind, action in careerActions do
+		action.Activated:Connect(function()
+			if
+				not screen.Enabled
+				or not career.Visible
+				or not careerBody.Visible
+				or not action.Active
+			then
+				return
+			end
+			local s = state
+			if not s or not s.available or not s.career or planBlocked() then
+				return
+			end
+			if kind == "Painting" then
+				routeTarget = nil
+				hidePanels()
+				homePanel.Visible = false
+				openJobs()
+			elseif followDistrict(kind :: Sites.Kind) then
+				render()
+			end
+		end)
+	end
+	workToast.Activated:Connect(function()
+		if
+			workToast.Visible
+			and screen.Enabled
+			and screen:GetAttribute("ModalOpen") ~= true
+			and not planBlocked()
+		then
+			toastUntil = 0
+			show("Career")
+			careerBody.CanvasPosition = Vector2.zero
+			render()
+		end
+	end)
+	nextWork.Activated:Connect(function()
+		local s = state
+		local receipt = if s and s.career then s.career.lastDistrict else nil
+		if
+			screen.Enabled
+			and career.Visible
+			and nextWork.Active
+			and receipt
+			and (alternativeRoute == nil or firstReceiptAlternative(s) == alternativeRoute)
+			and followDistrict(receipt.next :: Sites.Kind)
+		then
+			render()
+		end
+	end)
+	nextAlternative.Activated:Connect(function()
+		local kind = alternativeRoute
+		if
+			screen.Enabled
+			and career.Visible
+			and nextAlternative.Visible
+			and nextAlternative.Active
+			and kind ~= nil
+			and firstReceiptAlternative(state) == kind
+			and followDistrict(kind)
+		then
+			render()
+		end
+	end)
 	planner = RoomPlanner.start(screen, language, function(catalogId: string, itemId: string?)
 		local current = state
 		if current == nil or not current.available or planBlocked() then
 			return
 		end
-		local tab, id = "Shop", catalogId
+		local tab, id = "Shop", Finishes.baseId(catalogId)
 		for _, owned in current.items do
-			if owned.id == itemId and owned.catalogId == catalogId then
+			if owned.id == itemId and Finishes.baseId(owned.catalogId) == id then
 				tab, id = "Furniture", owned.id
 				break
+			end
+		end
+		if tab == "Shop" and id ~= catalogId then
+			for _, product in current.catalog do
+				if product.id == catalogId then
+					shopSelection[id] = catalogId
+					break
+				end
 			end
 		end
 		focus = { tab = tab, id = id }
@@ -673,8 +1130,30 @@ function Controller.start(
 		hidePanels()
 		homePanel.Visible = false
 		openJobs()
+	end, function(id: string)
+		local s = state
+		if s and s.available and s.nearHome and not planBlocked() then
+			local packet: { [string]: unknown } = { finishId = id, revision = s.revision }
+			send("finish", packet)
+		end
+	end, function()
+		local s = state
+		local rental = if s then s.rental else nil
+		if
+			s
+			and rental
+			and planner.isVisible()
+			and s.available
+			and s.nearHome
+			and not planBlocked()
+			and rental.remaining <= rental.grace
+			and s.dollars >= rental.price
+		then
+			local packet: { [string]: unknown } = { revision = s.revision }
+			send("rent", packet)
+		end
 	end)
-	for _, back in { shopBack, inventoryBack } do
+	for _, back in { shopBack, inventoryBack, careerBack } do
 		back.Activated:Connect(function()
 			if back == shopBack and purchasedItem then
 				focus = { tab = "Furniture", id = purchasedItem }
@@ -774,6 +1253,9 @@ function Controller.start(
 	return {
 		objective = homeObjective,
 		travel = function(): Goals.Goal?
+			if Goals.isDistrict(routeTarget) then
+				return workshopGoal
+			end
 			if routeTarget == "Home" then
 				return Goals.home(true, state)
 			end
@@ -794,6 +1276,20 @@ function Controller.start(
 		end,
 		render = render,
 		show = function(tab: string): ()
+			if
+				tab == "Workshop"
+				or tab == "Courier"
+				or tab == "Repair"
+				or tab == "Lamp"
+				or tab == "Moving"
+				or tab == "Renovation"
+				or tab == "Atelier"
+			then
+				if followDistrict(tab) then
+					render()
+				end
+				return
+			end
 			builder.stop()
 			show(tab)
 			render()

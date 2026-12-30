@@ -5,6 +5,7 @@ local Painting = require("./Painting")
 local Config = require("./EconomyConfig")
 export type Offer = {
 	id: string,
+	rotating: boolean?,
 	titleKey: string,
 	briefKey: string,
 	colorId: string,
@@ -22,13 +23,29 @@ function Jobs.needsCleaning(templateId: string): boolean
 	local contract = Config.contracts[templateId]
 	return contract ~= nil and contract.minXP >= 120
 end
+local function neighborhoodOffer(p: Profile.Profile?): string?
+	if not p or not p.onboarding.completed or p.progression.paintingXP < Config.neighborhoodXP then
+		return nil
+	end
+	local count = #Config.neighborhood
+	return Config.neighborhood[(p.userId % count + p.jobs.completedCount % count) % count + 1]
+end
+function Jobs.offerError(p: Profile.Profile, id: string): string?
+	local contract = Config.contracts[id]
+	if not contract or (not contract.offered and neighborhoodOffer(p) ~= id) then
+		return "UnknownOffer"
+	end
+	return if p.progression.paintingXP < contract.minXP then "OfferLocked" else nil
+end
 function Jobs.offers(p: Profile.Profile?): { Offer }
 	local result: { Offer } = {}
+	local neighborhood = neighborhoodOffer(p)
 	for id, contract in Config.contracts do
-		if contract.offered then
+		if contract.offered or id == neighborhood then
 			local reward = Config.rewards[id]
 			table.insert(result, {
 				id = id,
+				rotating = if id == neighborhood then true else nil,
 				titleKey = contract.titleKey,
 				briefKey = contract.briefKey,
 				colorId = contract.colorId,
@@ -48,14 +65,12 @@ function Jobs.offers(p: Profile.Profile?): { Offer }
 	end)
 	return result
 end
-function Jobs.accept(p: Profile.Profile, id: string, offerId: string?): boolean
+local function accept(p: Profile.Profile, id: string, templateId: string): boolean
 	local old = p.jobs.active
-	local templateId = offerId or "paint-tutorial-v1"
 	local contract = Config.contracts[templateId]
 	if
 		not Profile.identifier(id)
 		or contract == nil
-		or not contract.offered
 		or p.progression.paintingXP < contract.minXP
 		or #id > 80
 		or p.jobs.issuedSequence >= 1000000000
@@ -79,12 +94,21 @@ function Jobs.accept(p: Profile.Profile, id: string, offerId: string?): boolean
 	p.revision += 1
 	return true
 end
+function Jobs.accept(p: Profile.Profile, id: string, offerId: string?): boolean
+	local templateId = offerId or "paint-tutorial-v1"
+	return Jobs.offerError(p, templateId) == nil and accept(p, id, templateId)
+end
+function Jobs.startNook(p: Profile.Profile, id: string): boolean
+	return p.onboarding.completed
+		and p.renovationStage == "Delivered"
+		and accept(p, id, "paint-nook-v1")
+end
 function Jobs.cancel(p: Profile.Profile, id: string): boolean
 	local job = p.jobs.active
 	if job == nil or job.id ~= id or job.status == "Completed" then
 		return false
 	end
-	job.status, job.checkpoint = "Abandoned", nil
+	job.status, job.checkpoint, job.proRental = "Abandoned", nil, nil
 	p.jobs.settledSequence = job.sequence
 	p.revision += 1
 	return true
@@ -144,6 +168,7 @@ function Jobs.checkpoint(p: Profile.Profile, work: Painting.State, now: number):
 		return false
 	end
 	job.checkpoint = saved
+	p.schemaVersion = math.max(p.schemaVersion, Profile.CHECKPOINT_SCHEMA_VERSION)
 	p.revision += 1
 	return true
 end
@@ -168,6 +193,21 @@ function Jobs.submit(
 	local finish = Painting.finish(work)
 	if finish == nil then
 		return false
+	end
+	if job.templateId == "paint-nook-v1" then
+		if
+			p.renovationStage ~= "Delivered"
+			or work.config.colorId ~= "mint"
+			or finish.columns ~= 12
+			or finish.rows ~= 8
+		then
+			return false
+		end
+		p.renovationStage, p.renovationMask, p.schemaVersion =
+			"Painted", finish.masks[1], math.max(12, p.schemaVersion)
+		p.jobs.settledSequence, p.jobs.active = job.sequence, nil
+		p.revision += 1
+		return true
 	end
 	local old = job.status
 	job.status = "ReadyForInspection"

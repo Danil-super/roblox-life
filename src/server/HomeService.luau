@@ -10,11 +10,18 @@ local Furniture = require("./Domain/Furniture")
 local RoomRules = require("./Domain/RoomRules")
 local Models = require(RS.Assets.FurnitureModels)
 local Types = require(RS.Shared.HomeTypes)
+local Rental = require("./Domain/Rental")
+local RentalRules = require("./Domain/RentalRules")
+local World = require("./World")
 local HomePlan = require(RS.Shared.HomePlan)
+local Finishes = require("./Domain/RoomFinishes")
+local FinishScene = require("./HomeFinishScene")
+local DividerDoor = require("./DividerDoor")
 local HomeLights = require("./HomeLights")
 local Service = {}
 type Context = {
 	editorId: string,
+	rented: boolean?,
 	character: Model?,
 	saving: boolean,
 	tokens: number,
@@ -40,11 +47,15 @@ function Service.start(profiles: ProfileService.API): ()
 		{ id = "cozy-sofa-v1", x = 25.8, z = 5, yaw = 0 },
 		{ id = "floor-easel-v1", x = 39, z = 0, yaw = math.pi },
 		{ id = "floor-planter-v1", x = 38.5, z = 5, yaw = 0 },
+		{ id = "oak-divider-v1", x = 32.5, z = 5, yaw = 0 },
 	}
 	for index, display in displays do
 		local model = Models.create(display.id)
 		if model then
 			model.Name = "Display" .. index
+			if display.id == "oak-divider-v1" then
+				model:ScaleTo(0.35)
+			end
 			model:PivotTo(CFrame.new(display.x, 0, display.z) * CFrame.Angles(0, display.yaw, 0))
 			model.Parent = shop
 		end
@@ -67,6 +78,15 @@ function Service.start(profiles: ProfileService.API): ()
 			c.editorId = Http:GenerateGUID(false)
 		end
 		return c
+	end
+	local function syncEditorLayout(c: Context, profile: Profile.Profile)
+		local lease = profile.housing.lease
+		local rented = lease ~= nil and lease.remaining > 0
+		-- The same world home can switch layouts on a confirmed rent or expiry.
+		if c.rented ~= nil and c.rented ~= rented then
+			c.editorId = Http:GenerateGUID(false)
+		end
+		c.rented = rented
 	end
 	local function root(player: Player): BasePart?
 		local char = player.Character
@@ -113,6 +133,25 @@ function Service.start(profiles: ProfileService.API): ()
 		if home == nil then
 			return
 		end
+		local lease = p.housing.lease
+		local rented = lease ~= nil and lease.remaining > 0
+		local previous = home.model:GetAttribute("Rented")
+		if previous ~= rented then
+			if previous ~= nil and atHome(player) then
+				World.returnHome(player, home)
+			end
+			for _, name in { "BedBase", "Mattress", "Blanket", "Pillow" } do
+				local part = home.model:FindFirstChild(name)
+				if part and part:IsA("BasePart") then
+					part.Transparency = if rented then 1 else 0
+					part.CanCollide, part.CanQuery, part.CanTouch =
+						not rented, not rented, not rented
+				end
+			end
+			home.model:SetAttribute("Rented", rented)
+		end
+		FinishScene.apply(home.model, "wall", p.housing.wallFinish)
+		FinishScene.apply(home.model, "floor", p.housing.floorFinish)
 		local folder = home.model:FindFirstChild("Furniture")
 		if folder == nil then
 			local created = Instance.new("Folder")
@@ -128,12 +167,13 @@ function Service.start(profiles: ProfileService.API): ()
 		end
 		for id, placed in p.housing.placements do
 			local item = p.inventory[id]
-			local valid = Furniture.validate(
-				p,
-				id,
-				{ x = placed.x, z = placed.z, rotationY = placed.rotationY, mode = "Free" },
-				p.housing.revision
-			)
+			local product = if item then Config.catalog[item.catalogItemId] else nil
+			local valid = Furniture.validate(p, id, {
+				x = placed.x,
+				z = placed.z,
+				rotationY = placed.rotationY,
+				mode = if product and product.bay then "Grid" else "Free",
+			}, p.housing.revision)
 			local model = folder:FindFirstChild(id)
 			if item and valid then
 				if model == nil then
@@ -156,6 +196,16 @@ function Service.start(profiles: ProfileService.API): ()
 						CFrame.new(home.origin + Vector3.new(placed.x, 0, placed.z))
 							* CFrame.Angles(0, math.rad(placed.rotationY), 0)
 					)
+					if item.catalogItemId == "oak-divider-v1" then
+						DividerDoor.apply(
+							model,
+							player,
+							home,
+							profiles,
+							item.doorFitted == true,
+							Vector3.new(placed.x, placed.z, placed.rotationY)
+						)
+					end
 					HomeLights.attach(model, player, profiles)
 				end
 			elseif model then
@@ -176,12 +226,16 @@ function Service.start(profiles: ProfileService.API): ()
 		end
 		local c = context(player)
 		local p = profiles.read(player)
+		if p then
+			syncEditorLayout(c, p)
+		end
 		local home = profiles.home(player)
 		local items: { Types.Owned } = {}
 		local catalog: { Types.Product } = {}
 		for id, product in Config.catalog do
 			local entry: Types.Product = {
 				id = id,
+				bay = product.bay,
 				dollars = product.dollars,
 				modelVersion = product.modelVersion,
 				width = product.width,
@@ -211,8 +265,67 @@ function Service.start(profiles: ProfileService.API): ()
 			end)
 		end
 		local o = if home then home.origin else Vector3.zero
+		local finishes: { Types.Finish }? = nil
+		if p and p.onboarding.completed then
+			local options: { Types.Finish } = {}
+			for _, sample in Finishes.samples do
+				table.insert(options, {
+					id = sample.id,
+					surface = sample.surface,
+					rgb = sample.rgb,
+					locked = not Finishes.unlocked(
+						sample,
+						p.renovationStage,
+						p.shelvesBuilt,
+						p.progression.xp
+					),
+					selected = sample.id == (p.housing.wallFinish or "wallLinen")
+						or sample.id == (p.housing.floorFinish or "floorOak"),
+				})
+			end
+			finishes = options
+		end
+		local layout = if p then Furniture.layoutFor(p) else Furniture.layout
+		local experience = if p and not c.saving then Economy.professionXP(p) else nil
 		local snapshot: Types.Snapshot = {
-			layout = Furniture.layout,
+			career = if p and experience
+				then {
+					xp = p.progression.xp,
+					level = 1 + math.floor(p.progression.xp / Config.careerXPPerLevel),
+					toNext = Config.careerXPPerLevel - p.progression.xp % Config.careerXPPerLevel,
+					reputation = p.progression.reputation,
+					paintingXP = p.progression.paintingXP,
+					assemblyXP = experience.assembly,
+					repairXP = experience.repair,
+					transportXP = experience.transport,
+					lastDistrict = Economy.lastDistrictReward(p),
+					paint = p.jobs.completedCount,
+					assemblyKinds = Economy.assemblyKinds(p),
+					assembly = (p.stoolsBuilt or 0)
+						+ (p.shelvesBuilt or 0)
+						+ (p.cabinetsBuilt or 0),
+					door = p.doorsRepaired or 0,
+					lamps = p.lampsRepaired or 0,
+					parcel = p.parcelsDelivered or 0,
+					move = p.movesCompleted or 0,
+					nook = p.renovationReceipt ~= nil,
+					atelier = p.atelier ~= nil and p.atelier.receipt ~= nil,
+				}
+				else nil,
+			finishes = finishes,
+			layout = layout,
+			rental = if p and p.onboarding.completed
+				then {
+					price = RentalRules.price,
+					minutes = math.ceil(RentalRules.term / 60),
+					remaining = if p.housing.lease then p.housing.lease.remaining else 0,
+					grace = RentalRules.grace,
+					returned = p.housing.lease ~= nil and p.housing.lease.remaining == 0,
+					otherLayout = if layout == Furniture.layout
+						then Furniture.apartmentLayout
+						else Furniture.layout,
+				}
+				else nil,
 			available = p ~= nil and not c.saving,
 			dollars = if p then p.wallet.dollars else 0,
 			revision = if p then p.housing.revision else 0,
@@ -289,6 +402,7 @@ function Service.start(profiles: ProfileService.API): ()
 			editorId = true,
 			requestId = true,
 			catalogId = true,
+			finishId = true,
 			itemId = true,
 			revision = true,
 			pose = true,
@@ -329,6 +443,8 @@ function Service.start(profiles: ProfileService.API): ()
 			send(player, "Unavailable", purchaseRequestId, nil, placementRequestId, storeRequestId)
 			return
 		end
+		-- A command may arrive before the deferred HomeService.changed listener.
+		syncEditorLayout(c, p)
 		if action ~= "buy" and d.editorId ~= c.editorId then
 			send(player, "StaleRevision", nil, nil, placementRequestId, storeRequestId)
 			return
@@ -398,6 +514,39 @@ function Service.start(profiles: ProfileService.API): ()
 				return receipt ~= nil
 			end, guard)
 			ack = requestId
+		elseif action == "rent" then
+			if type(d.revision) ~= "number" then
+				return
+			end
+			local revision = d.revision
+			c.saving = true
+			ok = profiles.change(player, function(candidate)
+				local accepted, why = Rental.pay(candidate, revision)
+				reason = why
+				return accepted
+			end, guard)
+		elseif action == "finish" then
+			if type(d.finishId) ~= "string" or #d.finishId > 32 or type(d.revision) ~= "number" then
+				return
+			end
+			local id, revision = d.finishId, d.revision
+			if
+				p.onboarding.completed
+				and Profile.integer(revision, 0, 9007199254740991)
+				and (
+					id == (p.housing.wallFinish or "wallLinen")
+					or id == (p.housing.floorFinish or "floorOak")
+				)
+			then
+				send(player, nil, nil, nil)
+				return
+			end
+			c.saving = true
+			ok = profiles.change(player, function(candidate)
+				local accepted, why = Profile.setRoomFinish(candidate, id, revision)
+				reason = why
+				return accepted
+			end, guard)
 		elseif action == "place" or action == "store" then
 			if type(d.itemId) ~= "string" or type(d.revision) ~= "number" then
 				return

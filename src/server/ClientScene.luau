@@ -20,12 +20,11 @@ function Scene.configureWalls(room: Model, secondary: boolean, templateId: strin
 	)
 	local layout = Geometry.layout(templateId)
 	local frame = floor.CFrame * CFrame.new(0, floor.Size.Y / 2, 0)
-	local primary = if layout then layout[1] else { width = 12, height = 8 }
-	first.Size = Vector3.new(primary.width, primary.height, 0.25)
-	first.CFrame = frame * CFrame.new(0, primary.height / 2 + 0.5, -11.35)
+	Scene.fitPrimary(first, floor, templateId)
 	local cloth = room:FindFirstChild("Protection")
 	if cloth and cloth:IsA("BasePart") then
-		cloth.Size = Vector3.new(primary.width + 2, 0.03, 5)
+		cloth.CFrame = frame * CFrame.new(Geometry.primaryX(templateId), 0.04, -8.5)
+		cloth.Size = Vector3.new(first.Size.X + 2, 0.03, 5)
 	end
 	local walls: { BasePart } = { first }
 	local second = room:FindFirstChild("PaintableWallB")
@@ -50,6 +49,17 @@ function Scene.configureWalls(room: Model, secondary: boolean, templateId: strin
 		second:Destroy()
 	end
 	return walls
+end
+function Scene.fitPrimary(wall: BasePart, floor: BasePart, templateId: string?): ()
+	local layout = Geometry.layout(templateId)
+	local size = if layout then layout[1] else { width = 12, height = 8 }
+	wall.Size = Vector3.new(size.width, size.height, 0.25)
+	wall.CFrame = floor.CFrame
+		* CFrame.new(
+			Geometry.primaryX(templateId),
+			floor.Size.Y / 2 + size.height / 2 + 0.5,
+			-11.35
+		)
 end
 function Scene.create(room: Model, ownerId: number): API
 	local floor = room:FindFirstChild("Floor")

@@ -18,7 +18,7 @@ factory = factory[factory.index('local Models ='):factory.rindex('return Models'
 checks = r'''
 local Config=require("../src/server/Domain/EconomyConfig")
 local count=#pool;assert(Models.create("unknown")==nil and #pool==count)
-for id,total in {["cozy-sofa-v1"]=14,["floor-easel-v1"]=11,["floor-planter-v1"]=6}do
+for id,total in {["oak-divider-v1"]=11,["cozy-sofa-v1"]=14,["floor-easel-v1"]=11,["floor-planter-v1"]=6}do
  local m=Models.create(id);local spec=Config.catalog[id]
  assert(m and m.Name==id and m.PrimaryPart.Name=="Pivot"and #m:GetChildren()==total,"New catalogue factory/budget missing")
  local seats=0

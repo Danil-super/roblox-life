@@ -61,6 +61,12 @@ assert(work.phase=="Painting" and work.workId=="second" and work.count==84,"Touc
 request("touchUp",{jobId="job",workId="checked"})
 request("stroke",{jobId="job",workId="checked",wallId="wall-a",sequence=1,points={{u=.5,v=.5}},starts=true})
 assert(work.seq==0 and work.count==84,"Old work accepted commands after touch-up")
+local acceptedMask=Painting.mask(work)
+local before=#reasons
+request("submit",{jobId="job",workId="checked"})
+request("review",{jobId="job",workId="checked"})
+assert(#reasons==before+2 and reasons[#reasons]=="Stale","Old handover or review survived reopening")
+assert(Painting.mask(work)==acceptedMask and work.count==84,"Stale command changed accepted coverage")
 '''
 with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / '.tools') as f:
     f.write(header + identity + routing + '\nend\n' + checks)
@@ -142,6 +148,55 @@ with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / '.tools') as f:
     f.flush()
     subprocess.run([str(ROOT / '.tools/bin/luau'), f.name], cwd=ROOT, check=True)
 print('PASS PaintScopeAdapter: actual review validation, correlated refusals and idempotent replay')
+
+# Wallet changes from the same command path still need the same work and character at commit.
+header = '''
+local Profile=require("../src/server/Domain/Profile")
+local Economy=require("../src/server/Domain/Economy")
+local Jobs=require("../src/server/Domain/Jobs")
+local Painting=require("../src/server/Domain/Painting")
+local Config=require("../src/shared/PaintConfig")
+local p=Profile.new(1)
+p.wallet.dollars,p.progression.paintingXP=900,210
+p.onboarding={step="DONE",completed=true}
+assert(Jobs.accept(p,"job","paint-mint-v1"))
+local job=p.jobs.active
+local work=Painting.new("job","work",0,Config,{primary="mint"})
+local player={Character={}}
+local ctx={work=work}
+local contexts={[player]=ctx}
+local near,newCharacter,calls=true,false,0
+local function eligible()return near end
+local function send()end
+local profiles={change=function(actor,mutate,guard)
+ assert(actor==player and ctx.saving)
+ calls+=1
+ if newCharacter then actor.Character={} end
+ return guard() and mutate(p)
+end}
+local function request(action,data)
+'''
+checks = '''
+request("rentRoller",{jobId="job",workId="work"})
+assert(calls==0,"Inspection allowed a charge")
+work.phase="ChooseMaterial"
+request("rentRoller",{jobId="job",workId="stale"})
+near=false
+request("rentRoller",{jobId="job",workId="work"})
+assert(calls==0 and p.wallet.dollars==900,"Stale work or distance bypassed guard")
+near,newCharacter=true,true
+request("rentRoller",{jobId="job",workId="work"})
+assert(calls==1 and p.wallet.dollars==900 and not ctx.saving,"Respawned character was charged")
+newCharacter=false
+request("rentRoller",{jobId="job",workId="work",price=0})
+request("buyRoller",{jobId="job",workId="work"})
+assert(job.proRental and p.wallet.dollars==855 and not p.ownsProRoller,"Charge used client price or double charged")
+'''
+with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / '.tools') as f:
+    f.write(header + identity + routing + '\nend\n' + checks)
+    f.flush()
+    subprocess.run([str(ROOT / '.tools/bin/luau'), f.name], cwd=ROOT, check=True)
+print('PASS PaintScopeAdapter: roller wallet checks actual phase, IDs, distance and character at commit')
 
 # The real client resolves the server-assigned wall and flushes that wall's identifier.
 client=(ROOT/'src/client/JobController.luau').read_text()
@@ -259,8 +314,8 @@ advance({phase="ChooseMaterial",near=false},{phase="SurfaceReady"})
 assert(mapVisible and not jobs.Visible and not homePanel.Visible,"Distant second wall opened unusable palette")
 advance({phase="ChooseMaterial",near=true},{phase="SurfaceReady"})
 assert(not mapVisible and jobs.Visible,"Nearby second wall did not open palette")
-local ready={phase="Ready",canTouchUp=true,workId="previous"}
-local editing={phase="Painting",touchingUp=true,near=true,workId="latest"}
+local ready={phase="Ready",canTouchUp=true,jobId="same",workId="previous"}
+local editing={phase="Painting",touchingUp=true,near=true,jobId="same",workId="latest"}
 advance(editing,ready)
 assert(opened==1 and not jobs.Visible,"Confirmed touch-up did not reopen roller")
 advance(editing,ready)
@@ -271,6 +326,9 @@ assert(opened==1 and jobs.Visible,"Unchanged working session reopened roller")
 editing.workId="latest";editing.near=false
 advance(editing,ready)
 assert(opened==1,"Distant player entered touch-up camera")
+editing.near=true;editing.jobId="foreign"
+advance(editing,ready)
+assert(opened==1,"A different job reopened the touch-up camera")
 '''
 with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as f:
     f.write(header+transition+'\nend\n'+checks);f.flush()

@@ -18,6 +18,7 @@ local WorkPlan = require("./JobWorkPlanController")
 local Finish = require(ReplicatedStorage.Shared.PaintFinish)
 local ResultScene = require("./PaintResultScene")
 local HomeObjective = require(ReplicatedStorage.Shared.HomeObjective)
+local Sites = require("./DistrictSites")
 local Controller = {}
 function Controller.start(
 	screen: ScreenGui,
@@ -148,6 +149,15 @@ function Controller.start(
 		b.TextSize = 13
 		table.insert(toolButtons, b)
 	end
+	local rentRoller = button(jobBody, "RentRoller", 168)
+	local buyRoller = button(jobBody, "BuyRoller", 168)
+	local proRoller = button(jobBody, "ProRoller", 168)
+	rentRoller.Size = UDim2.new(0.5, -20, 0, 44)
+	buyRoller.Size = rentRoller.Size
+	buyRoller.Position = UDim2.new(0.5, 4, 0, 168)
+	for _, b in { rentRoller, buyRoller, proRoller } do
+		b.TextSize, b.TextWrapped, b.Visible = 13, true, false
+	end
 	local swatches: { TextButton } = {}
 	for index, colorId in { "rose", Config.colorId, "mint" } do
 		local b = Instance.new("TextButton")
@@ -261,6 +271,22 @@ function Controller.start(
 		end
 	)
 	acceptancePending = offers.pending
+	local renderDistrict = require("./DistrictJobsController").start(
+		jobs,
+		heading,
+		player,
+		stateEvent,
+		t,
+		function()
+			return state ~= nil
+				and state.available
+				and player:GetAttribute("OnboardingStep") == "DONE"
+				and player:GetAttribute("ProfileStatus") == "Ready"
+				and not acceptancePending()
+				and not (abandon and abandon.pending())
+		end,
+		homeAction
+	)
 	local painter = PaintController.start(screen, send, language)
 	local interaction: ClientInteraction.API
 	local guide: FirstSteps.API
@@ -323,7 +349,11 @@ function Controller.start(
 		if travel then
 			if travel.available and player:GetAttribute("ProfileStatus") == "Ready" then
 				if travel.near then
-					homeAction(if travel.kind == "Home" then "Room" else "Shop")
+					if Goals.isDistrict(travel.kind) then
+						stopTravel()
+					else
+						homeAction(if travel.kind == "Home" then "Room" else "Shop")
+					end
 				else
 					jobs.Visible = false
 					map.show()
@@ -395,7 +425,7 @@ function Controller.start(
 		interaction.hide()
 		jobs.Visible, results.Visible, homePanel.Visible = false, false, false
 		map.hide()
-	end, function(target: string)
+	end, function(target: string): boolean
 		if target == "Jobs" then
 			stopTravel()
 			homePanel.Visible, jobs.Visible = false, true
@@ -408,7 +438,12 @@ function Controller.start(
 			activate()
 		else
 			homeAction(target)
+			if Goals.isDistrict(target) then
+				local goal = travelGoal()
+				return goal ~= nil and goal.kind == target
+			end
 		end
+		return true
 	end)
 	local function activateObjective(): ()
 		if currentHomeCue() then
@@ -421,7 +456,12 @@ function Controller.start(
 	local function revealActions(): ()
 		if jobs.Visible then
 			local phase = if state then state.phase else "Offer"
-			local bottom = if phase == "Offer"
+			local bottom = if phase == "ChooseMaterial"
+					and state
+					and state.proRoller
+				then 264
+				elseif
+					phase == "Offer"
 					or phase == "Completed"
 					or phase == "ChooseMaterial"
 				then 212
@@ -491,12 +531,16 @@ function Controller.start(
 			abandon.render(s)
 		end
 		offers.render(s)
+		renderDistrict()
 		interaction.render(s)
 		guide.render(s)
 		local phase = if s then s.phase else "Offer"
 		heading.Text = t("jobs")
 		back.Text = t("backHome")
-		local planCaption = workPlan.render(s, player:GetAttribute("ProfileStatus") == "Ready")
+		local quote = if phase == "ChooseMaterial" and s then s.proRoller else nil
+		local offset = if quote then 52 else 0
+		local ready = player:GetAttribute("ProfileStatus") == "Ready"
+		local planCaption = workPlan.render(s, ready, offset)
 		description.Text = t(phaseTitleKey(phase))
 		if phase == "ChooseMaterial" then
 			description.Text ..= "\n" .. stepHint(phase)
@@ -543,6 +587,35 @@ function Controller.start(
 				and (id == "basic" or xp >= Config.wideRollerXP)
 			b.AutoButtonColor, b.BackgroundTransparency = b.Active, if b.Active then 0 else 0.6
 		end
+		colors.Position = UDim2.fromOffset(16, 168 + offset)
+		cancel.Position = UDim2.fromOffset(16, 224 + offset)
+		local canUsePro = s ~= nil
+			and s.available
+			and s.near
+			and ready
+			and not (abandon and abandon.pending())
+			and not acceptancePending()
+		if quote then
+			rentRoller.Text = string.format(t("rentProRoller"), quote.rent)
+			buyRoller.Text = string.format(t("buyProRoller"), quote.buy)
+			proRoller.Text = t("proRoller")
+				.. (if s and s.toolId == "pro" then " " .. t("toolSelected") else "")
+		end
+		rentRoller.Visible = quote ~= nil and not quote.access
+		buyRoller.Visible = rentRoller.Visible
+		proRoller.Visible = quote ~= nil and quote.access
+		rentRoller.Active = canUsePro
+			and quote ~= nil
+			and not quote.access
+			and quote.dollars >= quote.rent
+		buyRoller.Active = canUsePro
+			and quote ~= nil
+			and not quote.access
+			and quote.dollars >= quote.buy
+		proRoller.Active = canUsePro and proRoller.Visible
+		for _, b in { rentRoller, buyRoller, proRoller } do
+			b.AutoButtonColor, b.BackgroundTransparency = b.Active, if b.Active then 0 else 0.6
+		end
 		cancel.Text = t("cancelJob")
 		cancel.Visible = phase ~= "Offer" and phase ~= "Completed"
 		cancel.Active = s ~= nil
@@ -587,6 +660,7 @@ function Controller.start(
 				if travel
 					then (if not travel.near
 						then "openMap"
+						elseif Goals.isDistrict(travel.kind) then "stopWorkshopRoute"
 						elseif travel.kind == "Home" then "roomPlan"
 						else "openShop")
 					elseif homeCue then "roomPlan"
@@ -659,7 +733,7 @@ function Controller.start(
 				.. (
 					if #quality.surfaces == 2
 						then string.format(
-							t("finishWalls"),
+							t("finishWallScores"),
 							quality.surfaces[1],
 							quality.surfaces[2]
 						)
@@ -705,19 +779,34 @@ function Controller.start(
 						))
 					else t(
 						if travel
-							then (if travel.kind == "Home"
-								then (if travel.near then "arrivedHome" else "goToHome")
+							then (if Goals.isDistrict(travel.kind)
+								then travel.labelKey
+								elseif travel.kind == "Home" then (if travel.near
+									then "arrivedHome"
+									else "goToHome")
 								else (if travel.near then "arrivedShop" else "goToShop"))
 							elseif s and s.destination and not nearWall then "goToClient"
 							else phaseTitleKey(phase)
 					)
 			end
+			if travel and travel.address and label and label:IsA("TextLabel") then
+				label.Text ..= " №" .. travel.address
+			end
 			if detail and detail:IsA("TextLabel") then
 				detail.Text = if homeCue
 					then t("homeHudHint")
 					elseif travel then t(
-						if travel.kind == "Home"
-							then (if travel.near then "homeArrivalHint" else "homeRouteHint")
+						if Goals.isDistrict(travel.kind)
+							then (if travel.actionKey
+									and travel.actionKey ~= "districtPrompt"
+									and travel.actionKey ~= "workshopPrompt"
+								then travel.actionKey
+								elseif travel.near then travel.actionKey or "districtPrompt"
+								elseif travel.kind == "Workshop" then "workshopWalk"
+								else "districtWalk")
+							elseif travel.kind == "Home" then (if travel.near
+								then "homeArrivalHint"
+								else "homeRouteHint")
 							else (if travel.near then "shopArrivalHint" else "shopRouteHint")
 					)
 					else stepHint(phase)
@@ -796,6 +885,23 @@ function Controller.start(
 			end
 		end)
 	end
+	rentRoller.Activated:Connect(function()
+		if rentRoller.Active then
+			send("rentRoller", nil)
+		end
+	end)
+	buyRoller.Activated:Connect(function()
+		if buyRoller.Active then
+			send("buyRoller", nil)
+		end
+	end)
+	proRoller.Activated:Connect(function()
+		if proRoller.Active then
+			local fields: { [string]: unknown } = { toolId = "pro" }
+			send("tool", fields)
+		end
+	end)
+	local inspectingNook = false
 	stateEvent.OnClientEvent:Connect(function(s: Types.Snapshot)
 		local old = state
 		if old == nil or old.phase ~= s.phase then
@@ -811,6 +917,12 @@ function Controller.start(
 			end)
 		end
 		state = s
+		if s.available then
+			if inspectingNook and s.phase == "Offer" and s.jobId == "" then
+				homeAction("Renovation")
+			end
+			inspectingNook = s.contractId == "paint-nook-v1" and s.phase == "Ready"
+		end
 		painter.update(s)
 		if s.phase == "Inspect" and old and (old.phase == "Offer" or old.phase == "Completed") then
 			hidePanels()
@@ -828,9 +940,13 @@ function Controller.start(
 		if
 			s.phase == "Painting"
 			and old
+			and old.jobId == s.jobId
 			and (
-				old.phase == "ChooseMaterial"
-				or (jobs.Visible and s.touchingUp and old.canTouchUp and old.workId ~= s.workId)
+				if s.touchingUp
+					then jobs.Visible and old.canTouchUp and old.workId ~= s.workId
+					else old.phase == "ChooseMaterial"
+						or old.phase == "Ready"
+						or old.phase == "SurfaceReady"
 			)
 		then
 			local wall = currentWall()
@@ -906,8 +1022,11 @@ function Controller.start(
 				then homes:FindFirstChild(travel.roomName)
 				else nil
 			local shop = workspace:FindFirstChild("NeighborhoodShop")
-			local destination = if travel.kind == "Home"
-				then (if room then room:FindFirstChild("HomeSpawn") else nil)
+			local destination = if Goals.isDistrict(travel.kind)
+				then (if room then Sites.station(room, travel.kind) else nil)
+				elseif travel.kind == "Home" then (if room
+					then room:FindFirstChild("HomeSpawn")
+					else nil)
 				else (if shop then shop:FindFirstChild("Counter") else nil)
 			target = if destination and destination:IsA("BasePart") then destination else nil
 		elseif preparation then

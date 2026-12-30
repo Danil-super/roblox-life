@@ -15,6 +15,13 @@ export type State = {
 	revision: number,
 	dollars: number,
 	xp: number,
+	stools: number,
+	shelves: number,
+	cabinets: number,
+	parcels: number,
+	doors: number,
+	lamps: number,
+	moves: number,
 	step: string,
 	job: Job?,
 	items: { [string]: Item },
@@ -70,7 +77,14 @@ function Changes.capture(p: Profile.Profile): State
 	return {
 		revision = p.revision,
 		dollars = p.wallet.dollars,
-		xp = p.progression.paintingXP,
+		xp = p.progression.xp,
+		stools = p.stoolsBuilt or 0,
+		shelves = p.shelvesBuilt or 0,
+		cabinets = p.cabinetsBuilt or 0,
+		moves = p.movesCompleted or 0,
+		doors = p.doorsRepaired or 0,
+		lamps = p.lampsRepaired or 0,
+		parcels = p.parcelsDelivered or 0,
 		step = subject(p.onboarding.step, steps),
 		job = job,
 		items = items,
@@ -115,6 +129,35 @@ function Changes.diff(before: State?, after: State): Batch?
 		elseif job.status == "Abandoned" and (not same or (old and old.status ~= "Abandoned")) then
 			add({ event = "job_abandoned", subject = job.template })
 		end
+	end
+	local function completed(subjectId: string): ()
+		add({
+			event = "job_completed",
+			subject = subjectId,
+			amount = if batch.revision == before.revision + 1 then batch.dollarsDelta else nil,
+			xp = if batch.revision == before.revision + 1 then batch.xpDelta else nil,
+		})
+	end
+	if after.stools > before.stools then
+		completed("assembly-stool-v1")
+	end
+	if after.cabinets > before.cabinets then
+		completed("assembly-cabinet-v1")
+	end
+	if after.shelves > before.shelves then
+		completed("assembly-shelf-v1")
+	end
+	if after.moves > before.moves then
+		completed("furniture-move-v1")
+	end
+	if after.doors > before.doors then
+		completed("door-repair-v1")
+	end
+	if after.lamps > before.lamps then
+		completed("lamp-repair-v1")
+	end
+	if after.parcels > before.parcels then
+		completed("bike-parcel-v1")
 	end
 	if before.step ~= after.step then
 		add({

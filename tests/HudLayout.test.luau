@@ -148,3 +148,54 @@ end
 assert(not Layout.compute(625, 360, false, true).compact, "Desktop breakpoint did not restore")
 assert(Layout.compute(625, 230, false, false).objective.h == 156, "Profile error lost its priority")
 print("HudLayout: low desktop bounds/overlap/quiet and breakpoint/profile priority passed")
+
+-- A narrow touch landscape is still supported; the primary belongs above capture.
+for _, size in { { 280, 224 }, { 320, 224 }, { 440, 256 }, { 521, 299 } } do
+	local w, h = size[1], size[2]
+	for _, quiet in { false, true } do
+		local hud = Layout.compute(w, h, true, true, true, quiet)
+		assert(hud.objective.w >= 132, "Narrow touch landscape crushed the primary button")
+		assert(
+			hud.compactStatus and hud.minimal and not hud.hintVisible,
+			"Missing narrow touch mode"
+		)
+		local cards = { hud.wallet, hud.home, hud.language, hud.objective, hud.navigation }
+		local joystick: Rect = { x = 0, y = h - 140, w = 140, h = 140 }
+		local jump: Rect = { x = w - 120, y = h - 140, w = 120, h = 140 }
+		for i, rect in cards do
+			inside(rect, w, h)
+			assert(
+				not overlaps(rect, joystick) and not overlaps(rect, jump),
+				"Narrow HUD covers controls"
+			)
+			for j = i + 1, #cards do
+				assert(not overlaps(rect, cards[j]), "Narrow HUD cards overlap")
+			end
+		end
+		local capture: Rect = { x = 0, y = h / 3, w = w * 0.4, h = h * 2 / 3 }
+		assert(not overlaps(hud.objective, capture), "Narrow primary enters thumbstick capture")
+		assert(
+			hud.objective.h == 44 and hud.home.h >= 44 and hud.language.h >= 44,
+			"Touch targets too short"
+		)
+	end
+end
+for _, h in { 299, 300, 311, 312, 316 } do
+	local w = 568
+	local hud = Layout.compute(w, h, true, true)
+	assert(hud.minimal == (h < 312), "Landscape action restored before clearing thumbstick capture")
+	local action: Rect = {
+		x = hud.objective.x + 14,
+		y = hud.objective.y + (if hud.minimal then 8 else 48),
+		w = hud.objective.w - 28,
+		h = 44,
+	}
+	assert(
+		not overlaps(action, { x = 0, y = h / 3, w = w * 0.4, h = h * 2 / 3 }),
+		"Landscape action enters thumbstick capture near the height breakpoint"
+	)
+end
+assert(not Layout.compute(522, 224, true, true).compactStatus, "Normal landscape breakpoint moved")
+assert(not Layout.compute(280, 608, true, true).compactStatus, "Portrait became narrow landscape")
+assert(Layout.compute(280, 224, true, false).objective.h == 156, "Profile error lost its priority")
+print("HudLayout: narrow touch landscape preserves the action, route and touch bounds")

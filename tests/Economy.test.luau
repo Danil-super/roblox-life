@@ -256,4 +256,82 @@ test("inventory and revision limits reject before any debit", function()
 	)
 end)
 
+test("professional experience follows paid career counters of existing profiles", function()
+	local profile = ready(21)
+	assert(Economy.completeJob(profile, "job-1", 1), "Paint fixture failed")
+	local zero = Economy.professionXP(profile)
+	assert(
+		zero.assembly == 0 and zero.repair == 0 and zero.transport == 0,
+		"Painting changed another trade"
+	)
+	profile.onboarding = { step = "DONE", completed = true }
+	assert(Economy.deliverAssembly(profile, "stool", 1, 0, 2), "Stool did not pay")
+	assert(Economy.deliverAssembly(profile, "shelf", 1, 1, 3), "Corrected shelf did not pay")
+	assert(Economy.deliverAssembly(profile, "cabinet", 1, 0, 4), "Cabinet did not pay")
+	assert(Economy.repairDoor(profile, 1, 5), "Door did not pay")
+	assert(Economy.repairLamp(profile, 1, 6), "Lamp did not pay")
+	assert(Economy.deliverParcel(profile, 1, 7), "Parcel did not pay")
+	assert(Economy.deliverParcel(profile, 2, 8), "Ceramics did not pay")
+	assert(Economy.completeMove(profile, 1, 9), "Move did not pay")
+	assert(not Economy.deliverAssembly(profile, "stool", 1, 0, 10), "Stool paid twice")
+	assert(
+		not Economy.repairDoor(profile, 1, 10) and not Economy.completeMove(profile, 3, 10),
+		"Repeat or skipped delivery paid"
+	)
+	local reloaded = assert(Profile.decode(profile, 21), "Earlier schema could not reload")
+	local experience = Economy.professionXP(reloaded)
+	assert(
+		experience.assembly == 43 and experience.repair == 37 and experience.transport == 40,
+		"Tier or replay changed the trade totals"
+	)
+	assert(
+		reloaded.progression.paintingXP == 50 and reloaded.progression.xp == 175,
+		"Trade experience changed general or painting rewards"
+	)
+end)
+
+test("district result follows the latest confirmed reward through reload", function()
+	local profile = ready(31)
+	assert(Economy.completeJob(profile, "job-1", 1), "Paint fixture failed")
+	assert(Economy.lastDistrictReward(profile) == nil, "Painting created a district receipt")
+	profile.onboarding = { step = "DONE", completed = true }
+	assert(Economy.deliverAssembly(profile, "stool", 1, 0, 2), "Stool did not pay")
+	local stool = assert(Economy.lastDistrictReward(profile), "No workshop receipt")
+	assert(
+		stool.kind == "Workshop" and stool.next == "Workshop" and stool.dollars == 75,
+		"Workshop quote did not match the actual reward"
+	)
+	assert(Economy.deliverParcel(profile, 1, 3), "Parcel did not pay")
+	local parcel = assert(Economy.lastDistrictReward(profile), "No parcel receipt")
+	assert(
+		parcel.id == "parcel:1" and parcel.next == "Moving" and parcel.xp == 10,
+		"First parcel did not lead to moving"
+	)
+	assert(Economy.completeMove(profile, 1, 4), "Move did not pay")
+	assert(Economy.deliverParcel(profile, 2, 5), "Second parcel did not pay")
+	assert(
+		assert(Economy.lastDistrictReward(profile), "No second parcel receipt").next == "Courier",
+		"Experienced courier got the first-parcel suggestion"
+	)
+	assert(Economy.repairDoor(profile, 1, 6), "Door did not pay")
+	assert(
+		Economy.purchase(profile, "buy-plant", "floor-plant-v1", "plant", 6),
+		"Purchase fixture failed"
+	)
+	assert(not Economy.repairDoor(profile, 1, 7), "Door accepted a replay")
+	local loaded = assert(Profile.decode(profile, 31), "Profile did not reload")
+	local door =
+		assert(Economy.lastDistrictReward(loaded), "Purchase hid the last district receipt")
+	assert(
+		door.id == "door:1" and door.dollars == 65 and door.xp == 15 and door.next == "Lamp",
+		"First repair result wrong after reload"
+	)
+	assert(Economy.repairLamp(loaded, 1, 8), "Lamp did not pay")
+	local lamp = assert(Economy.lastDistrictReward(loaded), "No lamp receipt")
+	assert(
+		lamp.kind == "Lamp" and lamp.next == "Lamp" and lamp.xp == 22,
+		"Latest receipt did not follow the new payment"
+	)
+end)
+
 print(string.format("%d economy tests passed", passed))

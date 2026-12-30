@@ -4,6 +4,7 @@ local FurnitureLayout = require("./FurnitureLayout")
 export type Pose = { x: number, z: number, rotationY: number }
 export type Product = {
 	id: string,
+	bay: { x: number, z: number }?,
 	dollars: number,
 	modelVersion: number,
 	width: number,
@@ -11,7 +12,50 @@ export type Product = {
 	height: number,
 }
 export type Owned = HomePlan.Item
+export type Finish = {
+	id: string,
+	surface: string,
+	rgb: { number },
+	locked: boolean,
+	selected: boolean,
+}
+export type Career = {
+	xp: number,
+	level: number,
+	toNext: number,
+	reputation: number,
+	paintingXP: number,
+	assemblyXP: number,
+	repairXP: number,
+	transportXP: number,
+	lastDistrict: {
+		id: string,
+		kind: string,
+		dollars: number,
+		xp: number,
+		next: string,
+	}?,
+	paint: number,
+	assembly: number,
+	assemblyKinds: number?,
+	door: number,
+	lamps: number?,
+	parcel: number,
+	move: number,
+	nook: boolean,
+	atelier: boolean?,
+}
 export type Snapshot = {
+	rental: {
+		price: number,
+		minutes: number,
+		remaining: number,
+		grace: number,
+		returned: boolean,
+		otherLayout: FurnitureLayout.Plan?,
+	}?,
+	career: Career?,
+	finishes: { Finish }?,
 	available: boolean,
 	dollars: number,
 	revision: number,

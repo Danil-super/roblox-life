@@ -31,7 +31,7 @@ for _, product in catalog do
 		baseCount += 1
 	end
 end
-assert(baseCount == 8 and finishCount == 6, "Missing furniture or finishes")
+assert(baseCount == 9 and finishCount == 6, "Missing furniture or finishes")
 local items: { Plan.Item } = {}
 for i, id in
 	{ "floor-plant-v1", "reading-chair-v1", "side-table-v1", "floor-lamp-v1", "bookcase-v1" }

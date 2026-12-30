@@ -6,7 +6,10 @@ local Contracts = require("./Domain/EconomyConfig")
 local Painting = require("./Domain/Painting")
 local Profile = require("./Domain/Profile")
 local View = {}
-export type API = { update: (Painting.State?, Profile.Job?, boolean) -> () }
+export type API = {
+	nook: (BasePart, string) -> (),
+	update: (Painting.State?, Profile.Job?, boolean) -> (),
+}
 type Layer = {
 	gui: SurfaceGui?,
 	cells: { Frame },
@@ -94,6 +97,9 @@ function View.attach(room: Model): API
 		layer.mask, layer.color, layer.columns, layer.rows = mask, color, columns, rows
 	end
 	return {
+		nook = function(wall: BasePart, mask: string)
+			draw(wall, mask, Color3.new(table.unpack(Config.palette.mint)), 12, 8)
+		end,
 		update = function(work: Painting.State?, job: Profile.Job?, available: boolean): ()
 			for wall in layers do
 				if room.Parent == nil or wall.Parent ~= room then

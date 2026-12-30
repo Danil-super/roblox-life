@@ -15,6 +15,7 @@ render = s[a:s.index('\n\tend\n\taction.Activated', a)]
 helper_start=s.index("\tlocal function preparationPending():")
 phase_helpers=s[helper_start:s.index("\n\tlocal function activate()",helper_start)]
 header = r'''
+local Goals=require("../src/shared/NavigationGoal")
 local Strings=require("../src/shared/Strings")
 local attrs={};local labels={Title={IsA=function()return true end},Hint={IsA=function()return true end}}
 local objective={IsA=function()return true end,FindFirstChild=function(_,name)return labels[name]end}

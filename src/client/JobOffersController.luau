@@ -33,8 +33,8 @@ function Controller.start(
 	local target: Flow.Target? = nil
 	local pendingOffer: Types.Offer? = nil
 	local disposed = false
-	local availableOnly = false
 	local listKey = ""
+	local availableOnly, highestPay = false, false
 	local ancestor = panel:FindFirstAncestorOfClass("ScreenGui")
 	local screen = if ancestor and ancestor:IsA("ScreenGui") then ancestor else nil
 	local root = Instance.new("Frame")
@@ -72,17 +72,18 @@ function Controller.start(
 	progressFill.Name, progressFill.Size = "Fill", UDim2.fromScale(0, 1)
 	progressFill.BackgroundColor3, progressFill.BorderSizePixel, progressFill.ZIndex, progressFill.Parent =
 		accent, 0, 11, progressTrack
-	local function filterButton(name: string, left: boolean): TextButton
+	local render: () -> ()
+	local function option(name: string, right: boolean): TextButton
 		local button = Instance.new("TextButton")
 		button.Name = name
-		button.Position = if left then UDim2.fromOffset(16, 72) else UDim2.new(0.5, 4, 0, 72)
-		button.Size = UDim2.new(0.5, -20, 0, 44)
-		button.TextColor3, button.TextSize, button.TextWrapped = paper, 13, true
-		button.Font, button.ZIndex, button.Parent = Enum.Font.GothamBold, 10, list
+		button.Position = if right then UDim2.new(0.5, 3, 0, 70) else UDim2.fromOffset(16, 70)
+		button.Size = UDim2.new(0.5, -19, 0, 44)
+		button.TextWrapped, button.TextSize, button.Font = true, 14, Enum.Font.GothamBold
+		button.TextColor3, button.ZIndex, button.Parent = paper, 10, list
 		return button
 	end
-	local allJobs = filterButton("AllJobs", true)
-	local availableJobs = filterButton("AvailableJobs", false)
+	local filter = option("AvailabilityFilter", false)
+	local sort = option("SortOrder", true)
 	local empty = label(list, "NoAvailableJobs", 124, 56, 14)
 	local title = label(details, "Title", 0, 40, 18)
 	local reward = label(details, "Reward", 44, 28, 16)
@@ -131,7 +132,6 @@ function Controller.start(
 		end
 		return nil
 	end
-	local render: () -> ()
 	render = function(): ()
 		local s = state
 		local visible = target ~= nil
@@ -181,22 +181,6 @@ function Controller.start(
 			else t("offerWaiting")
 		progressTrack.Visible = mastery.ready
 		progressFill.Size = UDim2.fromScale(mastery.fraction, 1)
-		allJobs.Visible, availableJobs.Visible = mastery.ready, mastery.ready
-		allJobs.Text = t("offerFilterAll")
-		availableJobs.Text = string.format(t("offerFilterAvailable"), mastery.openCount)
-		if availableOnly then
-			availableJobs.Text = "✓ " .. availableJobs.Text
-		else
-			allJobs.Text = "✓ " .. allJobs.Text
-		end
-		allJobs.BackgroundColor3 = if availableOnly then color(Theme.colors.surface) else accent
-		availableJobs.BackgroundColor3 = if availableOnly
-			then accent
-			else color(Theme.colors.surface)
-		allJobs.Active, availableJobs.Active =
-			mastery.ready and availableOnly, mastery.ready and not availableOnly
-		empty.Visible = mastery.ready and availableOnly and mastery.openCount == 0
-		empty.Text = t("offerNoAvailable")
 		if offer then
 			local bonus = offer.perfectBonus or 0
 			tip.Visible = bonus > 0
@@ -237,12 +221,17 @@ function Controller.start(
 					math.max(0, offer.requiredXP - experience)
 				)
 		end
+		local availableCount = 0
 		local key = language()
 			.. tostring(experience)
 			.. tostring(mastery.ready)
 			.. tostring(availableOnly)
+			.. tostring(highestPay)
 		if s and s.offers then
 			for _, o in s.offers do
+				if o.unlocked then
+					availableCount += 1
+				end
 				key ..= table.concat({
 					o.id,
 					o.titleKey,
@@ -256,6 +245,23 @@ function Controller.start(
 				}, "|")
 			end
 		end
+		local canBrowse = mastery.ready
+			and ready()
+			and panel.Visible
+			and visible
+			and list.Visible
+			and target == nil
+			and (screen == nil or screen.Enabled)
+		filter.Visible, sort.Visible = mastery.ready, mastery.ready
+		filter.Active, sort.Active = canBrowse, canBrowse
+		filter.Text = if availableOnly
+			then "✓ " .. string.format(t("offerFilterAvailable"), availableCount)
+			else t("offerFilterAll")
+		sort.Text = t(if highestPay then "offersByPay" else "offersByXP")
+		filter.BackgroundColor3 = if availableOnly then accent else color(Theme.colors.surface)
+		sort.BackgroundColor3 = if highestPay then accent else color(Theme.colors.surface)
+		empty.Visible = mastery.ready and availableOnly and availableCount == 0
+		empty.Text = t("offerNoAvailable")
 		if key == listKey then
 			return
 		end
@@ -264,19 +270,33 @@ function Controller.start(
 			if
 				child ~= xpLabel
 				and child ~= progressTrack
-				and child ~= allJobs
-				and child ~= availableJobs
+				and child ~= filter
+				and child ~= sort
 				and child ~= empty
 			then
 				child:Destroy()
 			end
 		end
 		local y = 124
-		local offers: { Types.Offer } = if s then s.offers or {} else {}
-		for _, o in offers do
-			if availableOnly and (not mastery.ready or not o.unlocked) then
-				continue
+		local offers: { Types.Offer } = {}
+		if s and s.offers then
+			for _, o in s.offers do
+				if not availableOnly or (mastery.ready and o.unlocked) then
+					table.insert(offers, o)
+				end
 			end
+		end
+		if highestPay then
+			table.sort(offers, function(a, b)
+				if a.reward ~= b.reward then
+					return a.reward > b.reward
+				end
+				return if a.requiredXP == b.requiredXP
+					then a.id < b.id
+					else a.requiredXP < b.requiredXP
+			end)
+		end
+		for _, o in offers do
 			local b = Instance.new("TextButton")
 			b.Name, b.Position, b.Size = o.id, UDim2.fromOffset(16, y), UDim2.new(1, -32, 0, 128)
 			y += 136
@@ -332,29 +352,30 @@ function Controller.start(
 		end
 		list.CanvasSize = UDim2.fromOffset(0, if empty.Visible then 188 else y)
 	end
-	local function setFilter(onlyAvailable: boolean): ()
-		if
-			disposed
-			or target
-			or not panel.Visible
-			or not root.Visible
-			or not list.Visible
-			or not allJobs.Visible
-			or (screen ~= nil and not screen.Enabled)
-			or availableOnly == onlyAvailable
-		then
-			return
-		end
-		availableOnly = onlyAvailable
-		list.CanvasPosition = Vector2.zero
-		render()
+	for _, button in { filter, sort } do
+		button.Activated:Connect(function()
+			if
+				disposed
+				or target
+				or not button.Active
+				or not button.Visible
+				or not ready()
+				or not panel.Visible
+				or not root.Visible
+				or not list.Visible
+				or (screen and not screen.Enabled)
+			then
+				return
+			end
+			if button == filter then
+				availableOnly = not availableOnly
+			else
+				highestPay = not highestPay
+			end
+			list.CanvasPosition = Vector2.zero
+			render()
+		end)
 	end
-	allJobs.Activated:Connect(function()
-		setFilter(false)
-	end)
-	availableJobs.Activated:Connect(function()
-		setFilter(true)
-	end)
 	confirm.Activated:Connect(function()
 		local offer = selectedOffer()
 		if

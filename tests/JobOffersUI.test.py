@@ -69,37 +69,57 @@ checks = r'''
 local api=Controller.start(panel,workBody,back,language,accept,ready)
 assert(#previews==1,"Offer details have no bounded plan renderer")
 local s=snapshot();api.render(s)
-local list=find("List")
-local all,available=find("AllJobs"),find("AvailableJobs")
-local staleCard=find("paint-rose-v1")
-assert(all.Size.Y>=44 and available.Size.Y>=44 and all.Position.Y==available.Position.Y)
-assert(not all.Active and available.Active and available.Text=="Available (1)")
-assert(staleCard:FindFirstChild("Scope").Text==Strings.text(lang,"offerStandard"))
-local duo=find("paint-duo-v1")
+local list,sort,filter=find("List"),find("SortOrder"),find("AvailabilityFilter")
+local function cards()
+ local rows={}
+ for _,v in list:GetChildren() do
+  if string.sub(v.Name,1,6)=="paint-" then table.insert(rows,v) end
+ end
+ table.sort(rows,function(a,b)return a.Position.Y<b.Position.Y end)
+ local ids={}
+ for _,v in rows do table.insert(ids,v.Name) end
+ return ids
+end
+assert(filter.Size.Y>=44 and sort.Size.Y>=44 and filter.Position.Y==sort.Position.Y,"Compact controls lost their tap targets")
+local rose,duo=find("paint-rose-v1"),find("paint-duo-v1")
+assert(rose:FindFirstChild("Scope").Text==Strings.text(lang,"offerStandard"))
 assert(duo:FindFirstChild("Scope").Text==Strings.text(lang,"offerAdvanced"))
 assert(duo:FindFirstChild("PaintSwatch1").BackgroundColor3[1]==Config.palette.mint[1])
 assert(duo:FindFirstChild("PaintSwatch2").BackgroundColor3[1]==Config.palette.rose[1])
-assert(not staleCard:FindFirstChild("PaintSwatch2"),"One wall displayed two paint samples")
-list.CanvasPosition=27;available.clicked()
-assert(list.CanvasPosition==0 and find("paint-tutorial-v1") and staleCard.Destroyed)
-assert(#requests==0 and not find("AcceptOffer").Visible and not available.Active and all.Active)
-staleCard.clicked();assert(not find("AcceptOffer").Visible,"Filtered-out card opened detail")
-local first=find("paint-tutorial-v1");list.CanvasPosition=14
-api.render(s);assert(list.CanvasPosition==14 and find("paint-tutorial-v1")==first,"Sync rebuilt the same filtered list")
-local earned=Profile.new(1);earned.progression.paintingXP=210
-s.offers,s.paintingXP=Jobs.offers(earned),earned.progression.paintingXP
-api.render(s)
-assert(list:FindFirstChild("paint-duo-v1") and not list:FindFirstChild("paint-atelier-v1"))
-screenGui.Enabled=false;all.clicked();assert(all.Active and available.Text=="✓ Available (4)")
-screenGui.Enabled=true
-find("paint-duo-v1").clicked();all.clicked();assert(api.back() and all.Active)
-lang="ru";api.render(s);assert(available.Text=="✓ Доступные (4)")
-all.clicked();assert(list:FindFirstChild("paint-atelier-v1") and not all.Active)
-s=snapshot();api.render(s)
+assert(not rose:FindFirstChild("PaintSwatch2"),"One wall displayed two paint samples")
+local oldLocked=find("paint-atelier-v1")
+local base=cards()
+assert(#base==6 and base[1]=="paint-tutorial-v1" and base[6]=="paint-atelier-v1")
+s.offers[1].perfectBonus=9999
+sort.clicked();assert(cards()[1]==base[6] and cards()[6]==base[1],"Conditional tip affected base pay sorting")
+assert(s.offers[1].id==base[1] and s.offers[6].id==base[6],"Sorting changed server snapshot")
+list.CanvasPosition=27;filter.clicked();oldLocked.clicked()
+assert(list.CanvasPosition==0 and filter.Text=="✓ Available (1)","Availability count or scroll reset missing")
+assert(#cards()==1 and cards()[1]==base[1] and not find("AcceptOffer").Visible,"Stale card opened a hidden offer")
+local player=Profile.new(1);player.progression.paintingXP=50
+s.offers,s.paintingXP=Jobs.offers(player),50;api.render(s)
+assert(#cards()==2 and cards()[1]=="paint-mint-v1","Newly unlocked offer missing")
+assert(filter.Text=="✓ Available (2)","Newly unlocked count not reflected")
+lang="ru";api.render(s);assert(filter.Text=="✓ Доступные (2)")
+lang="en";api.render(s)
+list.CanvasPosition=37;local kept=find("paint-mint-v1");api.render(s)
+assert(list.CanvasPosition==37 and kept==find("paint-mint-v1"),"Sync interrupted browsing")
+screenGui.Enabled=false;screenGui.enabledChanged();filter.clicked();sort.clicked()
+screenGui.Enabled=true;screenGui.enabledChanged()
+assert(#cards()==2 and cards()[1]=="paint-mint-v1","Disabled controls changed preferences")
+kept.clicked();filter.clicked();sort.clicked();assert(api.back() and #cards()==2 and cards()[1]=="paint-mint-v1","Details changed list preferences")
+filter.clicked()
+local samePay=s.offers[4].reward
+s.offers[3].reward=samePay
+api.render(s);local tied=cards()
+assert(table.find(tied,base[3])<table.find(tied,base[4]),"Equal pay did not follow skill order")
+sort.clicked();s=snapshot();api.render(s)
+assert(#requests==0 and #cards()==6 and cards()[1]==base[1],"Browsing sent an acceptance")
 for _,locale in {"en","ru"}do
  lang=locale;api.render(s);api.show(nil);find("paint-rose-v1").clicked()
+ assert(string.find(find("SurfaceSize").Text,Strings.text(lang,"offerStandard"),1,true),"Job details hid localized work scope")
  assert(find("PerfectTip").Visible and find("PerfectTip").Text==string.format(Strings.text(lang,"perfectTipOffer"),70),"Advanced offer lost potential tip")
- assert(find("Preparation").Text==Strings.text(lang,"offerScrapeAndProtect"))
+ assert(find("Preparation").Visible and find("Preparation").Text==Strings.text(lang,"offerScrapeAndProtect"),"Advanced offer hid scraping requirement")
  assert(#requests==0,"Viewing tip accepted a job")
  assert(api.back());find("paint-tutorial-v1").clicked();assert(not find("PerfectTip").Visible,"Starter advertised tip")
  assert(find("Preparation").Text==Strings.text(lang,"offerProtectFloor"))
@@ -151,4 +171,4 @@ with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as sc
     script.write(header + body + "\n" + checks)
     script.flush()
     subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
-print("PASS JobOffersUI: localized work scope, confirmed availability filter, explicit acceptance, retry and cleanup")
+print("PASS JobOffersUI: localized work scope, swatches, sorted/filterable list, explicit acceptance, retry and cleanup")

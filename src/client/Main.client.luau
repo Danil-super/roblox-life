@@ -6,8 +6,10 @@ local JobController = require("./JobController")
 local HomeController = require("./HomeController")
 local ModalControls = require("./ModalControls")
 local ProfileRecovery = require("./ProfileRecoveryController")
+local StoolPrompts = require("./StoolPrompts")
 local HomeLights = require("./HomeLightsController")
 local WorldSigns = require("./WorldSignsController")
+local StreetActivity = require("./StreetActivity")
 local PreparationPrompts = require("./PreparationPrompts")
 local Strings = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Strings"))
 local Layout = require(ReplicatedStorage.Shared.HudLayout)
@@ -111,14 +113,14 @@ local apps = Instance.new("ScrollingFrame")
 apps.Name = "Apps"
 apps.Position = UDim2.fromOffset(0, 104)
 apps.Size = UDim2.new(1, 0, 1, -184)
-apps.CanvasSize = UDim2.fromOffset(0, 456)
+apps.CanvasSize = UDim2.fromOffset(0, 560)
 apps.BackgroundTransparency = 1
 apps.BorderSizePixel = 0
 apps.ScrollBarThickness = 4
 apps.Parent = panel
 local description =
-	text(apps, "Description", UDim2.fromOffset(20, 372), UDim2.new(1, -40, 0, 38), 13)
-local status = text(apps, "Storage", UDim2.fromOffset(20, 414), UDim2.new(1, -40, 0, 36), 13)
+	text(apps, "Description", UDim2.fromOffset(20, 476), UDim2.new(1, -40, 0, 38), 13)
+local status = text(apps, "Storage", UDim2.fromOffset(20, 518), UDim2.new(1, -40, 0, 36), 13)
 status.TextColor3 = muted
 local returnButton = button(panel, "ReturnHome", UDim2.new(0, 20, 1, -72), UDim2.new(1, -40, 0, 52))
 local jobsButton = button(apps, "Jobs", UDim2.fromOffset(20, 0), UDim2.new(0.5, -24, 0, 44))
@@ -128,7 +130,9 @@ local furnitureButton =
 	button(apps, "Furniture", UDim2.new(0.5, 4, 0, 52), UDim2.new(0.5, -24, 0, 44))
 local roomButton = button(apps, "RoomPlan", UDim2.fromOffset(20, 104), UDim2.new(0.5, -24, 0, 44))
 button(apps, "WalkHome", UDim2.new(0.5, 4, 0, 104), UDim2.new(0.5, -24, 0, 44))
-local guideButton = button(apps, "Guide", UDim2.fromOffset(20, 156), UDim2.new(1, -40, 0, 44))
+local guideButton = button(apps, "Guide", UDim2.fromOffset(20, 156), UDim2.new(0.5, -24, 0, 44))
+guideButton.TextWrapped = true
+local careerButton = button(apps, "Career", UDim2.new(0.5, 4, 0, 156), UDim2.new(0.5, -24, 0, 44))
 local hintsButton = button(apps, "Hints", UDim2.fromOffset(20, 208), UDim2.new(1, -40, 0, 44))
 local effectsButton =
 	button(apps, "PaintEffects", UDim2.fromOffset(20, 260), UDim2.new(1, -40, 0, 44))
@@ -136,6 +140,9 @@ effectsButton.TextSize, effectsButton.TextWrapped = 14, true
 local effectsHint =
 	text(apps, "PaintEffectsHint", UDim2.fromOffset(20, 312), UDim2.new(1, -40, 0, 52), 13)
 effectsHint.TextColor3 = muted
+local visitButton = button(apps, "Visits", UDim2.fromOffset(20, 372), UDim2.new(0.5, -24, 0, 44))
+local giftButton = button(apps, "Gifts", UDim2.new(0.5, 4, 0, 372), UDim2.new(0.5, -24, 0, 44))
+local teamButton = button(apps, "Team", UDim2.fromOffset(20, 424), UDim2.new(1, -40, 0, 44))
 local openHousing: (string) -> () = function(_tab: string): () end
 local hideHousing: () -> () = function(): () end
 local travelGoal: () -> Goals.Goal? = function(): Goals.Goal?
@@ -177,23 +184,109 @@ end
 hideHousing = function(): ()
 	housing.hide()
 end
+local nookPanel = card("NookResultPanel", UDim2.fromScale(0.5, 0.5), UDim2.fromScale(1, 1))
+local hideTeam: () -> () = function() end
+local nookResult = require("./NookResultController").start(
+	nookPanel,
+	function(key: string): string
+		return Strings.text(language, key)
+	end,
+	text,
+	button,
+	function()
+		jobs.suspend()
+		housing.hide()
+		hideTeam()
+		panel.Visible = false
+	end
+)
 local toggleLanguage: () -> () = function(): () end
+local visitPanel = card("VisitPanel", UDim2.fromScale(0.5, 0.5), UDim2.new(1, -32, 1, -24))
+local visits = require("./VisitController").start(
+	visitPanel,
+	visitButton,
+	function(key: string)
+		return Strings.text(language, key)
+	end,
+	text,
+	button,
+	function()
+		jobs.suspend()
+		housing.hide()
+		nookResult.hide()
+		panel.Visible = false
+	end,
+	function()
+		panel.Visible = true
+	end
+)
+local giftPanel = card("GiftPanel", UDim2.fromScale(0.5, 0.5), UDim2.new(1, -32, 1, -24))
+local gifts = require("./GiftController").start(
+	giftPanel,
+	giftButton,
+	function(key: string)
+		return Strings.text(language, key)
+	end,
+	text,
+	button,
+	function()
+		jobs.suspend()
+		housing.hide()
+		nookResult.hide()
+		visits.hide()
+		panel.Visible = false
+	end,
+	function()
+		panel.Visible = true
+	end
+)
+local teamPanel = card("TeamPanel", UDim2.fromScale(0.5, 0.5), UDim2.new(1, -32, 1, -24))
+local teams = require("./TeamController").start(
+	teamPanel,
+	teamButton,
+	function(key: string)
+		return Strings.text(language, key)
+	end,
+	text,
+	button,
+	function()
+		jobs.suspend()
+		housing.hide()
+		nookResult.hide()
+		visits.hide()
+		gifts.hide()
+		panel.Visible = false
+	end,
+	function()
+		panel.Visible = true
+	end
+)
+hideTeam = teams.hide
 local recovery = ProfileRecovery.start(screen, function(): string
 	return language
 end, function()
 	jobs.suspend()
 	housing.hide()
+	nookResult.hide()
+	visits.hide()
+	gifts.hide()
+	teams.hide()
 	panel.Visible = false
 end, function()
 	toggleLanguage()
 end)
 ModalControls.start(screen)
+require("./CourierInput").start(screen)
+local renderStool = StoolPrompts.start(screen, function(): string
+	return language
+end)
 local homeLights = HomeLights.start(screen, function(): string
 	return language
 end)
 local worldSigns = WorldSigns.start(screen, function(): string
 	return language
 end)
+StreetActivity.start(screen)
 local preparationPrompts = PreparationPrompts.start(screen, function(): string
 	return language
 end)
@@ -213,6 +306,11 @@ furnitureButton.Activated:Connect(function()
 end)
 roomButton.Activated:Connect(function()
 	housing.show("Room")
+end)
+careerButton.Activated:Connect(function()
+	if panel.Visible and player:GetAttribute("ProfileStatus") == "Ready" then
+		housing.show("Career")
+	end
 end)
 guideButton.Activated:Connect(function()
 	housing.hide()
@@ -238,14 +336,19 @@ local function render(): ()
 	local function t(key: string): string
 		return Strings.text(language, key)
 	end
-	title.Text, heading.Text, private.Text = t("title"), t("room"), t("private")
+	title.Text, heading.Text, private.Text =
+		t("title"),
+		t("room"),
+		t(if player:GetAttribute("OnboardingStep") == "DONE" then "visitHomeRules" else "private")
 	balance.Text = if dollars ~= nil and (ready or state == "Saving")
 		then string.format("$%d", dollars.Value)
 		else "$—"
 	languageButton.Text = if language == "ru" then "EN" else "RU"
 	homeButton.Text, returnButton.Text = phoneCaption(), t("returnHome")
 	description.Text = if ready
-		then t("roomInfo")
+		then t(
+			if player:GetAttribute("OnboardingStep") == "DONE" then "kitLocation" else "roomInfo"
+		)
 		elseif state == "Error" then t("error")
 		else t("loading")
 	status.Text =
@@ -262,6 +365,7 @@ local function render(): ()
 	shopButton.Text, furnitureButton.Text = t("shopTitle"), t("furnitureApp")
 	roomButton.Text = t("roomPlan")
 	guideButton.Text = t("firstSteps")
+	careerButton.Text = t("careerTitle")
 	hintsButton.Text =
 		t(if screen:GetAttribute("ShowHints") == false then "showHints" else "hideHints")
 	effectsButton.Text = t(
@@ -273,10 +377,19 @@ local function render(): ()
 	housing.render()
 	recovery.render()
 	homeLights.render()
+	nookResult.render()
+	visits.render()
+	gifts.render()
+	teams.render()
+	renderStool()
 	worldSigns.render()
 	preparationPrompts.render()
 end
 local function togglePhone(): ()
+	if nookPanel.Visible then
+		nookResult.hide()
+		return
+	end
 	if
 		player:GetAttribute("ProfileStatus") ~= "Ready"
 		or recovery.isBlocking()
@@ -287,6 +400,9 @@ local function togglePhone(): ()
 	end
 	jobs.hide()
 	housing.hide()
+	visits.hide()
+	gifts.hide()
+	teams.hide()
 	panel.Visible = not panel.Visible
 end
 homeButton.Activated:Connect(togglePhone)
@@ -347,9 +463,14 @@ local function resize(): ()
 	place(objective, layout.objective)
 	local compactWallet = layout.wallet.h <= 64
 	title.Visible = not compactWallet
-	balance.Position = UDim2.fromOffset(14, if compactWallet then 8 else 28)
-	balance.Size = if compactWallet then UDim2.new(1, -28, 1, -16) else UDim2.new(1, -28, 0, 36)
-	balance.TextSize = if compactWallet then 24 else 28
+	balance.Position = if layout.compactStatus
+		then UDim2.fromOffset(8, 2)
+		else UDim2.fromOffset(14, if compactWallet then 8 else 28)
+	balance.Size = if layout.compactStatus
+		then UDim2.new(1, -16, 1, -4)
+		elseif compactWallet then UDim2.new(1, -28, 1, -16)
+		else UDim2.new(1, -28, 0, 36)
+	balance.TextSize = if layout.compactStatus then 14 elseif compactWallet then 24 else 28
 	local compactError = layout.compact
 		and not layout.minimal
 		and screen:GetAttribute("JobHintError") == true
@@ -365,17 +486,38 @@ local function resize(): ()
 	apps.Position = UDim2.fromOffset(0, if shortPhone then 64 else 104)
 	apps.Size = UDim2.new(1, 0, 1, if shortPhone then -144 else -184)
 	local action = objective:FindFirstChild("NextAction")
-	if action and action:IsA("GuiObject") then
+	if action and action:IsA("TextButton") then
+		local inset = if layout.compactStatus then 8 else 14
 		action.Visible = ready
-		action.Position =
-			UDim2.fromOffset(14, if layout.minimal then 8 elseif layout.compact then 48 else 92)
-		action.Size = UDim2.new(1, -28, 0, if layout.compact then Theme.touchTarget else 48)
+		action.Position = UDim2.fromOffset(
+			inset,
+			if layout.compactStatus
+				then 0
+				elseif layout.minimal then 8
+				elseif layout.compact then 48
+				else 92
+		)
+		action.Size = UDim2.new(1, -2 * inset, 0, if layout.compact then Theme.touchTarget else 48)
+		action.TextSize = if layout.compactStatus then 13 else 15
 	end
 	local routes: { [string]: Layout.Rect } = { JobNavigation = layout.navigation }
 	for name, rect in routes do
 		local gui = screen:FindFirstChild(name)
 		if gui and gui:IsA("GuiObject") then
 			place(gui, rect)
+		end
+	end
+	local reward = screen:FindFirstChild("DistrictReward")
+	if reward and reward:IsA("GuiObject") then
+		local y = layout.navigation.y + layout.navigation.h + Theme.gap
+		local bottom = if touch
+			then size.Y - Theme.touchTarget - Theme.margin
+			else layout.objective.y - Theme.gap
+		local fits = not layout.compactStatus and y + Theme.touchTarget <= bottom
+		reward.Position = UDim2.new(0.5, 0, 0, y)
+		reward:SetAttribute("Fits", fits)
+		if not fits then
+			reward.Visible = false
 		end
 	end
 end

@@ -41,14 +41,17 @@ local phases: { [string]: { line: string, action: string?, label: string?, gestu
 	Completed = { line = "residentThanks", gesture = "wave" },
 }
 local Dialogue = {}
-function Dialogue.describe(speakerKey: string, phase: string): Dialogue?
+function Dialogue.describe(speakerKey: string, phase: string, nook: boolean?): Dialogue?
 	local p = phases[phase]
 	if p == nil then
 		return nil
 	end
 	return {
 		speakerKey = speakerKey,
-		lineKey = p.line,
+		lineKey = if nook and phase == "Inspect"
+			then "nookWelcome"
+			elseif nook and phase == "Ready" then "nookReview"
+			else p.line,
 		action = p.action,
 		actionKey = p.label,
 		gesture = p.gesture,

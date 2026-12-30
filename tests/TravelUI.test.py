@@ -13,6 +13,7 @@ a = job.index('\tlocal function preparationPending(): boolean')
 b = job.index('\n\tinteraction = ', a)
 objective = job[a:b]
 header = r'''
+local Goals=require("../src/shared/NavigationGoal")
 local routeTarget=nil
 local status="Ready"
 local player={GetAttribute=function(_,key)if key=="ProfileStatus"then return status end return "DONE"end}

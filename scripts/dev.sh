@@ -26,10 +26,24 @@ case "${1:-check}" in
     done
     python3 tests/Desktop.test.py
     python3 tests/SeatReturn.test.py
+    python3 tests/VisitService.test.py
+    python3 tests/GiftService.test.py
+    python3 tests/TeamService.test.py
     python3 tests/HomePlannerUI.test.py
     python3 tests/InventoryUI.test.py
     python3 tests/ShopFinishesUI.test.py
     python3 tests/HomeLights.test.py
+    python3 tests/StoolService.test.py
+    python3 tests/CourierHandover.test.py
+    python3 tests/CourierMountHintUI.test.py
+    python3 tests/CourierInput.test.py
+    python3 tests/RoadDrive.test.py
+    python3 tests/DoorService.test.py
+    python3 tests/LampService.test.py
+    python3 tests/NookService.test.py
+    python3 tests/DistrictJobsUI.test.py
+    python3 tests/DistrictRewardUI.test.py
+    python3 tests/CareerCourierChoiceUI.test.py
     python3 tests/HomeLightsUI.test.py
     python3 tests/WorldSignsUI.test.py
     python3 tests/ProfileLifecycle.test.py
@@ -44,6 +58,7 @@ case "${1:-check}" in
     python3 tests/StudioLaunch.test.py
     python3 tests/BuildRecovery.test.py
     python3 tests/BuildLifecycle.test.py
+    python3 tests/RentalHomeService.test.py
     python3 tests/BuildGuidesUI.test.py
     python3 tests/PlacementUI.test.py
     python3 tests/BuildDrag.test.py
@@ -71,6 +86,7 @@ case "${1:-check}" in
     python3 tests/PaintEffectsUI.test.py
     python3 tests/WalkingRoute.test.py
     python3 tests/TravelUI.test.py
+    python3 tests/MapArrivalUI.test.py
     python3 tests/HomeRouteUI.test.py
     python3 tests/WalletDisplay.test.py
     python3 tests/ModalControls.test.py

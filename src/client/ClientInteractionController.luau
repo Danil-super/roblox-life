@@ -62,6 +62,7 @@ function Controller.start(
 		return b
 	end
 	local back, action = button("Close", 0), button("Action", 0.5)
+	local touchUp = button("TouchUp", 0)
 	local function t(key: string): string
 		return Strings.text(language(), key)
 	end
@@ -95,29 +96,77 @@ function Controller.start(
 				panel.Visible = true
 			end
 		end
-		local d = if s then Dialogue.describe(s.clientKey or "residentNina", s.phase) else nil
+		local d = if s
+			then Dialogue.describe(
+				s.clientKey or "residentNina",
+				s.phase,
+				s.contractId == "paint-nook-v1"
+			)
+			else nil
 		heading.Text = t(if d then d.speakerKey else "clientResident")
 		line.Text = t(if d then d.lineKey else "offerWaiting")
+		back.Text, action.Text =
+			t("closeClient"), t(if d and d.actionKey then d.actionKey else "roomGoalComplete")
+		action.Visible = d ~= nil and d.action ~= nil
+		action.Active = action.Visible and s ~= nil and s.available and s.canTalk == true
+		touchUp.Text = t("touchUpPaint")
+		touchUp.Visible = s ~= nil
+			and (s.phase == "Ready" or s.phase == "SurfaceReady")
+			and s.count < Config.columns * Config.rows
+		local rewardText = if s and s.contractId == "paint-nook-v1"
+			then t("nookPayment")
+			elseif s then string.format(t("residentReward"), s.reward)
+			else ""
+		if touchUp.Visible and s then
+			line.Text = string.format(t("touchUpGaps"), Config.columns * Config.rows - s.count)
+			local offers: { Types.Offer } = s.offers or {}
+			for _, offer in offers do
+				local tip = offer.perfectBonus or 0
+				if offer.id == s.contractId and offer.reward == s.reward and tip > 0 then
+					if s.surfaceTotal == 1 then
+						rewardText =
+							string.format(t("touchUpRewardChoice"), s.reward, s.reward + tip)
+					else
+						rewardText ..= "\n" .. string.format(t("perfectTipOffer"), tip)
+					end
+					break
+				end
+			end
+		end
 		details.Text = if s
 			then (if s.phase == "SurfaceReady"
 				then t("jobSurfaceReady")
 				else string.format(
 					t("contractMaterial"),
 					t(Config.colorKeys[s.requiredColorId or Config.colorId] or "warmWhite")
-				)) .. "\n" .. string.format(t("residentReward"), s.reward)
+				)) .. "\n" .. rewardText
 			else ""
-		back.Text, action.Text =
-			t("closeClient"), t(if d and d.actionKey then d.actionKey else "roomGoalComplete")
-		action.Visible = d ~= nil and d.action ~= nil
-		action.Active = action.Visible and s ~= nil and s.available and s.canTalk == true
-		back.Size = if action.Visible then UDim2.new(0.5, -24, 0, 44) else UDim2.new(1, -32, 0, 44)
+		touchUp.Active = touchUp.Visible and action.Active and s ~= nil and s.near
+		touchUp.AutoButtonColor = touchUp.Active
+		local share = if touchUp.Visible then 1 / 3 elseif action.Visible then 0.5 else 1
+		back.Size = UDim2.new(share, if action.Visible then -24 else -32, 0, 44)
+		action.Size, touchUp.Size = back.Size, back.Size
+		action.Position = UDim2.new(1 - share, 8, 1, -56)
+		touchUp.Position = UDim2.new(share, 12, 1, -56)
 	end
 	action.Activated:Connect(function()
 		local s = state
-		local d = if s then Dialogue.describe(s.clientKey or "residentNina", s.phase) else nil
+		local d = if s
+			then Dialogue.describe(
+				s.clientKey or "residentNina",
+				s.phase,
+				s.contractId == "paint-nook-v1"
+			)
+			else nil
 		if panel.Visible and action.Active and d and d.action then
 			hide()
 			act(d.action)
+		end
+	end)
+	touchUp.Activated:Connect(function()
+		if panel.Visible and touchUp.Visible and touchUp.Active then
+			hide()
+			act("touchUp")
 		end
 	end)
 	local shown = Prompts.PromptShown:Connect(function(prompt: ProximityPrompt)
@@ -197,7 +246,11 @@ function Controller.start(
 			end
 		end
 		local d = if s and panel.Visible
-			then Dialogue.describe(s.clientKey or "residentNina", s.phase)
+			then Dialogue.describe(
+				s.clientKey or "residentNina",
+				s.phase,
+				s.contractId == "paint-nook-v1"
+			)
 			else nil
 		local elapsed = os.clock() - started
 		local armX, armZ, headX, headY = 0, 0, 0, math.sin(os.clock() * 0.7) * 0.06

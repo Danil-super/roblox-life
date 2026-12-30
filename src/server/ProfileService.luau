@@ -7,6 +7,7 @@ local Profile = require("./Domain/Profile")
 local RoomRules = require("./Domain/RoomRules")
 local Storage = require("./Storage")
 local World = require("./World")
+local Rental = require("./Domain/Rental")
 local Recovery = require("./Domain/ProfileRecovery")
 local Diagnostics = require("./Diagnostics")
 export type API = {
@@ -24,15 +25,32 @@ type Context = {
 	lastHomeRequest: number,
 	dollars: IntValue?,
 	spawnRequested: boolean,
-	spawning: boolean,
+	spawnStartedAt: number?,
 	nextSpawnAt: number,
 	failure: string?,
 	lastRetry: number,
 	trace: string,
 	diagnostic: Diagnostics.State?,
+	rentalRemaining: number,
+	rentalElapsed: number,
+	rentalSampleAt: number,
+	rentalPlaying: boolean,
 }
 local Service = {}
 local LEASE_SECONDS, HEARTBEAT_SECONDS = 120, 30
+local AVATAR_DELAY_SECONDS = 12
+
+local function characterReady(player: Player): boolean
+	local character = player.Character
+	local humanoid = if character then character:FindFirstChildOfClass("Humanoid") else nil
+	local root = if character then character:FindFirstChild("HumanoidRootPart") else nil
+	return character ~= nil
+		and character:IsDescendantOf(workspace)
+		and humanoid ~= nil
+		and humanoid.Health > 0
+		and root ~= nil
+		and root:IsA("BasePart")
+end
 
 function Service.start(): API
 	Players.CharacterAutoLoads = false
@@ -90,6 +108,12 @@ function Service.start(): API
 		if profile == nil then
 			return
 		end
+		local lease = profile.housing.lease
+		local remaining = if lease then lease.remaining else 0
+		if remaining == 0 or remaining > context.rentalRemaining then
+			context.rentalElapsed, context.rentalPlaying = 0, false
+		end
+		context.rentalRemaining = remaining
 		context.diagnostic = Diagnostics.observe(context.trace, context.diagnostic, profile)
 		local dollars: IntValue = context.dollars or Instance.new("IntValue")
 		if context.dollars == nil then
@@ -127,9 +151,30 @@ function Service.start(): API
 		return false, reason
 	end
 
+	local function checkpoint(context: Context): (boolean, string?)
+		local seconds = math.min(math.floor(context.rentalElapsed), context.rentalRemaining)
+		if seconds == 0 then
+			return context.session.renew()
+		end
+		context.rentalElapsed -= seconds
+		return context.session.transact(function(profile)
+			return Rental.consume(profile, seconds)
+		end)
+	end
+
 	local function release(player: Player, context: Context): ()
 		context.busy = true
 		recover(context.session)
+		if
+			context.session.status() == "Ready"
+			and context.rentalRemaining > 0
+			and context.rentalElapsed >= 1
+		then
+			-- Resolve the same pending transaction before releasing the profile lease.
+			if not checkpoint(context) then
+				recover(context.session)
+			end
+		end
 		if context.session.status() == "Ready" then
 			local ok, reason = context.session.close()
 			if not ok and context.session.status() == "Uncertain" then
@@ -169,7 +214,7 @@ function Service.start(): API
 		if
 			context.closing
 			or context.busy
-			or context.spawning
+			or context.spawnStartedAt ~= nil
 			or not context.spawnRequested
 			or context.home == nil
 			or os.clock() < context.nextSpawnAt
@@ -179,14 +224,35 @@ function Service.start(): API
 		then
 			return
 		end
-		context.spawning, context.spawnRequested = true, false
+		local started = os.clock()
+		context.spawnStartedAt, context.spawnRequested = started, false
+		if context.failure == "CharacterLoad" then
+			publish(player, context)
+		end
+		task.delay(AVATAR_DELAY_SECONDS, function()
+			if
+				contexts[player] == context
+				and not context.closing
+				and player.Parent == Players
+				and context.spawnStartedAt == started
+				and not characterReady(player)
+			then
+				player:SetAttribute("AvatarLoadDelayed", true)
+			end
+		end)
 		local ok = pcall(function(): ()
 			player:LoadCharacterAsync()
 		end)
-		context.spawning = false
-		if not ok and player.Parent == Players then
+		context.spawnStartedAt = nil
+		if contexts[player] ~= context or context.closing or player.Parent ~= Players then
+			return
+		end
+		player:SetAttribute("AvatarLoadDelayed", nil)
+		if not ok then
 			context.spawnRequested, context.nextSpawnAt = true, os.clock() + 3
-			fail(player, context, "CharacterLoad", "spawn")
+			if context.session.read() ~= nil then
+				fail(player, context, "CharacterLoad", "spawn")
+			end
 		end
 	end
 
@@ -255,12 +321,16 @@ function Service.start(): API
 			lastHomeRequest = -math.huge,
 			dollars = nil,
 			spawnRequested = true,
-			spawning = false,
+			spawnStartedAt = nil,
 			nextSpawnAt = 0,
 			failure = nil,
 			lastRetry = -math.huge,
 			trace = HttpService:GenerateGUID(false),
 			diagnostic = nil,
+			rentalRemaining = 0,
+			rentalElapsed = 0,
+			rentalSampleAt = os.clock(),
+			rentalPlaying = false,
 		}
 		contexts[player] = context
 		player.CharacterAdded:Connect(function(character: Model)
@@ -269,6 +339,9 @@ function Service.start(): API
 				return
 			end
 			humanoid.Died:Once(function()
+				if player.Character == character then
+					World.forgetVisit(player.UserId)
+				end
 				task.delay(Players.RespawnTime, function(): ()
 					if player.Character ~= character or context.closing then
 						return
@@ -310,10 +383,19 @@ function Service.start(): API
 		if type(action) ~= "string" then
 			return
 		end
+		local context = contexts[player]
 		if action == "exit" then
+			local status = player:GetAttribute("ProfileStatus")
+			local started = if context and not context.closing then context.spawnStartedAt else nil
 			if
-				player:GetAttribute("ProfileStatus") == "Error"
-				or player:GetAttribute("ProfileStatus") == "Loading"
+				status == "Error"
+				or status == "Loading"
+				or (
+					status == "Ready"
+					and started ~= nil
+					and os.clock() - started >= AVATAR_DELAY_SECONDS
+					and not characterReady(player)
+				)
 			then
 				player:Kick(
 					"Session closed safely. Please rejoin. / Сессия закрыта. Можно зайти снова."
@@ -321,7 +403,6 @@ function Service.start(): API
 			end
 			return
 		end
-		local context = contexts[player]
 		if
 			action ~= "retry"
 			or context == nil
@@ -396,7 +477,7 @@ function Service.start(): API
 					if context.session.status() == "Uncertain" then
 						saved, reason = recover(context.session)
 					else
-						saved, reason = context.session.renew()
+						saved, reason = checkpoint(context)
 						if not saved and context.session.status() == "Uncertain" then
 							saved, reason = recover(context.session)
 						end
@@ -420,10 +501,24 @@ function Service.start(): API
 				if context.closing then
 					continue
 				end
-				if context.spawnRequested and not context.spawning then
+				if context.spawnRequested and context.spawnStartedAt == nil then
 					task.spawn(spawnCharacter, player, context)
 				end
 				local character = player.Character
+				local humanoid = if character
+					then character:FindFirstChildOfClass("Humanoid")
+					else nil
+				local playing = context.rentalRemaining > 0
+					and not context.busy
+					and player.Parent == Players
+					and player:GetAttribute("ProfileStatus") == "Ready"
+					and humanoid ~= nil
+					and humanoid.Health > 0
+				local now = os.clock()
+				if playing and context.rentalPlaying then
+					context.rentalElapsed += math.min(now - context.rentalSampleAt, 1)
+				end
+				context.rentalSampleAt, context.rentalPlaying = now, playing
 				local root = if character ~= nil
 					then character:FindFirstChild("HumanoidRootPart")
 					else nil
@@ -431,6 +526,11 @@ function Service.start(): API
 					continue
 				end
 				local home = context.home
+				if humanoid and humanoid.Health > 0 then
+					World.updateVisit(root.Position, player.UserId)
+				else
+					World.forgetVisit(player.UserId)
+				end
 				if home ~= nil and World.isPrivateIntrusion(root.Position, player.UserId) then
 					World.returnHome(player, home)
 				end

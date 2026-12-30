@@ -13,9 +13,14 @@ b=source.index('\n\tlocal function thumbnail',a)
 guard=source[a:b]
 header='''
 local navigate,earn
+local Finishes=require("../src/shared/FurnitureFinishes")
+local shopSelection={}
 local RoomPlanner={start=function(_,_,fn,work)navigate=fn;earn=work;return {} end}
 local planner,screen,language={},{},function()return "en"end
-local state={available=true,items={{id="chair",catalogId="reading-chair-v1"}}}
+local state={available=true,
+ items={{id="chair",catalogId="reading-chair-v1"},{id="coral-plant",catalogId="floor-plant-coral-v1"}},
+ catalog={{id="floor-plant-v1"},{id="floor-plant-coral-v1"}}}
+
 local focus,shown,renders=nil,nil,0
 local status="Ready"
 local player={GetAttribute=function()return status end}
@@ -35,6 +40,14 @@ navigate("reading-chair-v1",nil)
 assert(shown=="Shop" and focus.id=="reading-chair-v1","Unowned target did not focus shop")
 navigate("reading-chair-v1","chair")
 assert(shown=="Furniture" and focus.id=="chair","Owned target did not focus inventory")
+navigate("floor-plant-v1","coral-plant")
+assert(shown=="Furniture" and focus.id=="coral-plant","Owned finish lost its exact inventory instance")
+navigate("floor-plant-coral-v1",nil)
+assert(shown=="Shop" and focus.id=="floor-plant-v1" and shopSelection[focus.id]=="floor-plant-coral-v1",
+ "Available finish did not focus its base card and exact SKU")
+navigate("floor-plant-lagoon-v1",nil)
+assert(shopSelection[focus.id]=="floor-plant-coral-v1","Unavailable finish overwrote the available SKU")
+
 navigate("bookcase-v1","chair")
 assert(shown=="Shop" and focus.id=="bookcase-v1","Mismatched item redirected to another product")
 state.available=false;local before=renders

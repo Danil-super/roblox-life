@@ -50,13 +50,17 @@ function Mastery.evaluate(
 		end
 		ids[o.id] = true
 	end
-	p.ready, p.xp, p.total = true, xp, #offers
+	p.ready, p.xp = true, xp
 	p.wide = xp >= Config.wideRollerXP
 	local before = if integer(gained) and gained ~= nil and gained <= xp then xp - gained else nil
 	p.wideJustUnlocked = before ~= nil and before < Config.wideRollerXP and p.wide
 	local nextOffer: Offer? = nil
 	local recommended: Offer? = nil
 	for _, o in offers do
+		if o.rotating then
+			continue
+		end
+		p.total += 1
 		if o.unlocked then
 			p.openCount += 1
 			if
@@ -94,7 +98,7 @@ function Mastery.evaluate(
 		p.needed = nextOffer.requiredXP - xp
 		local previous = 0
 		for _, o in offers do
-			if o.requiredXP < nextOffer.requiredXP then
+			if not o.rotating and o.requiredXP < nextOffer.requiredXP then
 				previous = math.max(previous, o.requiredXP)
 			end
 		end

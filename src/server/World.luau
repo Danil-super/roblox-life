@@ -1,10 +1,20 @@
 --!strict
 local ServerStorage = game:GetService("ServerStorage")
 local Rules = require("./Domain/RoomRules")
+local Access = require("./Domain/RoomAccess")
 local Scenery = require("./NeighborhoodScenery")
-export type Home = { model: Model, origin: Vector3, spawn: SpawnLocation, ownerId: number }
+export type Home = {
+	model: Model,
+	origin: Vector3,
+	spawn: SpawnLocation,
+	ownerId: number,
+	acceptsVisits: boolean,
+}
 local World = {}
 local rooms: { [Model]: Home } = {}
+local visits: { [number]: Home } = {}
+local ended = Instance.new("BindableEvent")
+World.visitEnded = ended.Event
 
 local function cloneRoom(
 	player: Player,
@@ -42,7 +52,13 @@ local function cloneRoom(
 	modifier.Parent = volume
 	volume.Parent = model
 	model.Parent = workspace:WaitForChild("Homes")
-	local home: Home = { model = model, origin = origin, spawn = spawn, ownerId = player.UserId }
+	local home: Home = {
+		model = model,
+		origin = origin,
+		spawn = spawn,
+		ownerId = player.UserId,
+		acceptsVisits = templateName == "StarterDormTemplate_v1",
+	}
 	rooms[model] = home
 	return home
 end
@@ -68,7 +84,7 @@ function World.createWorkplace(player: Player, home: Home): Home
 	return room
 end
 
-function World.returnHome(player: Player, home: Home): boolean
+function World.moveCharacter(player: Player, destination: CFrame): boolean
 	local character = player.Character
 	if character == nil or not character:IsDescendantOf(workspace) then
 		return false
@@ -93,7 +109,7 @@ function World.returnHome(player: Player, home: Home): boolean
 		root:SetNetworkOwner(nil)
 		releasedRoot = root
 	end
-	character:PivotTo(home.spawn.CFrame + Vector3.new(0, 3, 0))
+	character:PivotTo(destination)
 	local root = releasedRoot
 	if root then
 		task.delay(1, function()
@@ -109,9 +125,80 @@ function World.returnHome(player: Player, home: Home): boolean
 	return true
 end
 
-function World.isIntruding(position: Vector3, home: Home, visitorId: number): boolean
+function World.guestHome(userId: number): Home?
+	return visits[userId]
+end
+
+function World.guestIds(home: Home): { number }
+	local guests: { number } = {}
+	for userId, room in visits do
+		if room == home then
+			table.insert(guests, userId)
+		end
+	end
+	return guests
+end
+
+function World.forgetVisit(userId: number)
+	local home = visits[userId]
+	if home then
+		visits[userId] = nil
+		ended:Fire(userId, home.ownerId)
+	end
+end
+
+function World.visit(player: Player, home: Home): boolean
+	if
+		home.ownerId == player.UserId
+		or visits[player.UserId]
+		or not home.acceptsVisits
+		or rooms[home.model] ~= home
+		or not home.model.Parent
+		or #World.guestIds(home) >= Access.capacity
+	then
+		return false
+	end
+	-- Keep the guest inside the entrance and away from the owner's respawn and furniture.
+	if not World.moveCharacter(player, CFrame.new(home.origin + Vector3.new(0, 3, 9.5))) then
+		return false
+	end
+	visits[player.UserId] = home
+	return true
+end
+
+function World.exitVisit(player: Player): boolean
+	local home = World.guestHome(player.UserId)
+	if not home then
+		return false
+	end
+	local moved = World.moveCharacter(player, CFrame.new(home.origin + Vector3.new(0, 3, 16)))
+	World.forgetVisit(player.UserId)
+	return moved
+end
+
+function World.returnHome(player: Player, home: Home): boolean
+	if not World.moveCharacter(player, home.spawn.CFrame + Vector3.new(0, 3, 0)) then
+		return false
+	end
+	World.forgetVisit(player.UserId)
+	return true
+end
+
+local function inside(position: Vector3, home: Home): boolean
 	local relative = position - home.origin
 	return Rules.contains(relative.X, relative.Y, relative.Z)
+end
+
+function World.updateVisit(position: Vector3, guestId: number)
+	local home = visits[guestId]
+	if home and (not home.model.Parent or not inside(position, home)) then
+		World.forgetVisit(guestId)
+	end
+end
+
+function World.isIntruding(position: Vector3, home: Home, visitorId: number): boolean
+	return inside(position, home)
+		and visits[visitorId] ~= home
 		and not Rules.mayEnter(home.ownerId, visitorId)
 end
 

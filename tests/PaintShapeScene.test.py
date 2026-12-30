@@ -7,7 +7,7 @@ ROOT=Path(__file__).resolve().parents[1]
 context={'__file__':str(ROOT/'tests/PaintWorksite.test.py')}
 exec((ROOT/'tests/PaintWorksite.test.py').read_text().split("checks=r'''")[0],context)
 checks=r'''
-local templates={"paint-tutorial-v1","paint-mint-v1","paint-rose-v1","paint-duo-v1","paint-sunroom-v1","paint-atelier-v1"}
+local templates={"paint-tutorial-v1","paint-mint-v1","paint-rose-v1","paint-duo-v1","paint-sunroom-v1","paint-atelier-v1","paint-nook-v1"}
 for index,id in templates do
  local room,cloth,frame=fixture(64+index*128)
  local sizes=Geometry.layout(id);local secondary=#sizes==2
@@ -35,7 +35,7 @@ for index,id in templates do
    local v=localPoint(frame,part.CFrame*CFrame.new(x*part.Size.X/2,y*part.Size.Y/2,z*part.Size.Z/2))
    assert(math.abs(v[1])<15.5 and math.abs(v[3])<11.6 and v[2]>=-.001 and v[2]<9.8,"Variant preparation outside room: "..id.." / "..part.Name)
    if part.Name:find("Tray")or part.Name:find("Bucket")or part.Name:find("ClothFold")then
-    assert(math.abs(v[1])<=cloth.Size.X/2+.001 and v[3]>=-11 and v[3]<=-6,"Props outside protection: "..id.." / "..part.Name)
+    assert(math.abs(v[1]-localPoint(frame,cloth.CFrame)[1])<=cloth.Size.X/2+.001 and v[3]>=-11 and v[3]<=-6,"Props outside protection: "..id.." / "..part.Name)
    end
   end end end
  end
@@ -45,7 +45,7 @@ for index,id in templates do
  assert(wall.Color=="completed"and not room:FindFirstChild("PaintableWallB"),"Geometry reset result colour/retained B")
  room:Destroy()
 end
-print("PASS PaintShapeScene: six actual rotated layouts/cloth/tape/bounds, same 24/33 Parts, cache, colour preservation, cleanup and single/duo switch")
+print("PASS PaintShapeScene: ordinary and nook rotated layouts/cloth/tape/bounds, same 24/33 Parts, cache, colour preservation, cleanup and single/duo switch")
 '''
 with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as f:
  f.write(context['header']+context['s']+checks);f.flush()

@@ -9,6 +9,7 @@ a=s.index('\tlocal function send(');b=s.index('\n\ttalk = function(',a);send=s[a
 header=r'''
 local Profile=require("../src/server/Domain/Profile")
 local Jobs=require("../src/server/Domain/Jobs")
+local Economy=require("../src/server/Domain/Economy")
 local EconomyConfig=require("../src/server/Domain/EconomyConfig")
 local Painting=require("../src/server/Domain/Painting")
 local Config=require("../src/shared/PaintConfig")
@@ -38,11 +39,16 @@ assert(not Painting.step(work,"prepare",nil,2,false));send(player,ctx,"TooFar")
 assert(calls[#calls][1]=="Prepare"and snapshots[#snapshots].error=="TooFar","Denied preparation advanced visuals")
 assert(Painting.step(work,"prepare",nil,3,true));send(player,ctx,nil)
 assert(calls[#calls][1]=="ChooseMaterial"and calls[#calls][2]=="mint")
+assert(not snapshots[#snapshots].proRoller,"Roller offered before onboarding")
+data.onboarding={step="DONE",completed=true}
+send(player,ctx,nil)
+local quote=snapshots[#snapshots].proRoller
+assert(quote and quote.buy==360 and quote.rent==45 and not quote.access and quote.dollars==0,"Incorrect authoritative roller quote")
 assert(not Painting.step(work,"choose","rose",4,true));send(player,ctx,"Color")
 assert(calls[#calls][1]=="ChooseMaterial"and calls[#calls][2]=="mint","Client color overwrote confirmed materials")
 ctx.saving=true;send(player,ctx,nil);assert(not calls[#calls][3]and not snapshots[#snapshots].available,"Busy profile kept site active")
 ctx.saving=false;assert(Painting.step(work,"choose","mint",5,true));send(player,ctx,nil)
-assert(calls[#calls][1]=="Painting"and calls[#calls][3])
+assert(calls[#calls][1]=="Painting"and calls[#calls][3] and not snapshots[#snapshots].proRoller)
 work.phase="Ready";work.count=96;for i=1,96 do work.cells[i]=true end
 send(player,ctx,nil);assert(calls[#calls][1]=="SurfaceReady"and snapshots[#snapshots].phase=="SurfaceReady")
 assert(Painting.nextSurface(work,"second",30));send(player,ctx,nil)

@@ -21,6 +21,28 @@ local function label(parent: Instance, name: string, size: UDim2): TextLabel
 	l.Parent = parent
 	return l
 end
+local function distanceText(
+	t: (string) -> string,
+	near: boolean,
+	remaining: number?,
+	status: string,
+	shortAddress: number?
+): string
+	if shortAddress then
+		if remaining and not near then
+			return string.format(
+				t("routeCompactAddressDistance"),
+				shortAddress,
+				math.ceil(remaining)
+			)
+		end
+		return "№" .. shortAddress .. (if near then " · " .. t("arrived") else "")
+	end
+	return if near
+		then t("arrived")
+		elseif remaining then string.format(t("routeDistance"), math.ceil(remaining))
+		else t(if status == "Finding" then "routeFinding" else "routeUnavailable")
+end
 function Navigation.start(screen: ScreenGui, activate: () -> ())
 	local route = WalkingRoute.start(game:GetService("Players").LocalPlayer.UserId)
 	local waypoint = Instance.new("Part")
@@ -49,6 +71,8 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 	arrow.AnchorPoint = Vector2.new(0.5, 0.5)
 	arrow.Position, arrow.Size = UDim2.fromScale(0.5, 0.5), UDim2.fromOffset(36, 36)
 	arrow.BackgroundTransparency, arrow.Parent = 1, disc
+	local arrowScale = Instance.new("UIScale")
+	arrowScale.Parent = arrow
 	for _, part in
 		{
 			{ x = 18, y = 20, w = 6, h = 24, angle = 0 },
@@ -68,6 +92,19 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 	destination.Position, destination.TextXAlignment =
 		UDim2.fromOffset(64, 32), Enum.TextXAlignment.Left
 	destination.TextSize = 13
+	local short = false
+	local function resizeChip(): ()
+		short = chip.AbsoluteSize.Y < 44
+		disc.Position = UDim2.fromOffset(if short then 4 else 8, if short then 4 else 8)
+		disc.Size = UDim2.fromOffset(if short then 16 else 48, if short then 16 else 48)
+		arrowScale.Scale = if short then 0.4 else 1
+		distance.Position = if short then UDim2.fromOffset(24, 0) else UDim2.fromOffset(64, 4)
+		distance.Size = if short then UDim2.new(1, -28, 1, 0) else UDim2.fromOffset(170, 28)
+		distance.TextSize, distance.TextWrapped = if short then 13 else 15, not short
+		destination.Visible = not short
+	end
+	chip:GetPropertyChangedSignal("AbsoluteSize"):Connect(resizeChip)
+	resizeChip()
 	local marker = Instance.new("BillboardGui")
 	marker.Name = "WorkWallMarker"
 	marker.Size, marker.StudsOffsetWorldSpace = UDim2.fromOffset(204, 54), Vector3.new(0, 5.5, 0)
@@ -86,8 +123,14 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 	action.Parent = objective
 	round(action)
 	action.Activated:Connect(activate)
+	local road: { Vector3 } = {}
 	return {
-		route = route.points,
+		route = function(): ({ Vector3 }, number)
+			if road[1] then
+				return road, 1
+			end
+			return route.points()
+		end,
 		render = function(actionText: string, available: boolean): ()
 			action.Text, action.Active, action.AutoButtonColor = actionText, available, available
 			action.BackgroundTransparency = if available then 0 else 0.5
@@ -109,6 +152,7 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 				and humanoid.Health > 0
 			chip.Visible, marker.Enabled, waypoint.Transparency = visible, false, 1
 			marker.Adornee = waypoint
+			table.clear(road)
 			if not visible or s == nil or root == nil then
 				route.clear()
 				return
@@ -119,30 +163,37 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 			local nextPoint: Vector3? = nil
 			local remaining: number? = nil
 			local status = "Ready"
-			if near then
+			if s.actionKey == "courierPedal" or s.actionKey == "moveRide" then
+				route.clear()
+				road[1] = goal
+				nextPoint, remaining = goal, (goal - root.Position).Magnitude
+			elseif near then
 				route.clear()
 			else
 				nextPoint, remaining, status = route.update(root.Position, goal, s.key, os.clock())
 			end
 			arrow.Visible = near or nextPoint ~= nil
-			distance.Text = if near
-				then t("arrived")
-				elseif remaining then string.format(t("routeDistance"), math.ceil(remaining))
-				else t(if status == "Finding" then "routeFinding" else "routeUnavailable")
+			distance.Text =
+				distanceText(t, near, remaining, status, if short then s.address else nil)
 			local nameKey = s.labelKey
+			local suffix = if s.address then " №" .. s.address else ""
 			destination.Text = if near
-				then t(nameKey)
+				then t(nameKey) .. suffix
+				elseif road[1] then t(nameKey) .. suffix
 				elseif nextPoint then t("followPath")
 				else t("openMap")
 			if near then
 				if target then
 					marker.Adornee, marker.Enabled = target, true
 				end
-				badge.Text = t(nameKey) .. "\n" .. t(s.actionKey or "useActionBelow")
+				badge.Text = t(nameKey) .. suffix .. "\n" .. t(s.actionKey or "useActionBelow")
 			elseif nextPoint then
 				waypoint.Position, waypoint.Transparency = nextPoint + Vector3.new(0, 0.15, 0), 0.1
 				marker.Adornee, marker.Enabled = waypoint, true
-				badge.Text = t("followPath") .. "\n" .. t(s.areaKey)
+				badge.Text = t(if road[1] then s.actionKey or "followPath" else "followPath")
+					.. "\n"
+					.. t(s.areaKey)
+					.. suffix
 			end
 			local delta = (nextPoint or goal) - root.Position
 			local camera = workspace.CurrentCamera
