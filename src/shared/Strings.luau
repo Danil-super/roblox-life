@@ -1406,6 +1406,14 @@ ru["districtWorkshopAbandonWarning"] =
 en["districtWorkshopAbandonPending"] = "Waiting for the server to confirm the reset."
 ru["districtWorkshopAbandonPending"] =
 	"Ждём подтверждения сброса от сервера."
+en["districtCourierAbandon"] = "Abandon delivery"
+ru["districtCourierAbandon"] = "Отказаться от доставки"
+en["districtCourierAbandonWarning"] = "Return the parcel. No pay or penalty."
+ru["districtCourierAbandonWarning"] =
+	"Посылка вернётся в выдачу. Без выплаты и штрафа."
+en["districtCourierAbandonPending"] = "Waiting for the server to confirm the reset."
+ru["districtCourierAbandonPending"] =
+	"Ждём подтверждения сброса от сервера."
 en["kitSelectTool"] = "Choose the tool from the plan"
 ru["kitSelectTool"] = "Выбери инструмент по схеме"
 en["kitSelectPart"] = "Match the part to the diagram"

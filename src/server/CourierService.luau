@@ -1,5 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local Http = game:GetService("HttpService")
 local RoadDrive = require("./RoadDrive")
 local Profiles = require("./ProfileService")
 local Economy = require("./Domain/Economy")
@@ -10,6 +12,9 @@ local Move = require("./Domain/MovingJob")
 local Plans = require("./Domain/DistrictPlan")
 local Service = {}
 function Service.start(profiles: Profiles.API)
+	local remote = RS:WaitForChild("DistrictJobCommand")
+	assert(remote:IsA("RemoteEvent"), "District job command missing")
+	local abandon: { [Player]: (string) -> () } = {}
 	local function attachRoute(owner: Player, moving: boolean)
 		local kind = if moving then "Moving" else "Courier"
 		local home = profiles.home(owner)
@@ -92,6 +97,7 @@ function Service.start(profiles: Profiles.API)
 			return (if moving then p.movesCompleted else p.parcelsDelivered) or 0
 		end
 		local phase = "Offer"
+		local attempt: string? = nil
 		local sequence, epoch = count(profile), 0
 		local parcel: Model? = nil
 		local driven, busy = false, false
@@ -242,6 +248,7 @@ function Service.start(profiles: Profiles.API)
 					actor ~= owner
 					or busy
 					or stamp ~= epoch
+					or (not moving and actor:GetAttribute("ProfileStatus") ~= "Ready")
 					or heldBy ~= actor.Character
 					or os.clock() - heldAt < 0.17
 					or os.clock() - heldAt > 3
@@ -277,6 +284,7 @@ function Service.start(profiles: Profiles.API)
 				or not ownSeat:IsA("VehicleSeat")
 				or ownSeat:GetAttribute("CourierOwner") ~= owner.UserId
 				or ownSeat.Occupant
+				or (not moving and ownSeat:FindFirstChild("ParcelTravel") ~= nil)
 				or not ownRack
 				or not ownRack:IsA("BasePart")
 			then
@@ -308,6 +316,12 @@ function Service.start(profiles: Profiles.API)
 			end
 			table.clear(prompts)
 			folder:SetAttribute("Phase", phase)
+			if not moving then
+				folder:SetAttribute(
+					"CancelToken",
+					if phase == "Offer" or phase == "Paid" then nil else attempt
+				)
+			end
 			if trip then
 				seat:SetAttribute(
 					"ParcelInHands",
@@ -375,6 +389,9 @@ function Service.start(profiles: Profiles.API)
 						fleetSeat.CFrame = start
 					end
 					sequence = count(current) + 1
+					if not moving then
+						attempt = Http:GenerateGUID(false)
+					end
 					sideways, blocked = false, false
 					packingHint = "courierCeramicHint"
 					folder:SetAttribute("TooSmall", nil)
@@ -613,17 +630,23 @@ function Service.start(profiles: Profiles.API)
 							return
 						end
 						local character = owner.Character
+						local submitting = attempt
+						local submittedOrder = sequence
+						if not moving and not submitting then
+							return
+						end
 						local function valid(): boolean
 							return phase == "Handover"
+								and (moving or attempt == submitting)
 								and owner.Character == character
 								and canReach(owner, destination) == root
 								and docked()
 						end
 						busy = true
 						local before = profiles.read(owner)
-						if before and count(before) < sequence then
+						if before and count(before) < submittedOrder then
 							profiles.change(owner, function(candidate)
-								return settle(candidate, sequence, os.time())
+								return settle(candidate, submittedOrder, os.time())
 							end, valid)
 						end
 						busy = false
@@ -631,8 +654,8 @@ function Service.start(profiles: Profiles.API)
 							return
 						end
 						local saved = profiles.read(owner)
-						if saved and count(saved) == sequence then
-							phase = "Paid"
+						if saved and count(saved) == submittedOrder then
+							phase, attempt = "Paid", nil
 							if moving and seat == fleetSeat then
 								seat.CFrame = start
 							end
@@ -643,9 +666,62 @@ function Service.start(profiles: Profiles.API)
 				)
 			end
 		end
+		if not moving then
+			abandon[owner] = function(token)
+				if
+					busy
+					or attempt == nil
+					or token ~= attempt
+					or phase == "Offer"
+					or phase == "Paid"
+					or owner.Parent ~= Players
+					or profiles.home(owner) ~= home
+					or folder.Parent ~= home.model
+					or owner:GetAttribute("ProfileStatus") ~= "Ready"
+				then
+					return
+				end
+				local character = owner.Character
+				local hum = if character and character:IsDescendantOf(workspace)
+					then character:FindFirstChildOfClass("Humanoid")
+					else nil
+				local saved = profiles.read(owner)
+				if not hum or hum.Health <= 0 or not saved or not saved.onboarding.completed then
+					return
+				end
+				local paid = count(saved)
+				if paid >= sequence then
+					-- An acknowledged profile, not the physical parcel, decides if payment occurred.
+					sequence, phase = paid, "Paid"
+					cargo(folder, destination.CFrame * groundOffset, nil)
+				elseif paid == sequence - 1 then
+					-- Release only the postal job's transient cargo. Leave a personal ride
+					-- and its input channel/pose/driver untouched; a fleet rider dismounts normally.
+					sequence, phase, driven = paid, "Offer", false
+					cargo(nil, nil, nil)
+					for _, box in dispatchBoxes do
+						box:Destroy()
+					end
+					table.clear(dispatchBoxes)
+					sortHint, packingHint = "courierMatchLabel", "courierCeramicHint"
+					sideways, blocked = false, false
+				else
+					return
+				end
+				attempt = nil
+				local fleetRider = if seat == fleetSeat then rider() else nil
+				draw()
+				if fleetRider then
+					fleetRider.Sit = false
+				end
+			end
+		end
 		RoadDrive.bind(owner, fleetSeat, base, 1, 54, 14, function()
 			return not trip and phase == "Loaded"
 		end, function()
+			if not moving and (trip or phase ~= "Loaded" or not rider()) then
+				return
+			end
 			if (seat.Position - start.Position).Magnitude >= 32 then
 				driven = true
 			end
@@ -690,6 +766,15 @@ function Service.start(profiles: Profiles.API)
 		attachRoute(owner, false)
 		attachRoute(owner, true)
 	end
+	remote.OnServerEvent:Connect(function(owner: Player, action: unknown, token: unknown)
+		local handler = abandon[owner]
+		if handler and action == "abandonCourier" and type(token) == "string" and #token <= 36 then
+			handler(token)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(owner: Player)
+		abandon[owner] = nil
+	end)
 	profiles.changed:Connect(attach)
 	for _, player in Players:GetPlayers() do
 		attach(player)

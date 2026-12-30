@@ -59,7 +59,7 @@ checks += "\nlocal EconomyConfig=Config\n" + rates + """
 moving.attrs.Rent=require("../src/server/Domain/MovingJob").rent;nook.attrs.OfferPay=Config.nookPay.dollars;moving.attrs.OfferPay=120;courier.attrs.OfferPay=45
 local player=Instance.new("Player");player.UserId=1;player.attrs.OnboardingStep="PLACE"
 local lang,ready,selected="en",true,{}\nlocal cancelled,cancelledKinds={},{}
-local actions={abandonDoor="Repair",abandonLamp="Lamp",abandonWorkshop="Workshop"}
+local actions={abandonDoor="Repair",abandonLamp="Lamp",abandonWorkshop="Workshop",abandonCourier="Courier"}
 local districtCommand={FireServer=function(_,action,token)
  table.insert(cancelled,token);table.insert(cancelledKinds,(assert(actions[action],"Unexpected district command: "..action)))
 end}
@@ -336,6 +336,49 @@ bench.attrs.Phase="Paid";bench.attrs.Step=17;bench.attrs.RouteAction=nil;bench.a
 render();assert(not workAbandon.Visible and not workConfirm.Visible)
 bench.attrs.Phase="Offer";bench.attrs.Step=0
 door.attrs.Phase="Offer";door.attrs.CancelToken=nil;lamp.attrs.Phase="Offer";lamp.attrs.CancelToken=nil;lamp.attrs.RouteAction=nil
+render()
+local courierAbandon,courierKeep,courierConfirm=card("CourierAbandon"),card("KeepCourier"),card("ConfirmCourier")
+assert(courierAbandon and courierKeep and courierConfirm,"Active courier has no explicit reset controls")
+assert(not courierAbandon.Visible)
+for _,stage in {"Sort","Pack","Pickup","Carry","Loaded","Handover"}do
+ courier.attrs.Phase=stage;courier.attrs.RouteStage=if stage=="Loaded" then "Ride" else stage
+ courier.attrs.CancelToken="courier-attempt";render()
+ assert(courierAbandon.Visible and courierAbandon.Position.Y==card("Courier").Position.Y+74)
+end
+local courierSent=#cancelled
+for _,locale in {"ru","en"}do
+ lang=locale;render();courierAbandon.click()
+ assert(courierKeep.Visible and courierConfirm.Visible and courierAbandon.Text==t("districtCourierAbandonWarning") and #cancelled==courierSent)
+ courierKeep.click();assert(not courierConfirm.Visible and #cancelled==courierSent)
+end
+courierAbandon.click();courier.attrs.CancelToken="courier-current";courierConfirm.click();render()
+assert(#cancelled==courierSent and not courierConfirm.Visible)
+now=70;courierAbandon.click();courierConfirm.click();courierConfirm.click()
+assert(#cancelled==courierSent+1 and cancelledKinds[#cancelled]=="Courier" and cancelled[#cancelled]=="courier-current")
+assert(courierAbandon.Text==t("districtCourierAbandonPending") and not courierConfirm.Active)
+-- All other ordinary work controls maintain independent pending identities.
+door.attrs.Phase="Inspect";door.attrs.CancelToken="door-separate"
+lamp.attrs.Phase="Inspect";lamp.attrs.RouteAction="lampInspect";lamp.attrs.CancelToken="lamp-separate"
+bench.attrs.Phase="Active";bench.attrs.Step=2;bench.attrs.RouteAction="kitPlan";bench.attrs.Quote=75;bench.attrs.CancelToken="work-separate"
+render();abandon.click();confirm.click();lampAbandon.click();lampConfirm.click();workAbandon.click();workConfirm.click()
+assert(#cancelled==courierSent+4 and cancelledKinds[#cancelled]=="Workshop" and not courierConfirm.Active)
+courierKeep.click();open.click();courierConfirm.click()
+assert(#cancelled==courierSent+4 and courierKeep.Text==t("abandonClose") and not courierConfirm.Active)
+courier.Parent=nil;render();assert(courierAbandon.Visible and not courierConfirm.Active)
+courier.Parent=room;courier.attrs.Phase=nil;render();assert(courierAbandon.Visible and not courierConfirm.Active)
+courier.attrs.Phase="Loaded";courier.attrs.RouteStage="Ride";render()
+ready=false;render();ready=true;render();open.click()
+now=71.99;courierConfirm.click();render();assert(#cancelled==courierSent+4 and not courierConfirm.Active)
+now=72;render();assert(courierConfirm.Active and courierConfirm.Text==t("abandonRetry"))
+courierConfirm.click();assert(#cancelled==courierSent+5 and cancelledKinds[#cancelled]=="Courier")
+courier.attrs.Phase="Paid";courier.attrs.RouteStage="Paid";courier.attrs.CancelToken=nil;render()
+assert(not courierAbandon.Visible and not courierConfirm.Visible and keep.Visible and lampKeep.Visible and workKeep.Visible)
+courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";courier.attrs.CancelToken="stale"
+render();assert(not courierAbandon.Visible)
+courier.attrs.CancelToken=nil
+door.attrs.Phase="Offer";door.attrs.CancelToken=nil
+lamp.attrs.Phase="Offer";lamp.attrs.CancelToken=nil;lamp.attrs.RouteAction=nil
+bench.attrs.Phase="Offer";bench.attrs.Step=0;bench.attrs.RouteAction=nil;bench.attrs.Quote=nil;bench.attrs.CancelToken=nil
 render()
 bench.attrs.CommissionKit="shelf";bench.attrs.CommissionQuote=88
 door.attrs.Paired=false;door.attrs.Precision=true;door.attrs.OfferPay=85;door.attrs.Phase="Offer"

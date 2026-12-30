@@ -1,7 +1,7 @@
 --!strict
 local Sites = require("./DistrictSites")
 local District = {}
-type AbandonKind = "Repair" | "Lamp" | "Workshop"
+type AbandonKind = "Repair" | "Lamp" | "Workshop" | "Courier"
 function District.start(
 	jobs: Frame,
 	heading: TextLabel,
@@ -68,7 +68,15 @@ function District.start(
 			if kind == "Workshop" then
 				stage = if phase == "Active" then station:GetAttribute("Step") else nil
 			end
-			if type(token) == "string" and #token > 0 and Sites.workAction(room, kind, stage) then
+			local active = if kind == "Courier"
+				then phase == "Sort"
+					or phase == "Pack"
+					or phase == "Pickup"
+					or phase == "Carry"
+					or phase == "Loaded"
+					or phase == "Handover"
+				else Sites.workAction(room, kind, stage) ~= nil
+			if type(token) == "string" and #token > 0 and active then
 				return token, true
 			end
 			-- A missing model or incomplete replicated attributes are not a server outcome.
@@ -161,10 +169,12 @@ function District.start(
 	local doorAbandon = abandonControls("Repair", "RepairDoor")
 	local lampAbandon = abandonControls("Lamp", "LampBench")
 	local workshopAbandon = abandonControls("Workshop", "StoolBench")
+	local courierAbandon = abandonControls("Courier", "Courier")
 	local function dismissConfirmation()
 		doorAbandon.dismiss()
 		lampAbandon.dismiss()
 		workshopAbandon.dismiss()
+		courierAbandon.dismiss()
 	end
 	local byPay = false
 	local kinds: { Sites.Kind } =
@@ -318,6 +328,7 @@ function District.start(
 		doorAbandon.refresh()
 		lampAbandon.refresh()
 		workshopAbandon.refresh()
+		courierAbandon.refresh()
 		if not page.Visible then
 			return
 		end
@@ -364,6 +375,8 @@ function District.start(
 				y, selection = lampAbandon.place(y, selection)
 			elseif kind == "Workshop" then
 				y, selection = workshopAbandon.place(y, selection)
+			elseif kind == "Courier" then
+				y, selection = courierAbandon.place(y, selection)
 			end
 		end
 		list.CanvasSize = UDim2.fromOffset(0, y)
