@@ -2109,6 +2109,10 @@ en["garageOwn"], ru["garageOwn"] =
 en["garageDrive"], ru["garageDrive"] = "Drive your van", "Сесть за руль фургона"
 en["garageRecall"], ru["garageRecall"] =
 	"Return van to parking", "Вернуть фургон на парковку"
+en["garageWash"], ru["garageWash"] = "Wash your van", "Помыть фургон"
+en["garageWashCaption"], ru["garageWashCaption"] =
+	"Empty parked van · free",
+	"Пустой фургон на парковке · бесплатно"
 en["moveDimensions"] = "Cabinet 4×3×2 studs · choose a vehicle"
 ru["moveDimensions"] = "Шкаф 4×3×2 · выбери транспорт"
 en["moveTooBig"] = "Cabinet exceeds rack · choose van"

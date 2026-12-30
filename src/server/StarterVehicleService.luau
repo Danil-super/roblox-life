@@ -5,12 +5,13 @@ local Profile = require("./Domain/Profile")
 local Scene = require("./CourierScene")
 local OwnerPrompt = require("./OwnerPrompt")
 local Drive = require("./RoadDrive")
+local Wash = require("./CompactWash")
 local Move = require("./Domain/MovingJob")
 local Economy = require("./Domain/Economy")
 local World = require("./World")
 local Service = {}
 
-function Service.start(profiles: Profiles.API)
+function Service.start(profiles: Profiles.API, washEnabled: boolean?)
 	local function garage(owner: Player, home: World.Home, profile: Profile.Profile)
 		if
 			not profile.onboarding.completed
@@ -67,6 +68,7 @@ function Service.start(profiles: Profiles.API)
 		end
 		prompt(parking, "garageRecall", "garageOwn", false, recall)
 		seat:GetAttributeChangedSignal("ParcelInHands"):Connect(updateMount)
+		local wash: Wash.API? = nil
 		Drive.bind(
 			owner,
 			seat,
@@ -80,9 +82,15 @@ function Service.start(profiles: Profiles.API)
 				if trip and trip:IsA("BindableEvent") then
 					trip:Fire(distance)
 				end
+				if wash then
+					wash.moved(distance)
+				end
 			end,
 			updateMount
 		)
+		if washEnabled == true and model:IsA("Model") then
+			wash = Wash.attach(profiles, owner, home, folder, model, seat, parking, start, near)
+		end
 		local respawn = owner.CharacterAdded:Connect(recall)
 		folder.Destroying:Once(function()
 			respawn:Disconnect()
