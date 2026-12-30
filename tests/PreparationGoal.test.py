@@ -46,6 +46,25 @@ c:SetAttribute("OwnerUserId",8);goal,target=resolve(s,root);assert(target==b,"Fo
 b:SetAttribute("Cleared",true);assert(resolve(s,root)==nil,"Missing confirmed targets invented floor completion")
 s.preparedCount=3;goal,target=resolve(s,root);assert(target==floor and goal.labelKey=="protectFloor"and not goal.actionKey,"Completed patches did not point to protection")
 assert(goal.destination[1]==12 and goal.destination[2]==3.5 and goal.destination[3]==7,"Floor point is not walkable")
+local coverFolder=Instance.new("Folder");coverFolder.Name,coverFolder.Parent="FurnitureProtection",room
+local function coverPart(name,x,y,z)
+ local t=Instance.new("Part");t.Name,t.Parent,t.CFrame=name,coverFolder,CFrame.new(x,y,z)
+ t:SetAttribute("OwnerUserId",7);t:SetAttribute("JobId",s.jobId);t:SetAttribute("WorkId",s.workId);t:SetAttribute("Available",true)
+ return t
+end
+local cloth,chairPoint=coverPart("ClothPack",-5,.35,4),coverPart("ChairCoverPoint",-8.4,2.6,1)
+s.coverStage,s.coverTargetReady="Pickup",true;goal,target=resolve(s,root)
+assert(target==cloth and goal.actionKey=="coverPickupTitle" and goal.labelKey=="coverCloth","Scraping completed without cloth pickup guidance")
+cloth:SetAttribute("WorkId","wrong");assert(resolve(s,root)==nil,"Stale work cloth navigable")
+cloth:SetAttribute("WorkId",s.workId);s.coverTargetReady=false;assert(resolve(s,root)==nil,"Unavailable target invented route")
+s.coverTargetReady=true;s.coverStage="Cover";goal,target=resolve(s,root)
+assert(target==chairPoint and goal.actionKey=="coverApplyTitle","Pickup did not lead to chair")
+chairPoint:SetAttribute("OwnerUserId",8);assert(resolve(s,root)==nil,"Foreign chair navigable")
+chairPoint:SetAttribute("OwnerUserId",7);chairPoint:SetAttribute("Available",false);assert(resolve(s,root)==nil,"Disabled chair navigable")
+s.coverStage,s.coverTargetReady="Covered",nil;goal,target=resolve(s,root)
+assert(target==floor and goal.labelKey=="protectFloor","Covered chair did not return to floor protection")
+s.coverStage=nil
+
 s.preparedCount,s.preparationRequired=0,0;goal,target=resolve(s,root);assert(target==floor,"Starter preparation changed")
 s.phase="Painting";assert(resolve(s,root)==nil,"Painting retained preparation target");s.phase="Prepare"
 s.available=false;assert(resolve(s,root)==nil);s.available=true

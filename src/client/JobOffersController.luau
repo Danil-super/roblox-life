@@ -265,8 +265,12 @@ function Controller.start(
 				)
 			end
 			preparation.Visible = offer.needsCleaning ~= nil
-			preparation.Text =
-				t(if offer.needsCleaning then "offerScrapeAndProtect" else "offerProtectFloor")
+			preparation.Text = t(
+				if offer.coverFurniture
+					then "offerScrapeCoverAndProtect"
+					elseif offer.needsCleaning then "offerScrapeAndProtect"
+					else "offerProtectFloor"
+			)
 			locked.Text = if target
 				then t("acceptPendingStatus")
 				elseif offer.unlocked then t("offerReady")

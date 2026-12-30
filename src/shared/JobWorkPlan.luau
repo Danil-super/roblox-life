@@ -48,15 +48,21 @@ function Plan.evaluate(s: Types.Snapshot?, ready: boolean): Progress?
 			else "Next"
 	end
 	local coverage = View.progress(s.count, Config.columns * Config.rows, Config.threshold)
-	local preparing = s.phase == "Prepare" and (s.preparedCount or 0) < (s.preparationRequired or 0)
+	local clearing = s.phase == "Prepare" and (s.preparedCount or 0) < (s.preparationRequired or 0)
+	local taking = s.phase == "Prepare" and s.coverStage == "Pickup"
+	local covering = s.phase == "Prepare" and s.coverStage == "Cover"
+	local preparing = clearing or taking or covering
 	return {
 		preparationPending = preparing,
 		current = current,
 		states = states,
 		surfaceIndex = index,
 		surfaceTotal = total,
-		noteKey = if preparing
+		noteKey = if clearing
 			then "scrapePlanHint"
+			elseif (taking or covering) and s.coverTargetReady ~= true then "coverUnavailableHint"
+			elseif taking then "coverPickupHint"
+			elseif covering then "coverApplyHint"
 			elseif s.phase == "Painting" and coverage.covered then "workPlanReviewHint"
 			else notes[s.phase],
 		percent = if s.phase == "Painting" then coverage.percent else nil,

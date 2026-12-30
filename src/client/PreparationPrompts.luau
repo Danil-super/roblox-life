@@ -39,9 +39,21 @@ function Controller.start(screen: ScreenGui, language: () -> string): { render: 
 				and screen:GetAttribute("ModalOpen") ~= true
 				and player:GetAttribute("ProfileStatus") == "Ready"
 				and part:GetAttribute("OwnerUserId") == player.UserId
-				and part:GetAttribute("Cleared") ~= true
+				and (
+					if prompt.Name == "ScrapeOldFinish"
+						then part:GetAttribute("Cleared") ~= true
+						else part:GetAttribute("Available") == true
+				)
+			local actionKey = if prompt.Name == "PickupCoverCloth"
+				then "coverPickupTitle"
+				elseif prompt.Name == "CoverClientChair" then "coverApplyTitle"
+				else "scrapeAction"
+			local captionKey = if prompt.Name == "PickupCoverCloth"
+				then "coverCloth"
+				elseif prompt.Name == "CoverClientChair" then "coverChair"
+				else "oldFinish"
 			prompt.ActionText, prompt.ObjectText =
-				Strings.text(language(), "scrapeAction"), Strings.text(language(), "oldFinish")
+				Strings.text(language(), actionKey), Strings.text(language(), captionKey)
 		end
 		if active and (not active.Enabled or active.Parent ~= tracked[active]) then
 			stop()
@@ -52,7 +64,7 @@ function Controller.start(screen: ScreenGui, language: () -> string): { render: 
 	local function track(instance: Instance): ()
 		if
 			instance:IsA("ProximityPrompt")
-			and instance.Name == "ScrapeOldFinish"
+			and (instance.Name == "ScrapeOldFinish" or instance.Name == "PickupCoverCloth" or instance.Name == "CoverClientChair")
 			and not tracked[instance]
 		then
 			local part = instance.Parent
@@ -96,6 +108,7 @@ function Controller.start(screen: ScreenGui, language: () -> string): { render: 
 				or patch == nil
 				or not prompt.Enabled
 				or prompt.Parent ~= patch
+				or prompt.Name ~= "ScrapeOldFinish"
 				or prompt == active
 				or workspace.CurrentCamera == nil
 				or character == nil

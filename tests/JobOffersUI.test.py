@@ -88,7 +88,7 @@ local planRoot=find("OfferWorkPlan")
 local function expectedPlan(o)
  local steps={
   {"offerPaintInspect"},
-  {if o.needsCleaning then "offerPaintClean" else "offerPaintProtect"},
+  {if o.coverFurniture then "offerPaintCleanCover" elseif o.needsCleaning then "offerPaintClean" else "offerPaintProtect"},
  }
  if o.secondaryColorId then
   for i=1,2 do
@@ -175,6 +175,19 @@ do
  for _,id in {"paint-tutorial-v1","paint-mint-v1","paint-rose-v1","paint-duo-v1","paint-sunroom-v1","paint-atelier-v1",
   "paint-local-mila-v1","paint-local-lev-v1","paint-local-nina-v1"} do
   assert(seen[id],"Missing real offer plan: "..id)
+ end
+ for _,locale in {"en","ru"} do
+  lang=locale;p.onboarding.completed=true;p.progression.paintingXP=470
+  local actual=snapshot();actual.offers,actual.paintingXP=Jobs.offers(p,true),470
+  api.render(actual);api.show(nil)
+  for _,o in actual.offers do
+   if o.coverFurniture then
+    find(o.id).clicked();verifyPlan(o,true)
+    assert(find("Preparation").Text==Strings.text(lang,"offerScrapeCoverAndProtect"),"Advanced cover absent in preparation terms")
+    assert(find("AcceptOffer").Active and #requests==0,"Advanced preview changed accept behavior")
+    assert(api.back())
+   end
+  end
  end
  lang="en";api.render(s);api.show("paint-tutorial-v1")
  local oldOffer=s.offers[1]

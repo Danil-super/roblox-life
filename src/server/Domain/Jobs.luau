@@ -17,6 +17,7 @@ export type Offer = {
 	clientKey: string,
 	secondaryColorId: string?,
 	needsCleaning: boolean,
+	coverFurniture: boolean?,
 }
 local Jobs = {}
 function Jobs.needsCleaning(templateId: string): boolean
@@ -37,7 +38,13 @@ function Jobs.offerError(p: Profile.Profile, id: string): string?
 	end
 	return if p.progression.paintingXP < contract.minXP then "OfferLocked" else nil
 end
-function Jobs.offers(p: Profile.Profile?): { Offer }
+function Jobs.needsFurnitureCover(p: Profile.Profile?, id: string, enabled: boolean?): boolean
+	return enabled == true
+		and p ~= nil
+		and p.onboarding.completed
+		and (id == "paint-sunroom-v1" or id == "paint-atelier-v1")
+end
+function Jobs.offers(p: Profile.Profile?, advancedCover: boolean?): { Offer }
 	local result: { Offer } = {}
 	local neighborhood = neighborhoodOffer(p)
 	for id, contract in Config.contracts do
@@ -57,6 +64,9 @@ function Jobs.offers(p: Profile.Profile?): { Offer }
 				clientKey = contract.clientKey,
 				secondaryColorId = contract.secondaryColorId,
 				needsCleaning = Jobs.needsCleaning(id),
+				coverFurniture = if Jobs.needsFurnitureCover(p, id, advancedCover)
+					then true
+					else nil,
 			})
 		end
 	end

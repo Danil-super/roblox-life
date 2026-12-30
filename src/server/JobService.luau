@@ -15,6 +15,7 @@ local World = require("./World")
 local ClientScene = require("./ClientScene")
 local PaintWorksite = require("./PaintWorksite")
 local PaintPreparation = require("./PaintPreparation")
+local PaintFurnitureCover = require("./PaintFurnitureCover")
 local PaintWallFinish = require("./PaintWallFinish")
 local Meeting = require("./Domain/ClientMeeting")
 local Dialogue = require(ReplicatedStorage.Shared.ClientDialogue)
@@ -33,13 +34,15 @@ type Context = {
 	scene: ClientScene.API?,
 	site: PaintWorksite.API?,
 	preparation: PaintPreparation.API?,
+	furnitureCover: PaintFurnitureCover.API?,
 	wallFinish: PaintWallFinish.API?,
 	renovation: ((Profile.Profile) -> ())?,
 	atelier: ((Profile.Profile) -> ())?,
 	lastTalk: number,
 }
 local Service = {}
-function Service.start(profiles: ProfileService.API): ()
+function Service.start(profiles: ProfileService.API, coverEnabled: boolean?): ()
+	local advancedCover = coverEnabled == true and PaintFurnitureCover.validConfiguration()
 	local command = ReplicatedStorage:WaitForChild("JobCommand")
 	local stateEvent = ReplicatedStorage:WaitForChild("JobState")
 	assert(command:IsA("RemoteEvent") and stateEvent:IsA("RemoteEvent"), "Job remotes missing")
@@ -159,6 +162,32 @@ function Service.start(profiles: ProfileService.API): ()
 					preparationChanged(player, ctx)
 				end
 			)
+			if advancedCover then
+				ctx.furnitureCover = PaintFurnitureCover.attach(
+					room.model,
+					player,
+					function(): Painting.State?
+						local profile = profiles.read(player)
+						local activeJob = if profile then profile.jobs.active else nil
+						local work = ctx.work
+						return if not ctx.saving
+								and not ctx.reviewing
+								and contexts[player] == ctx
+								and ctx.room == room
+								and player.Character == ctx.character
+								and work
+								and activeJob
+								and activeJob.id == work.jobId
+								and activeJob.status ~= "Completed"
+								and activeJob.status ~= "Abandoned"
+							then work
+							else nil
+					end,
+					function()
+						preparationChanged(player, ctx)
+					end
+				)
+			end
 		end
 		local room = ctx.room
 		assert(room, "Workplace missing after creation")
@@ -227,10 +256,19 @@ function Service.start(profiles: ProfileService.API): ()
 			for _, wall in walls do
 				table.insert(sizes, { width = wall.Size.X, height = wall.Size.Y })
 			end
-			local work = Painting.new(job.id, HttpService:GenerateGUID(false), os.clock(), Config, {
-				primary = if contract then contract.colorId else Config.colorId,
-				secondary = if contract then contract.secondaryColorId else nil,
-			}, sizes, Jobs.needsCleaning(job.templateId))
+			local work = Painting.new(
+				job.id,
+				HttpService:GenerateGUID(false),
+				os.clock(),
+				Config,
+				{
+					primary = if contract then contract.colorId else Config.colorId,
+					secondary = if contract then contract.secondaryColorId else nil,
+				},
+				sizes,
+				Jobs.needsCleaning(job.templateId),
+				Jobs.needsFurnitureCover(p, job.templateId, advancedCover)
+			)
 			local restored = job.checkpoint ~= nil and Painting.restore(work, job.checkpoint)
 			ctx.work = work
 			ctx.character = player.Character
@@ -324,6 +362,15 @@ function Service.start(profiles: ProfileService.API): ()
 		if ctx.preparation then
 			ctx.preparation.update(work, phase, available)
 		end
+		local coverTargetReady = if ctx.furnitureCover
+			then ctx.furnitureCover.update(work, phase, available)
+			else false
+		local coverStage: Painting.CoverStage? = if work
+				and available
+				and phase ~= "Offer"
+				and phase ~= "Completed"
+			then Painting.coverStage(work)
+			else nil
 		local site = ctx.site
 		if site then
 			site.update(
@@ -364,6 +411,10 @@ function Service.start(profiles: ProfileService.API): ()
 			count = if work then work.count else 0,
 			preparationRequired = if work then work.preparationRequired else 0,
 			preparedCount = if work then Painting.preparedCount(work) else 0,
+			coverStage = coverStage,
+			coverTargetReady = if coverStage == "Pickup" or coverStage == "Cover"
+				then coverTargetReady
+				else nil,
 			reward = if job and job.receipt
 				then job.receipt.dollarsDelta
 				elseif job and job.templateId == "paint-nook-v1" then 0
@@ -398,7 +449,7 @@ function Service.start(profiles: ProfileService.API): ()
 				and Painting.canTouchUp(work, job.checkpoint),
 			touchingUp = work ~= nil and work.touchUpBase ~= nil,
 			destination = if target then { target.X, target.Y, target.Z } else nil,
-			offers = Jobs.offers(p),
+			offers = Jobs.offers(p, advancedCover),
 			paintingXP = if p then p.progression.paintingXP else 0,
 			contractId = if job then job.templateId else nil,
 			requiredColorId = if work
@@ -766,7 +817,11 @@ function Service.start(profiles: ProfileService.API): ()
 				elseif action == "buyRoller" or action == "rentRoller" then "RollerUnavailable"
 				elseif
 					action == "prepare"
-					and Painting.preparedCount(work) < work.preparationRequired
+					and (
+						Painting.preparedCount(work) < work.preparationRequired
+						or Painting.coverStage(work) == "Pickup"
+						or Painting.coverStage(work) == "Cover"
+					)
 				then "Preparation"
 				else "Retry"
 		)

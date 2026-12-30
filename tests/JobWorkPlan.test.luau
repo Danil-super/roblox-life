@@ -39,6 +39,30 @@ assert(
 	projected and not projected.preparationPending and projected.noteKey == "prepareHint",
 	"Plan kept clearing after confirmation"
 )
+prep.coverStage, prep.coverTargetReady = "Pickup", true
+projected = Plan.evaluate(prep, true)
+assert(
+	projected and projected.preparationPending and projected.noteKey == "coverPickupHint",
+	"Cover pickup missing from active plan"
+)
+prep.coverStage = "Cover"
+projected = Plan.evaluate(prep, true)
+assert(
+	projected and projected.states[2] == "Current" and projected.noteKey == "coverApplyHint",
+	"Pickup completed preparation early"
+)
+prep.coverTargetReady = false
+projected = Plan.evaluate(prep, true)
+assert(
+	projected and projected.noteKey == "coverUnavailableHint",
+	"Unavailable chair invented progress"
+)
+prep.coverStage, prep.coverTargetReady = "Covered", nil
+projected = Plan.evaluate(prep, true)
+assert(
+	projected and not projected.preparationPending and projected.noteKey == "prepareHint",
+	"Cover did not return to floor protection"
+)
 local s = snapshot("Painting")
 for _, count in { 0, 76, 77, 96, math.huge, 0 / 0 } do
 	s.count = count
