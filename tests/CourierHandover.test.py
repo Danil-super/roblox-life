@@ -82,9 +82,9 @@ driven=true;seat.Position=point(15);captured(root);assert(calls==0,"Bike at wron
 seat.Position=point(3);root.Position=point(19);captured(root);assert(calls==0,"Distant recipient interaction")
 root.Position=point(1);hum.Health=0;captured(root);assert(calls==0,"Dead courier was paid")
 hum.Health=100;blocked=true;captured(root);assert(calls==0,"Obstructed interaction")
-blocked=false;assert(canReach({},destination)==nil,"Foreign courier")
-captured(root);assert(calls==1 and phase=="Handover" and paid==0 and data.wallet.dollars==(if moving then 120 else 45),"Saving guard or lost acknowledgement broke settlement")
-available=true;captured(root);assert(calls==1 and phase=="Paid" and paid==1,"Retry did not confirm the existing reward")
+blocked=false;assert(canReach({},destination)==nil and data.progression.reputation==0,"Rejected delivery changed reputation")
+captured(root);assert(calls==1 and phase=="Handover" and paid==0 and data.wallet.dollars==(if moving then 120 else 45) and data.progression.reputation==1,"Confirmed delivery with lost acknowledgement must settle reputation once")
+available=true;captured(root);assert(calls==1 and phase=="Paid" and paid==1 and data.progression.reputation==1,"Retry did not confirm the same existing reward/reputation")
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
     for moving in ("false", "true"):
@@ -770,7 +770,7 @@ late.duringSave=function()
  assert(late.folder:GetAttribute("Phase")=="Handover" and late.folder:GetAttribute("CancelToken")==lateToken)
 end
 use(late,"courierSubmit")
-assert(late.data.wallet.dollars==45 and late.calls==1 and late.folder:GetAttribute("Phase")=="Paid")
+assert(late.data.wallet.dollars==45 and late.data.progression.reputation==1 and late.calls==1 and late.folder:GetAttribute("Phase")=="Paid")
 assert(not late.folder:GetAttribute("RoutePlan"),"Paid handover displayed next-offer metadata as current steps")
 -- A successful handover with a lost reply must reconcile Paid, not issue a replacement for the same sequence.
 local paidToken=prepare(ctx,"Handover")
@@ -781,7 +781,7 @@ end
 ctx.loseReply=true
 local oldSubmit=hold(ctx,"courierSubmit");oldSubmit(ctx.actor)
 ctx.duringSave=nil
-assert(ctx.calls==1 and not ctx.available and ctx.data.wallet.dollars==45)
+assert(ctx.calls==1 and not ctx.available and ctx.data.wallet.dollars==45 and ctx.data.progression.reputation==1,"Lost acknowledgement paid reputation incorrectly")
 abandon(ctx,paidToken);assert(ctx.folder:GetAttribute("CancelToken")==paidToken)
 ctx.available=true
 local paid=clone(ctx.data)
@@ -795,8 +795,8 @@ ctx.loseReply=false
 local nextToken=prepare(ctx,"Handover")
 assert(nextToken~=paidToken)
 use(ctx,"courierSubmit")
-assert(ctx.folder:GetAttribute("Phase")=="Paid" and ctx.data.parcelsDelivered==2 and ctx.data.wallet.dollars==110 and ctx.calls==2)
-abandon(ctx,nextToken);assert(ctx.data.wallet.dollars==110 and ctx.calls==2)
+assert(ctx.folder:GetAttribute("Phase")=="Paid" and ctx.data.parcelsDelivered==2 and ctx.data.wallet.dollars==110 and ctx.data.progression.reputation==2 and ctx.calls==2)
+abandon(ctx,nextToken);assert(ctx.data.wallet.dollars==110 and ctx.data.progression.reputation==2 and ctx.calls==2)
 Players.PlayerRemoving:Fire(peer.actor);abandon(peer,peerToken)
 assert(peer.folder:GetAttribute("CancelToken")==peerToken,"Player removal left a callable reset handler")
 print("PASS ordinary courier abandon: all active phases, same terms, held prompts, personal rides, stale callbacks, isolation and paid recovery")
@@ -1051,7 +1051,7 @@ for _,own in {false,true}do
  local paid=clone(ctx.data)
  cancelMove(ctx,token)
  assert(ctx.moving:GetAttribute("Phase")=="Paid" and not ctx.moving:GetAttribute("CancelToken") and ctx.moving:GetAttribute("OrderId")=="move:"..ctx.actor.UserId..":3")
- assert(equal(ctx.data,paid) and ctx.calls==1 and cabinet(ctx))
+ assert(equal(ctx.data,paid) and ctx.calls==1 and ctx.data.progression.reputation==saved.progression.reputation+1 and cabinet(ctx),"Moving retry must preserve its one reputation award")
  assert(not ctx.moving:GetAttribute("RoutePlan"),"Lost-reply paid Moving retained plan")
  if own then assert(not ctx.compactSeat:FindFirstChild("ParcelTravel") and not ctx.compactSeat:GetAttribute("ParcelInHands"))end
  old(ctx.actor);cancelMove(ctx,token);assert(equal(ctx.data,paid) and ctx.calls==1)

@@ -431,7 +431,7 @@ for _, key in { "lampTraceEmitter","lampFitEmitter","lampLow","lampHigh","nookCo
     use(player,key)
 end
 phase(player,"Furnished")
-assert(light.Enabled and light.Brightness == 1.2 and player.session.read().wallet.dollars == 0)
+assert(light.Enabled and light.Brightness == 1.2 and player.session.read().wallet.dollars == 0 and player.session.read().progression.reputation == 0)
 assert(not prompt(player.site,"nookConfirmLight"))
 local previous = attempts
 loseResponse = true
@@ -441,7 +441,7 @@ assert(player.session.read() == nil and #seen == 0, "Lost response must not show
 assert(not projectPlan(player),"Uncertain profile exposed a project plan")
 local committed = record.profile
 local operationId = assert(committed.renovationReceipt).operationId
-assert(committed.wallet.dollars == 360 and committed.progression.xp == 90)
+assert(committed.wallet.dollars == 360 and committed.progression.xp == 90 and committed.progression.reputation == 1,"Nina final payment must include one reputation award")
 loseResponse = false
 
 local expectedReviews = 0
@@ -475,7 +475,7 @@ player = spawn("after-payment")
 phase(player,"Completed")
 assert(#seen == expectedReviews and not prompt(player.site,"nookSubmit"), "Rejoin repeated the payment UI")
 local paid = assert(player.session.read())
-assert(paid.wallet.dollars == 360 and paid.progression.xp == 90 and paid.progression.paintingXP == 0,
+assert(paid.wallet.dollars == 360 and paid.progression.xp == 90 and paid.progression.paintingXP == 0 and paid.progression.reputation == 1,
     "Rejoin did not preserve the one settled payout")
 assert(paid.nookLightTested and paid.readingLight == "Cool")
 assert(paid.renovationMask == string.rep("1",96))
@@ -487,7 +487,7 @@ local reopened = seen[expectedReviews+1]
 assert(reopened.owner == player.owner and reopened.payload.operationId == operationId)
 assert(reopened.payload.dollars == 360 and reopened.payload.xp == 90)
 assert(reopened.payload.finish.masks[1] == paid.renovationMask and #reopened.pieces > 0)
-assert(player.session.read().wallet.dollars == 360 and player.session.read().progression.xp == 90)
+assert(player.session.read().wallet.dollars == 360 and player.session.read().progression.xp == 90 and player.session.read().progression.reputation == 1)
 player.close()
 print(if abandonPending
     then "PASS Nina service: new server recovered one settled payout after the old lease expired"
@@ -561,13 +561,13 @@ use(player,"atelierLift")
 phase(player,"Carry")
 use(player,"atelierStock")
 phase(player,"Ready")
-assert(player.session.read().atelier.stage=="Ready" and player.session.read().wallet.dollars==0
+assert(player.session.read().atelier.stage=="Ready" and player.session.read().wallet.dollars==0 and player.session.read().progression.reputation==0
     and player.site:FindFirstChild("StockedSupplies"),"Stocked materials did not unlock unpaid handover")
 local before=attempts
 local submit=use(player,"atelierSubmit")
 phase(player,"Completed")
 local paid=player.session.read()
-assert(paid.wallet.dollars==325 and paid.progression.xp==75 and #seen==1,
+assert(paid.wallet.dollars==325 and paid.progression.xp==75 and paid.progression.reputation==1 and #seen==1,
     "Separate final handover did not settle once")
 assert(seen[1].owner==player.owner and seen[1].layout==layout and #seen[1].before>0
     and #seen[1].pieces>#seen[1].before,"Atelier final comparison lost its chosen layout or reconstructed pieces")
@@ -582,7 +582,7 @@ assert(#seen==1 and not prompt(player.site,"atelierSubmit"),"Rejoin issued anoth
 use(player,"atelierReview")
 phase(player,"Completed")
 assert(#seen==2 and seen[2].payload.operationId==receipt.operationId
-    and player.session.read().wallet.dollars==325 and attempts==before+1
+    and player.session.read().wallet.dollars==325 and player.session.read().progression.reputation==1 and attempts==before+1
     and seen[2].layout==layout and #seen[2].before==#seen[1].before,
     "Explicit receipt review was mistaken for a new job/payment")
 player.close()
@@ -611,7 +611,7 @@ assert(p.keys[3]=="nookPlanFurnish" and p.states[4]=="Current" and player.sessio
 assert(not prompt(player.site,"lampInspect") and prompt(player.site,"nookSubmit"),"Legacy project required a new light check")
 use(player,"nookSubmit")
 phase(player,"Completed")
-assert(player.session.read().wallet.dollars==360 and #seen==1,"Legacy project no longer pays once")
+assert(player.session.read().wallet.dollars==360 and player.session.read().progression.reputation==1 and #seen==1,"Legacy project no longer pays once")
 player.close()
 print("PASS Nina service: valid legacy furnished profile has neutral milestones and separate handover")
 '''

@@ -241,6 +241,7 @@ function Economy.deliverAssembly(
 	if
 		totalFunds(profile) + dollars > Config.maxDollars
 		or profile.progression.xp + xp > LIMIT
+		or profile.progression.reputation + Config.reputationPerOrder > LIMIT
 		or profile.revision >= 9007199254740991
 	then
 		return false
@@ -254,6 +255,7 @@ function Economy.deliverAssembly(
 	end
 	profile.wallet.dollars += dollars
 	profile.progression.xp += xp
+	profile.progression.reputation += Config.reputationPerOrder
 	record(profile, {
 		operationId = kit .. ":" .. tostring(sequence),
 		kind = "Reward",
@@ -275,11 +277,13 @@ function Economy.completeNook(profile: ProfileData, now: number): boolean
 		or profile.revision >= 9007199254740991
 		or totalFunds(profile) + pay.dollars > Config.maxDollars
 		or profile.progression.xp + pay.xp > LIMIT
+		or profile.progression.reputation + Config.reputationPerOrder > LIMIT
 	then
 		return false
 	end
 	profile.wallet.dollars += pay.dollars
 	profile.progression.xp += pay.xp
+	profile.progression.reputation += Config.reputationPerOrder
 	profile.renovationStage, profile.schemaVersion =
 		"Completed", math.max(14, profile.schemaVersion)
 	profile.renovationReceipt = record(profile, {
@@ -303,11 +307,13 @@ function Economy.completeAtelier(profile: ProfileData, now: number): boolean
 		or profile.revision >= 9007199254740991
 		or totalFunds(profile) + pay.dollars > Config.maxDollars
 		or profile.progression.xp + pay.xp > LIMIT
+		or profile.progression.reputation + Config.reputationPerOrder > LIMIT
 	then
 		return false
 	end
 	profile.wallet.dollars += pay.dollars
 	profile.progression.xp += pay.xp
+	profile.progression.reputation += Config.reputationPerOrder
 	project.stage = "Completed"
 	project.receipt = record(profile, {
 		operationId = "project:" .. pay.id,
@@ -349,6 +355,7 @@ local function settleService(
 		or profile.revision >= 9007199254740991
 		or totalFunds(profile) + dollars > Config.maxDollars
 		or profile.progression.xp + pay.xp > LIMIT
+		or profile.progression.reputation + Config.reputationPerOrder > LIMIT
 	then
 		return false
 	end
@@ -366,6 +373,7 @@ local function settleService(
 	end
 	profile.wallet.dollars += dollars
 	profile.progression.xp += pay.xp
+	profile.progression.reputation += Config.reputationPerOrder
 	record(profile, {
 		operationId = kind .. ":" .. tostring(sequence),
 		kind = "Reward",
