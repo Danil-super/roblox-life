@@ -8,6 +8,7 @@ local Economy = require("./Domain/Economy")
 local Scene = require("./DoorScene")
 local Plans = require("./Domain/DistrictPlan")
 local WorkPlan = require(RS.Shared.RepairWorkPlan)
+local OfferPreview = require(RS.Shared.DistrictOfferPreview)
 local Service = {}
 function Service.start(profiles: Profiles.API)
 	local remote = RS:WaitForChild("DistrictJobCommand")
@@ -76,6 +77,8 @@ function Service.start(profiles: Profiles.API)
 			local quote = if phase == "Offer" or phase == "Paid" then offer(nextOrder) else work
 			if not quote then
 				model:SetAttribute("OfferPay", nil)
+				model:SetAttribute("OfferPreviewKey", nil)
+				model:SetAttribute("OfferPreview", nil)
 				model:SetAttribute("RepairRound", nil)
 				model:SetAttribute("RepairPlan", nil)
 				return
@@ -87,6 +90,20 @@ function Service.start(profiles: Profiles.API)
 			model:SetAttribute("Template", Repair.template(quote))
 			model:SetAttribute("OrderId", "door:" .. owner.UserId .. ":" .. nextOrder)
 			model:SetAttribute("Seed", Plans.seed(owner.UserId, nextOrder))
+			local offerKey = "door:" .. owner.UserId .. ":" .. nextOrder
+			local preview = OfferPreview.encodeStation({
+				kind = "Repair",
+				phase = phase,
+				stage = phase,
+				key = offerKey,
+				orderId = offerKey,
+				token = if phase == "Offer" or phase == "Paid" then nil else attempt,
+				paired = quote.paired,
+				precision = quote.notches == 4,
+				quote = quotePay,
+			})
+			model:SetAttribute("OfferPreviewKey", if preview then offerKey else nil)
+			model:SetAttribute("OfferPreview", preview)
 			-- A paired door returns to Diagnose after the first functional check.
 			-- Publish only the round number, not the diagnosed fitting or spare.
 			local round = if attempt

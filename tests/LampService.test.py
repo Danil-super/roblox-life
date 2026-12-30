@@ -20,6 +20,7 @@ local Economy = require("../src/server/Domain/Economy")
 local Config = require("../src/server/Domain/EconomyConfig")
 local Lamp = require("../src/server/Domain/LampRepair")
 local WorkPlan = require("../src/shared/RepairWorkPlan")
+local OfferPreview = require("../src/shared/DistrictOfferPreview")
 local Strings = require("../src/shared/Strings")
 local locale = "en"
 local function language() return locale end
@@ -125,12 +126,21 @@ end
 local function checkPlan()
     local phase=bench:GetAttribute("Phase")
     if phase=="Offer" or phase=="Paid" then
-        assert(not bench:GetAttribute("RepairPlan") and not bench:GetAttribute("RepairRound"),"Terminal lamp retained an active plan");return
+        assert(not bench:GetAttribute("RepairPlan") and not bench:GetAttribute("RepairRound"),"Terminal lamp retained an active plan")
+        local preview=assert(OfferPreview.evaluate({raw=bench:GetAttribute("OfferPreview"),kind="Lamp",phase=phase,stage=phase,
+            key=bench:GetAttribute("OfferPreviewKey"),quote=bench:GetAttribute("OfferPay"),token=bench:GetAttribute("CancelToken")}),
+            "Actual lamp did not publish a neutral prospective quote")
+        assert(preview.quote==Config.lampPay.dollars and preview.steps[4]=="lampPlanLow" and preview.steps[5]=="lampPlanHigh"
+            and preview.steps[6]=="lampPlanSubmit","Lamp prospective stages mismatch")
+        assert(not preview.raw:find("emitter",1,true) and not preview.raw:find("control",1,true),"Offer disclosed hidden lamp fault")
+        return
     end
+    assert(not bench:GetAttribute("OfferPreview") and not bench:GetAttribute("OfferPreviewKey"),"Active lamp retained prospective details")
     return assert(WorkPlan.evaluate({raw=bench:GetAttribute("RepairPlan"),token=bench:GetAttribute("CancelToken"),
         kind="Lamp",phase=phase,round=bench:GetAttribute("RepairRound"),paired=nil,quote=bench:GetAttribute("OfferPay"),
         action=bench:GetAttribute("RouteAction")}),"Active lamp snapshot disagrees with actual station")
 end
+checkPlan()
 local function use(key)
     local prompt=findPrompt(key)
     prompt.PromptButtonHoldBegan:fire(owner);now+=0.4;prompt.Triggered:fire(owner)

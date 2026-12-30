@@ -32,6 +32,7 @@ local Painting = require("../src/server/Domain/Painting")
 local PaintConfig = require("../src/shared/PaintConfig")
 local Move = require("../src/server/Domain/MovingJob")
 local ProjectPlan = require("../src/shared/ProjectWorkPlan")
+local OfferPreview = require("../src/shared/DistrictOfferPreview")
 
 local function signal()
     local event = { handlers = {} }
@@ -310,6 +311,20 @@ local function phase(server,expected)
         then ({Assemble=1,Pack=2,Pickup=2,Carry=2,Ready=3})[expected]
         else ({Collect=1,Carry=1,Delivered=2,Busy=2,Painting=2,Painted=3,LightTest=3,Furnished=4})[expected]
     local p=projectPlan(server)
+    if expected=="Offer" then
+        local site=server.site
+        local preview=assert(OfferPreview.evaluate({raw=site:GetAttribute("OfferPreview"),kind=site.Name,phase=expected,stage=expected,
+            key=site:GetAttribute("OfferPreviewKey"),quote=site:GetAttribute("OfferPay")}),
+            "Actual solo project failed to publish whole-project prospective offer")
+        local expectedQuote=if site.Name=="Atelier" then Config.atelierProject.dollars else Config.nookPay.dollars
+        assert(preview.quote==expectedQuote and site:FindFirstChild("Brief") and site:FindFirstChild("Depot"):FindFirstChild("Plate")
+            and site:FindFirstChild("Delivery"),"Prospective project differs from actual quote/markers")
+        assert(preview.steps[#preview.steps]==(if site.Name=="Atelier" then "atelierSubmit" else "nookSubmit"),
+            "Offer did not preserve separate project handover")
+    else
+        assert(not server.site:GetAttribute("OfferPreview") and not server.site:GetAttribute("OfferPreviewKey"),
+            "Active or completed single-use project retained prospective details")
+    end
     if not current then
         assert(not p,"Offer/completed service phase exposed an active plan")
         return

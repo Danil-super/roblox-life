@@ -75,7 +75,7 @@ function District.start(
 		label.Active, label.Selectable, label.ZIndex, label.Parent = false, false, 13, parent
 		return label
 	end
-	-- Only these three prospective contracts use this page. Active plans remain
+	-- Prospective contracts use this page. Active plans remain
 	-- on the directory; the route button is not a remote accept command.
 	local offerDetails = Instance.new("Frame")
 	offerDetails.Name, offerDetails.Size, offerDetails.BackgroundColor3, offerDetails.Visible, offerDetails.ZIndex, offerDetails.Parent =
@@ -126,7 +126,14 @@ function District.start(
 							),
 							p.address
 						)
-						else t("offerDeskAddress")
+						else t(
+							if p.kind == "Repair"
+								then "offerDoorAddress"
+								elseif p.kind == "Lamp" then "offerLampAddress"
+								elseif p.kind == "Renovation" then "offerNookAddress"
+								elseif p.kind == "Atelier" then "offerAtelierAddress"
+								else "offerDeskAddress"
+						)
 				)
 		)
 		line(t("offerExpectedPayout"))
@@ -146,7 +153,15 @@ function District.start(
 					line(string.format(t("offerOwnNet"), p.ownQuote))
 				end
 			else
-				line("$" .. p.quote)
+				line(
+					"$"
+						.. p.quote
+						.. (
+							if p.kind == "Renovation" or p.kind == "Atelier"
+								then " · " .. t("offerWholeProject")
+								else ""
+						)
+				)
 			end
 		end
 		line(t("offerRequirements"))
@@ -161,6 +176,22 @@ function District.start(
 			if p.variant == "ceramic" or p.variant == "sortedCeramic" then
 				line(t("offerFragileRequirement"))
 			end
+		elseif p.kind == "Repair" then
+			line(t("offerDoorTools"))
+			if p.variant == "paired" then
+				line(t("doorPairBrief"))
+			elseif p.variant == "precision" then
+				line(t("doorPrecisionBrief"))
+			end
+		elseif p.kind == "Lamp" then
+			line(t("offerLampPrerequisite"))
+			line(t("offerLampTools"))
+		elseif p.kind == "Renovation" then
+			line(t("offerNookMaterials"))
+			line(t("offerProjectFinalPay"))
+		elseif p.kind == "Atelier" then
+			line(t("offerAtelierMaterials"))
+			line(t("offerProjectFinalPay"))
 		else
 			line(
 				t(
@@ -734,7 +765,10 @@ function District.start(
 	-- Only these observed active phase/stage pairs may use the established
 	-- one-tap resume path. A missing or malformed offer station never falls through.
 	local function prospective(kind: string): (OfferPreview.Details?, boolean, Instance?)
-		if kind ~= "Workshop" and kind ~= "Courier" and kind ~= "Moving" then
+		local repair = kind == "Repair" or kind == "Lamp"
+		local project = kind == "Renovation" or kind == "Atelier"
+		local logistics = kind == "Courier" or kind == "Moving"
+		if kind ~= "Workshop" and not repair and not project and not logistics then
 			return nil, false, nil
 		end
 		local homes = workspace:FindFirstChild("Homes")
@@ -747,13 +781,22 @@ function District.start(
 			return nil, true, nil
 		end
 		local station, stage = Sites.station(room, kind)
-		local model = room:FindFirstChild(if kind == "Workshop" then "StoolBench" else kind)
+		local model = room:FindFirstChild(
+			if kind == "Workshop"
+				then "StoolBench"
+				elseif kind == "Repair" then "RepairDoor"
+				elseif kind == "Lamp" then "LampBench"
+				else kind
+		)
 		if
 			not model
 			or not station
 			or not station:IsDescendantOf(room)
-			or not model:IsA(if kind == "Workshop" then "Model" else "Folder")
+			or not model:IsA(if kind == "Workshop" or repair then "Model" else "Folder")
 		then
+			return nil, true, model
+		end
+		if (repair or project) and not station:IsDescendantOf(model) then
 			return nil, true, model
 		end
 		local phase = model:GetAttribute("Phase")
@@ -766,25 +809,55 @@ function District.start(
 				elseif kit == "stool" then 17
 				else nil
 		end
-		local activeObserved = if kind == "Workshop"
-			then phase == "Active"
-				and endStep ~= nil
-				and type(stage) == "number"
-				and stage % 1 == 0
-				and stage >= 1
-				and stage < endStep
-				and Sites.workAction(room, kind, stage) ~= nil
-			elseif phase == "Pickup" or phase == "Handover" then stage == phase
-			elseif phase == "Sort" or phase == "Pack" then kind == "Courier" and stage == phase
-			elseif phase == "Rent" or phase == "Secure" then kind == "Moving" and stage == phase
-			elseif phase == "Carry" then stage == "Carry"
-				or stage == "OwnCarry"
-				or (kind == "Moving" and (stage == "Tilt" or stage == "OwnTilt"))
-			elseif phase == "Loaded" then stage == "Mount"
-				or stage == "OwnMount"
-				or stage == "Ride"
-				or stage == "Unload"
-			else false
+		local activeObserved: boolean
+		if repair then
+			local action = Sites.workAction(room, kind, stage)
+			local lampActions: { [string]: string? } = {
+				Inspect = "lampInspect",
+				Diagnose = "lampDiagnose",
+				Replace = "lampReplace",
+				Low = "lampLow",
+				High = "lampHigh",
+				Submit = "lampSubmit",
+			}
+			activeObserved = type(phase) == "string"
+				and phase == stage
+				and action ~= nil
+				and (kind == "Repair" or lampActions[phase] == action)
+		elseif project then
+			activeObserved = phase == stage
+				and Sites.deliveryStep(kind, stage, station) ~= nil
+				and (
+					phase == "Completed"
+					or ProjectPlan.evaluate({
+							kind = kind,
+							phase = phase,
+							quote = model:GetAttribute("OfferPay"),
+							available = true,
+						})
+						~= nil
+				)
+		else
+			activeObserved = if kind == "Workshop"
+				then phase == "Active"
+					and endStep ~= nil
+					and type(stage) == "number"
+					and stage % 1 == 0
+					and stage >= 1
+					and stage < endStep
+					and Sites.workAction(room, kind, stage) ~= nil
+				elseif phase == "Pickup" or phase == "Handover" then stage == phase
+				elseif phase == "Sort" or phase == "Pack" then kind == "Courier" and stage == phase
+				elseif phase == "Rent" or phase == "Secure" then kind == "Moving" and stage == phase
+				elseif phase == "Carry" then stage == "Carry"
+					or stage == "OwnCarry"
+					or (kind == "Moving" and (stage == "Tilt" or stage == "OwnTilt"))
+				elseif phase == "Loaded" then stage == "Mount"
+					or stage == "OwnMount"
+					or stage == "Ride"
+					or stage == "Unload"
+				else false
+		end
 		if activeObserved then
 			return nil, false, nil
 		end
@@ -799,6 +872,45 @@ function District.start(
 				return nil, true, model
 			end
 		elseif phase ~= stage then
+			return nil, true, model
+		end
+		if project then
+			local depot = model:FindFirstChild("Depot")
+			local pickup = if depot then depot:FindFirstChild("Plate") else nil
+			local delivery = model:FindFirstChild("Delivery")
+			if
+				phase ~= "Offer"
+				or not pickup
+				or not pickup:IsA("BasePart")
+				or not delivery
+				or not delivery:IsA("BasePart")
+			then
+				return nil, true, model
+			end
+			if kind == "Renovation" then
+				local clientRoom = if homes
+					then homes:FindFirstChild("Client_" .. player.UserId)
+					else nil
+				if
+					not clientRoom
+					or not clientRoom:IsA("Model")
+					or clientRoom:GetAttribute("OwnerUserId") ~= player.UserId
+				then
+					return nil, true, model
+				end
+			else
+				local point = model:FindFirstChild("WorkPoint")
+				local studio = model:FindFirstChild("StudioRoom")
+				if
+					not point
+					or not point:IsA("BasePart")
+					or not studio
+					or not studio:IsA("Folder")
+				then
+					return nil, true, model
+				end
+			end
+		elseif kind == "Lamp" and model:GetAttribute("RouteAction") ~= nil then
 			return nil, true, model
 		end
 		local observation: OfferPreview.Observation = {
@@ -816,7 +928,7 @@ function District.start(
 			fragile = model:GetAttribute("Fragile"),
 			tall = model:GetAttribute("Tall"),
 			straps = model:GetAttribute("StrapsRequired"),
-			template = model:GetAttribute("Template"),
+			template = if kind == "Moving" then model:GetAttribute("Template") else nil,
 			own = model:GetAttribute(
 				if kind == "Courier" then "OwnRideEligible" else "OfferOwnEligible"
 			),
@@ -824,9 +936,12 @@ function District.start(
 			featured = model:GetAttribute("CommissionKit"),
 			commissionId = model:GetAttribute("CommissionId"),
 			commissionQuote = model:GetAttribute("CommissionQuote"),
+			orderId = if kind == "Repair" then model:GetAttribute("OrderId") else nil,
+			paired = if kind == "Repair" then model:GetAttribute("Paired") else nil,
+			precision = if kind == "Repair" then model:GetAttribute("Precision") else nil,
 		}
 		local preview = OfferPreview.evaluate(observation)
-		if preview and kind ~= "Workshop" then
+		if preview and logistics then
 			local function vehicle(
 				parent: Instance?,
 				vehicleName: string,

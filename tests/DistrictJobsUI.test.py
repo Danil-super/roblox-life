@@ -43,6 +43,7 @@ local workspace=Instance.new("Workspace")
 checks = """
 local homes=child(workspace,"Folder","Homes")
 local room=child(homes,"Model","Home_1");room.attrs.OwnerUserId=1
+local clientRoom=child(homes,"Model","Client_1");clientRoom.attrs.OwnerUserId=1
 local desk=child(room,"BasePart","Desk")
 local point=child(desk,"Attachment","WorkPoint")
 local bench=child(room,"Model","StoolBench");bench.attrs.Step=0
@@ -55,7 +56,7 @@ local moving=child(room,"Folder","Moving");moving.attrs.RouteStage="Offer";movin
 child(child(moving,"Model","Pickup"),"BasePart","Plate");local moveRecipient=child(child(moving,"Model","Recipient"),"BasePart","Plate");moveRecipient.attrs.RecipientAddress=201
 local van=child(moving,"Model","CargoVan");child(van,"BasePart","Bay");child(van,"VehicleSeat","Driver")
 local nook=child(room,"Folder","Renovation");local brief=child(nook,"BasePart","Brief");local kit=child(child(nook,"Part","Depot"),"BasePart","Plate");local mat=child(nook,"BasePart","Delivery");local shelfPoint=child(nook,"BasePart","ShelfPoint");shelfPoint.attrs.ActionKey="shelfLeft";nook.attrs.Phase="Offer"
-local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";door.attrs.OfferPay=65;child(door,"BasePart","WorkPoint")
+local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";door.attrs.OfferPay=65;door.attrs.Paired=false;door.attrs.Precision=false;local doorPoint=child(door,"BasePart","WorkPoint")
 child(room,"BasePart","Lamp")
 local jobs=Instance.new("Frame");local heading=child(jobs,"TextLabel","Heading")
 local rates=Instance.new("RemoteEvent");local stateEvent=rates
@@ -114,6 +115,18 @@ local function publishOffers()
   a.OfferPreview=OfferPreview.encodeWorkshop({kind="Workshop",phase=a.Phase,key=a.OfferPreviewKey,
    featured=a.CommissionKit,commissionQuote=a.CommissionQuote,commissionId=a.CommissionId},quotes)
  elseif a.RouteAction and not a.CancelToken then a.Phase="Active" end
+ for _,entry in {{"RepairDoor","Repair"},{"LampBench","Lamp"},{"Renovation","Renovation"},{"Atelier","Atelier"}} do
+  local m=room:FindFirstChild(entry[1]);local k=entry[2]
+  if m then
+   local f=m.attrs
+   if (f.Phase=="Offer" or f.Phase=="Paid") and not f.CancelToken then
+    f.OfferPreviewKey=k..":1:fixture"
+    if k=="Repair" then f.OrderId=f.OfferPreviewKey end
+    f.OfferPreview=OfferPreview.encodeStation({kind=k,phase=f.Phase,stage=f.Phase,key=f.OfferPreviewKey,
+     orderId=f.OrderId,quote=f.OfferPay,paired=f.Paired,precision=f.Precision})
+   else f.OfferPreviewKey=nil;f.OfferPreview=nil end
+  end
+ end
 end
 local function render()publishOffers();actualRender()end
 local function detailText()
@@ -227,7 +240,7 @@ for _,locale in {"ru","en"} do
   local b=card(k);assert(b.Active and string.find(b.Text,price,1,true) and string.find(b.Text,t("districtCard"..k),1,true))
   local before=#selected
   b.click()
-  if k~="Repair" then
+  if k=="Repair" or k=="Workshop" or k=="Courier" or k=="Moving" then
    assert(details.Visible and #selected==before,"Offer card accepted or routed before explicit choice")
    assert(not list.Visible and detailText():find(t("offerPlannedStages"),1,true))
    details:FindFirstChild("Route").click()
@@ -240,7 +253,9 @@ for _,locale in {"ru","en"} do
  for phase,expected in {Offer={brief,"nookAccept"},Collect={kit,"nookLift"},Carry={mat,"nookDeliver"},Delivered={mat,"nookStartPaint"},Busy={mat,"nookBusy"},Painting={mat,"nookPainting"},Painted={shelfPoint,"shelfLeft"},Furnished={brief,"nookSubmit"},Completed={brief,"nookReviewResult"}} do
   nook.attrs.Phase=phase;render();local b=card("Renovation")
   assert(Sites.station(room,"Renovation")==expected[1] and b.Active and b.Text:find(t(expected[2]),1,true),b.Text)
-  b.click();assert(selected[#selected]=="Renovation")
+  local before=#selected;b.click()
+  if phase=="Offer" then assert(details.Visible and #selected==before,"Nook offer skipped preview");details:FindFirstChild("Route").click() end
+  assert(selected[#selected]=="Renovation" and #selected==before+1)
  end
 end
 moving.attrs.Tall=true;moving.attrs.OfferPay=155
@@ -754,7 +769,7 @@ assert(not doorPlan.Visible and not lampPlan.Visible,"Repair plan shown on Offer
 local lampActions={Inspect="lampInspect",Diagnose="lampDiagnose",Replace="lampReplace",Low="lampLow",High="lampHigh",Submit="lampSubmit"}
 local function repairState(f,kind,phase,token,round,paired,quote)
  f.attrs.Phase=phase;f.attrs.CancelToken=token;f.attrs.RepairRound=round
- f.attrs.Paired=paired;f.attrs.OfferPay=quote
+ f.attrs.Paired=paired;f.attrs.OfferPay=quote;if kind=="Door" then f.attrs.Precision=not paired and quote==85 end
  f.attrs.RouteAction=if kind=="Lamp" then lampActions[phase] else nil
  f.attrs.RepairPlan=assert(RepairPlan.encode({token=token,kind=kind,phase=phase,round=round,
   paired=paired,quote=quote,action=f.attrs.RouteAction}),"Fixture repair snapshot invalid")
@@ -879,7 +894,7 @@ bench.attrs.Phase="Offer";bench.attrs.Step=0;bench.attrs.CancelToken=nil;bench.a
 courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";courier.attrs.CancelToken=nil;courier.attrs.RoutePlan=nil
 moving.attrs.Phase="Offer";moving.attrs.RouteStage="Offer";moving.attrs.CancelToken=nil;moving.attrs.RoutePlan=nil
 render()
-local studio=child(room,"Folder","Atelier")
+local studio=child(room,"Folder","Atelier");local studioRoom=child(studio,"Folder","StudioRoom")
 local sign=child(studio,"BasePart","Brief")
 local workPoint=child(studio,"BasePart","WorkPoint");workPoint.attrs.ActionKey="atelierFitSupplies"
 local depot=child(child(studio,"BasePart","Depot"),"BasePart","Plate")
@@ -891,7 +906,9 @@ for _,locale in {"en","ru"} do
   studio.attrs.Phase=stage;render();local b=card("Atelier")
   assert(Sites.station(room,"Atelier")==info[1] and b.Active and b.Text:find(t(info[2]),1,true),b.Text)
   assert((b.Text:find("$325",1,true)~=nil)==(stage~="Completed"),b.Text)
-  b.click();assert(selected[#selected]=="Atelier")
+  local before=#selected;b.click()
+  if stage=="Offer" then assert(details.Visible and #selected==before,"Atelier offer skipped preview");details:FindFirstChild("Route").click() end
+  assert(selected[#selected]=="Atelier" and #selected==before+1)
  end
 end
 
@@ -1118,6 +1135,97 @@ local pendingCount=#cancelled
 card("Workshop").click();assert(details.Visible);confirm.click()
 assert(#cancelled==pendingCount,"Hidden pending control resent cancellation")
 details:FindFirstChild("Back").click();assert(keep.Text==t("abandonClose") and not confirm.Active and #cancelled==pendingCount,"Preview cleared pending cooldown")
+-- Fresh stationary details: no active state, no hidden solution, no auto route.
+door.attrs.Phase="Paid";door.attrs.CancelToken=nil;door.attrs.Paired=true;door.attrs.Precision=false;door.attrs.OfferPay=100
+lamp.attrs.Phase="Paid";lamp.attrs.CancelToken=nil;lamp.attrs.RouteAction=nil;lamp.attrs.OfferPay=90
+nook.attrs.Phase="Offer";nook.attrs.OfferPay=360;studio.attrs.Phase="Offer";studio.attrs.OfferPay=325
+render()
+for _,locale in {"en","ru"} do
+ lang=locale;actualRender()
+ for _,case in {
+  {"Repair","$100","offerDoorAddress",{"doorPlanInspect","doorPlanDiagnose","doorPlanPart","doorPlanFasten","doorPlanOpen","doorPlanClose","offerDoorRepeat","doorPlanSubmit"}},
+  {"Lamp","$90","offerLampAddress",{"lampPlanInspect","lampPlanDiagnose","lampPlanReplace","lampPlanLow","lampPlanHigh","lampPlanSubmit"}},
+  {"Renovation","$360","offerNookAddress",{"offerNookSupplies","offerNookPaint","offerNookShelfBuild","offerNookToneMount","offerNookLightRepair","lampPlanLow","lampPlanHigh","nookConfirmLight","nookSubmit"}},
+  {"Atelier","$325","offerAtelierAddress",{"offerAtelierBuild","assemblyPlanCheck-cabinet","offerAtelierLayout","atelierPack","atelierLift","offerAtelierDeliverStock","atelierSubmit"}},
+ } do
+  local k,price,addressKey,steps=case[1],case[2],case[3],case[4]
+  local before=#selected;local scroll={Y=77};list.CanvasPosition=scroll;GuiService.SelectedObject=card(k);card(k).click()
+  assert(details.Visible and not list.Visible and #selected==before and GuiService.SelectedObject==details:FindFirstChild("Route"),"Station offer skipped route-only preview")
+  local value=detailText()
+  assert(value:find(price,1,true) and value:find(t(addressKey),1,true) and value:find(t("offerRequirements"),1,true)
+   and value:find(t("offerPlannedStages"),1,true),"Missing real station quote, address or requirements")
+  for i,key in steps do
+   assert(t(key)~=key and value:find(tostring(i)..". "..t(key),1,true),"Missing truthful localized stage: "..key)
+  end
+  assert(not value:find(t("workPlanDone"),1,true) and not value:find(t("workPlanCurrent"),1,true)
+   and not value:find("door-hinge-v1",1,true) and not value:find("door-latch-v1",1,true)
+   and not value:find(t("doorPin"),1,true) and not value:find(t("doorPlate"),1,true)
+   and not value:find(t("lampTraceEmitter"),1,true) and not value:find(t("lampTraceControl"),1,true),
+   "Prospective details disclosed hidden fault or active completion")
+  if k=="Repair" or k=="Lamp" then assert(details:FindFirstChild("Title").Text:find(t("offerNextOrder"),1,true),"Paid next offer mislabeled")
+  else assert(value:find(t("offerWholeProject"),1,true),"Complex payout was not labeled as whole project") end
+  local bottom=0
+  for _,row in detailBody:GetChildren() do
+   assert(not row.Active and not row.Selectable,"Prospective stage consumed focus")
+   if row.Visible then assert(row.Position.Y>=bottom,"Overlapping prospective rows");bottom=row.Position.Y+row.Size.Y end
+  end
+  assert(detailBody.CanvasSize.Y>=bottom and details:FindFirstChild("Back").Size.Y==44 and details:FindFirstChild("Route").Size.Y==44,
+   "Station prospective content or touch controls clipped")
+  details:FindFirstChild("Back").click();assert(not details.Visible and list.Visible and list.CanvasPosition==scroll
+   and GuiService.SelectedObject==card(k) and #selected==before,"Back lost focus or routed")
+  card(k).click();details:FindFirstChild("Route").click();details:FindFirstChild("Route").click()
+  assert(#selected==before+1 and selected[#selected]==k,"Explicit route was not once")
+ end
+end
+door.attrs.Phase="Offer";door.attrs.Paired=false;door.attrs.Precision=false;door.attrs.OfferPay=65;render();card("Repair").click()
+assert(details.Visible and detailText():find("$65",1,true) and not detailText():find(t("offerDoorRepeat"),1,true),"Normal quote used paired plan")
+details:FindFirstChild("Back").click()
+door.attrs.Precision=true;door.attrs.OfferPay=85;render();card("Repair").click()
+assert(details.Visible and detailText():find("$85",1,true) and detailText():find(t("doorPrecisionBrief"),1,true),"Precision quote lost actual requirement")
+local staleCount=#selected;door.attrs.OrderId="door:new";details:FindFirstChild("Route").click()
+assert(not details.Visible and #selected==staleCount,"Stale door order routed")
+actualRender();assert(not card("Repair").Active,"Mixed order identity remained actionable")
+render();card("Repair").click()
+door.attrs.OrderId="door:1:next";door.attrs.OfferPreviewKey=door.attrs.OrderId
+door.attrs.OfferPay=65;door.attrs.Precision=false
+door.attrs.OfferPreview=assert(OfferPreview.encodeStation({kind="Repair",phase="Offer",stage="Offer",key=door.attrs.OrderId,
+ orderId=door.attrs.OrderId,quote=65,paired=false,precision=false}))
+details:FindFirstChild("Route").click()
+assert(not details.Visible and #selected==staleCount,"Coherent new offer replaced the quoted route without consent")
+render();card("Repair").click();doorPoint.Parent=nil;actualRender()
+assert(not details.Visible and not card("Repair").Active,"Missing door stand offered")
+doorPoint.Parent=door;render()
+card("Lamp").click();lamp.attrs.OfferPay=91;details:FindFirstChild("Route").click()
+assert(not details.Visible and #selected==staleCount,"Stale lamp quote routed");lamp.attrs.OfferPay=90;render()
+card("Renovation").click();kit.Parent=nil;actualRender()
+assert(not details.Visible and not card("Renovation").Active,"Missing KIT counter retained offer")
+kit.Parent=nook:FindFirstChild("Depot");render()
+card("Renovation").click();clientRoom.attrs.OwnerUserId=9;actualRender()
+assert(not details.Visible and not card("Renovation").Active,"Foreign client room offered")
+clientRoom.attrs.OwnerUserId=1;render()
+card("Atelier").click();delivery.Parent=nil;actualRender()
+assert(not details.Visible and not card("Atelier").Active,"Missing ART delivery marker retained offer")
+delivery.Parent=studio;render()
+card("Atelier").click();workPoint.Parent=nil;actualRender()
+assert(not details.Visible and not card("Atelier").Active,"Missing studio work station retained offer")
+workPoint.Parent=studio;render()
+card("Atelier").click();studioRoom.Parent=nil;actualRender()
+assert(not details.Visible and not card("Atelier").Active,"Missing real studio retained offer")
+studioRoom.Parent=studio;render()
+-- Completed complex projects keep the existing one-tap receipt route, never a new quote.
+for _,entry in {{"Renovation",nook},{"Atelier",studio}} do
+ local k,m=entry[1],entry[2];local beforeTransition=#selected;card(k).click();m.attrs.Phase="Completed"
+ details:FindFirstChild("Route").click();actualRender()
+ assert(#selected==beforeTransition,"Stale prospective click routed to a completed receipt")
+ assert(not details.Visible and card(k).Active and not card(k).Text:find("$",1,true),"Completed project remained prospective")
+ local before=#selected;card(k).click();assert(not details.Visible and #selected==before+1 and selected[#selected]==k,"Completed receipt no longer routed")
+ m.attrs.Phase="Paid";actualRender();card(k).click();assert(#selected==before+1 and not card(k).Active,"Repeat project was invented")
+ m.attrs.Phase="Offer";render()
+end
+door.attrs.Phase="Inspect";door.attrs.CancelToken="station-preview-pending";now=600;render();abandon.click();confirm.click()
+local stationaryPending=#cancelled;card("Renovation").click();assert(details.Visible)
+confirm.click();assert(#cancelled==stationaryPending,"Hidden pending control resent")
+details:FindFirstChild("Back").click();assert(keep.Text==t("abandonClose") and not confirm.Active and #cancelled==stationaryPending,"Complex preview reset ordinary pending")
 card("Workshop").click();jobs.Visible=false;jobs.changed();assert(not details.Visible and not page.Visible)
 """
 # Execute the actual client command mapper too; tests must not hide a wrong remote action.

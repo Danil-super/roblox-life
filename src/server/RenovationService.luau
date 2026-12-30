@@ -9,6 +9,7 @@ local World = require("./World")
 local Scene = require("./CourierScene")
 local OwnerPrompt = require("./OwnerPrompt")
 local NookShelf = require("./NookShelf")
+local OfferPreview = require(game:GetService("ReplicatedStorage").Shared.DistrictOfferPreview)
 local Service = {}
 
 function Service.attach(
@@ -158,6 +159,22 @@ function Service.attach(
 		local previous = phase
 		phase = nextPhase
 		site:SetAttribute("Phase", phase)
+		local offerKey = "nook:" .. owner.UserId
+		local preview = if phase == "Offer"
+				and site.Parent == home.model
+				and order:IsDescendantOf(site)
+				and pickup:IsDescendantOf(site)
+				and pad:IsDescendantOf(site)
+			then OfferPreview.encodeStation({
+				kind = "Renovation",
+				phase = phase,
+				stage = phase,
+				key = offerKey,
+				quote = Config.nookPay.dollars,
+			})
+			else nil
+		site:SetAttribute("OfferPreviewKey", if preview then offerKey else nil)
+		site:SetAttribute("OfferPreview", preview)
 		if action then
 			action:Destroy()
 			action = nil

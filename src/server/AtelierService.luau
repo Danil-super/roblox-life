@@ -12,6 +12,7 @@ local Bench = require("./StoolBench")
 local Cabinet = require("./CabinetBench")
 local OwnerPrompt = require("./OwnerPrompt")
 
+local OfferPreview = require(RS.Shared.DistrictOfferPreview)
 local Atelier = {}
 function Atelier.attach(
 	profiles: Profiles.API,
@@ -299,6 +300,23 @@ function Atelier.attach(
 		local previous = phase
 		phase = nextPhase
 		site:SetAttribute("Phase", phase)
+		local offerKey = "atelier:" .. owner.UserId
+		local preview = if phase == "Offer"
+				and site.Parent == home.model
+				and brief:IsDescendantOf(site)
+				and depot:IsDescendantOf(site)
+				and point:IsDescendantOf(site)
+				and drop:IsDescendantOf(site)
+			then OfferPreview.encodeStation({
+				kind = "Atelier",
+				phase = phase,
+				stage = phase,
+				key = offerKey,
+				quote = pay.dollars,
+			})
+			else nil
+		site:SetAttribute("OfferPreviewKey", if preview then offerKey else nil)
+		site:SetAttribute("OfferPreview", preview)
 		clear()
 		if project and project.layout then
 			showCabinet(project.layout)

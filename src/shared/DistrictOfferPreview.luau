@@ -23,6 +23,9 @@ export type Observation = {
 	featured: unknown?,
 	commissionId: unknown?,
 	commissionQuote: unknown?,
+	orderId: unknown?,
+	paired: unknown?,
+	precision: unknown?,
 }
 export type Details = {
 	raw: string,
@@ -272,6 +275,100 @@ local function workshop(o: Observation, quotes: { KitQuote }): Details?
 		featured = if type(featured) == "string" then featured else nil,
 	}
 end
+-- Only neutral task descriptions, never a diagnosis, selected part,
+-- target notch, generated template or hidden lamp signal.
+local stationRows: { [string]: { string } } = {
+	Repair = {
+		"doorPlanInspect",
+		"doorPlanDiagnose",
+		"doorPlanPart",
+		"doorPlanFasten",
+		"doorPlanOpen",
+		"doorPlanClose",
+		"doorPlanSubmit",
+	},
+	Lamp = {
+		"lampPlanInspect",
+		"lampPlanDiagnose",
+		"lampPlanReplace",
+		"lampPlanLow",
+		"lampPlanHigh",
+		"lampPlanSubmit",
+	},
+	Renovation = {
+		"offerNookSupplies",
+		"offerNookPaint",
+		"offerNookShelfBuild",
+		"offerNookToneMount",
+		"offerNookLightRepair",
+		"lampPlanLow",
+		"lampPlanHigh",
+		"nookConfirmLight",
+		"nookSubmit",
+	},
+	Atelier = {
+		"offerAtelierBuild",
+		"assemblyPlanCheck-cabinet",
+		"offerAtelierLayout",
+		"atelierPack",
+		"atelierLift",
+		"offerAtelierDeliverStock",
+		"atelierSubmit",
+	},
+}
+local function stationary(o: Observation): Details?
+	local phase, key = base(o)
+	local quote = int(o.quote)
+	local kind = o.kind
+	local rows = if type(kind) == "string" then stationRows[kind] else nil
+	if
+		not phase
+		or not key
+		or not quote
+		or not rows
+		or type(kind) ~= "string"
+		or o.stage ~= phase
+	then
+		return nil
+	end
+	if (kind == "Renovation" or kind == "Atelier") and phase ~= "Offer" then
+		return nil -- one completed project is a receipt, never another offer
+	end
+	local variant: string? = nil
+	local steps = table.clone(rows)
+	if kind == "Repair" then
+		if
+			o.orderId ~= key
+			or type(o.paired) ~= "boolean"
+			or type(o.precision) ~= "boolean"
+			or (o.paired and o.precision)
+		then
+			return nil
+		end
+		variant = if o.paired then "paired" elseif o.precision then "precision" else "normal"
+		if o.paired then
+			steps[#steps] = "offerDoorRepeat"
+			table.insert(steps, "doorPlanSubmit")
+		end
+	elseif o.orderId ~= nil or o.paired ~= nil or o.precision ~= nil then
+		return nil
+	end
+	local raw = string.format("1|%s|%s|%s|%d|%s", kind, phase, key, quote, variant or "-")
+	return {
+		raw = raw,
+		kind = kind :: string,
+		phase = phase :: string,
+		key = key,
+		steps = steps,
+		quote = quote,
+		variant = variant,
+	}
+end
+
+function Preview.encodeStation(o: Observation): string?
+	local p = stationary(o)
+	return if p then p.raw else nil
+end
 function Preview.encodeRoute(o: Observation): string?
 	local p = route(o)
 	return if p then p.raw else nil
@@ -300,8 +397,10 @@ function Preview.evaluate(o: Observation): Details?
 			table.insert(q, { kit = kit, base = low, max = high })
 		end
 		p = workshop(o, q)
-	else
+	elseif o.kind == "Courier" or o.kind == "Moving" then
 		p = route(o)
+	else
+		p = stationary(o)
 	end
 	return if p and p.raw == raw then p else nil
 end

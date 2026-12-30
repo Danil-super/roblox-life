@@ -8,6 +8,7 @@ local Lamp = require("./Domain/LampRepair")
 local Economy = require("./Domain/Economy")
 local Config = require("./Domain/EconomyConfig")
 local WorkPlan = require(RS.Shared.RepairWorkPlan)
+local OfferPreview = require(RS.Shared.DistrictOfferPreview)
 
 local Service = {}
 function Service.start(profiles: Profiles.API)
@@ -73,6 +74,20 @@ function Service.start(profiles: Profiles.API)
 				"RouteAction",
 				if stage == "Offer" or stage == "Paid" then nil else Lamp.actions[stage]
 			)
+			local offerKey = "lamp:"
+				.. owner.UserId
+				.. ":"
+				.. (if stage == "Paid" then sequence + 1 else sequence)
+			local preview = OfferPreview.encodeStation({
+				kind = "Lamp",
+				phase = stage,
+				stage = stage,
+				key = offerKey,
+				token = if stage == "Offer" or stage == "Paid" then nil else attempt,
+				quote = Config.lampPay.dollars,
+			})
+			model:SetAttribute("OfferPreviewKey", if preview then offerKey else nil)
+			model:SetAttribute("OfferPreview", preview)
 			local round = if attempt and stage ~= "Offer" and stage ~= "Paid" then 1 else nil
 			model:SetAttribute("RepairRound", round)
 			model:SetAttribute(

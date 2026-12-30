@@ -1368,6 +1368,57 @@ en["offerAssembleChoices"], ru["offerAssembleChoices"] =
 en["offerCheckChoices"], ru["offerCheckChoices"] =
 	"Test stool, shelf or drawer both ways",
 	"Проверить табурет, полку или открыть и закрыть ящик"
+en["offerDoorAddress"], ru["offerDoorAddress"] =
+	"Green door stand by home", "Зелёный дверной стенд у дома"
+en["offerLampAddress"], ru["offerLampAddress"] =
+	"Lamp test bench by home", "Стенд светильника у дома"
+en["offerNookAddress"], ru["offerNookAddress"] =
+	"Nina’s reading nook · KIT stand", "Уголок Нины · стойка KIT"
+en["offerAtelierAddress"], ru["offerAtelierAddress"] =
+	"Lev’s studio · ART stand", "Мастерская Льва · стойка ART"
+en["offerDoorTools"], ru["offerDoorTools"] =
+	"Fittings and tools at the stand", "Детали и инструмент на стенде"
+en["offerDoorRepeat"], ru["offerDoorRepeat"] =
+	"Repeat diagnosis, repair and both tests",
+	"Повторить диагностику, ремонт и обе проверки"
+en["offerLampPrerequisite"], ru["offerLampPrerequisite"] =
+	"Requires one completed door repair",
+	"Требуется один сданный ремонт двери"
+en["offerLampTools"], ru["offerLampTools"] =
+	"Module and diagnostic tools at the bench",
+	"Модуль и инструмент диагностики на стенде"
+en["offerNookMaterials"], ru["offerNookMaterials"] =
+	"KIT materials, mint paint, shelf and light",
+	"Материалы KIT, мятная краска, полка и подсветка"
+en["offerAtelierMaterials"], ru["offerAtelierMaterials"] =
+	"Cabinet kit and fragile ART supplies",
+	"Комплект тумбы и хрупкие материалы ART"
+en["offerWholeProject"], ru["offerWholeProject"] = "Whole project", "За весь проект"
+en["offerProjectFinalPay"], ru["offerProjectFinalPay"] =
+	"Payment only after final handover",
+	"Выплата только после сдачи проекта"
+en["offerNookSupplies"], ru["offerNookSupplies"] =
+	"Collect KIT supplies and deliver to the nook",
+	"Забрать материалы KIT и доставить в уголок"
+en["offerNookPaint"], ru["offerNookPaint"] =
+	"Prepare, paint mint wall and hand it over",
+	"Подготовить, покрасить и сдать мятную стену"
+en["offerNookShelfBuild"], ru["offerNookShelfBuild"] =
+	"Build and check the shelf", "Собрать и проверить полку"
+en["offerNookToneMount"], ru["offerNookToneMount"] =
+	"Choose light tone and mount the shelf",
+	"Выбрать оттенок подсветки и установить полку"
+en["offerNookLightRepair"], ru["offerNookLightRepair"] =
+	"Diagnose and repair the mounted light",
+	"Диагностировать и починить подсветку"
+en["offerAtelierBuild"], ru["offerAtelierBuild"] =
+	"Unpack and assemble the cabinet", "Распаковать и собрать тумбу"
+en["offerAtelierLayout"], ru["offerAtelierLayout"] =
+	"Choose one of two cabinet layouts",
+	"Выбрать одно из двух мест для тумбы"
+en["offerAtelierDeliverStock"], ru["offerAtelierDeliverStock"] =
+	"Carry supplies to the studio and stock cabinet",
+	"Доставить материалы в мастерскую и разложить в тумбе"
 en["districtMoveQuote"] = "№%d · $%d − $%d hire = $%d"
 ru["districtMoveQuote"] = "№%d · $%d − $%d аренды = $%d"
 en["districtOwnVanQuote"] = "Own van $%d · hire $%d"

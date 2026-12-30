@@ -10,6 +10,7 @@ fixture = """
 local Profile=require("../src/server/Domain/Profile")
 local Repair=require("../src/server/Domain/DoorRepair")
 local WorkPlan=require("../src/shared/RepairWorkPlan")
+local OfferPreview=require("../src/shared/DistrictOfferPreview")
 local Economy=require("../src/server/Domain/Economy")
 local Config=require("../src/server/Domain/EconomyConfig")
 local Plans=require("../src/server/Domain/DistrictPlan")
@@ -68,14 +69,23 @@ data.onboarding={completed=true,step="DONE"}
 attach(owner)
 local function checkPlan()
  if phase=="Offer" or phase=="Paid" then
-  assert(not model.RepairPlan and not model.RepairRound,"Terminal door retained repair plan");return
+  assert(not model.RepairPlan and not model.RepairRound,"Terminal door retained repair plan")
+  local preview=assert(OfferPreview.evaluate({raw=model.OfferPreview,kind="Repair",phase=model.Phase,stage=model.Phase,
+   key=model.OfferPreviewKey,orderId=model.OrderId,quote=model.OfferPay,paired=model.Paired,precision=model.Precision,token=model.CancelToken}),
+   "Actual door did not publish a neutral prospective quote")
+  assert(preview.quote==model.OfferPay and preview.phase==phase and preview.steps[#preview.steps]=="doorPlanSubmit"
+   and (table.find(preview.steps,"offerDoorRepeat")~=nil)==model.Paired,"Door offer mismatched actual paired/precision quote")
+  assert(not preview.raw:find("hinge",1,true) and not preview.raw:find("latch",1,true),"Door offer revealed hidden fault")
+  return
  end
+ assert(not model.OfferPreview and not model.OfferPreviewKey,"Active door retained a prospective plan")
  return assert(WorkPlan.evaluate({raw=model.RepairPlan,token=model.CancelToken,kind="Door",phase=model.Phase,
   round=model.RepairRound,paired=model.Paired,quote=model.OfferPay,action=nil}),"Active door snapshot disagrees with actual station")
 end
 local function use(key)
  local input=shown[key];input.begin(owner);now+=.3;input.fire(owner);checkPlan()
 end
+checkPlan()
 local accept=shown.doorAccept
 accept.begin(owner);now+=.01;accept.fire(owner)
 local other={Character=char};accept.begin(other);now+=4;accept.fire(other)
@@ -142,6 +152,7 @@ assert(cycleTwo.current==2 and cycleTwo.checked==1 and cycleTwo.counts[6]==1 and
 local pairToken,pairOrder,pairSeed=model.CancelToken,model.OrderId,model.Seed
 cancel(owner,pairToken)
 assert(phase=="Offer" and not model.RepairPlan and not model.RepairRound and model.OrderId==pairOrder and model.Seed==pairSeed)
+checkPlan()
 steps({"doorAccept","doorInspect","doorHinge","doorPin","doorAdjust","doorAdjust","doorFasten","doorOpen","doorClose"})
 assert(model.CancelToken~=pairToken and checkPlan().checked==1 and model.RepairRound==2)
 cancel(owner,pairToken);assert(phase=="Diagnose" and model.RepairRound==2)
@@ -178,6 +189,7 @@ for _,target in {"Inspect","Diagnose","Parts","Align","Open","Close","Submit"} d
  local token=model.CancelToken
  cancel(owner,token)
  assert(phase=="Offer" and not model.RepairPlan and not model.RepairRound and model.OrderId==nextOrder and model.Seed==nextSeed and model.OfferPay==nextPay)
+ checkPlan()
  assert(calls==4 and data.wallet.dollars==315,"Voluntary reset changed a paid profile")
 end
 """
