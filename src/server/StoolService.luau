@@ -240,18 +240,18 @@ function Service.start(profiles: Profiles.API): ()
 					if work.step == check + 1 then
 						local character = actor.Character
 						local submitting = attempt
-						local order = sequence
+						local submittedOrder = sequence
 						if not submitting then
 							return
 						end
 						busy = true
 						local kit = work.kit or "stool"
-						if Economy.assemblyCount(p, kit) < order then
+						if Economy.assemblyCount(p, kit) < submittedOrder then
 							profiles.change(actor, function(candidate)
 								return Economy.deliverAssembly(
 									candidate,
 									kit,
-									order,
+									submittedOrder,
 									work.mistakes,
 									os.time(),
 									commissioned
@@ -269,7 +269,7 @@ function Service.start(profiles: Profiles.API): ()
 						if view.model.Parent ~= home.model then
 							return
 						end
-						if not confirmed or Economy.assemblyCount(confirmed, kit) ~= order then
+						if not confirmed or Economy.assemblyCount(confirmed, kit) ~= submittedOrder then
 							draw("kitRetry")
 							return
 						end
