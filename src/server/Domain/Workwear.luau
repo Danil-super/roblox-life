@@ -21,7 +21,7 @@ function Workwear.buy(profile: Profile.Profile, at: number): boolean
 		acquiredAt = at,
 		equipped = false,
 	}
-	profile.schemaVersion = Profile.WORKWEAR_SCHEMA_VERSION
+	profile.schemaVersion = math.max(profile.schemaVersion, Profile.WORKWEAR_SCHEMA_VERSION)
 	return true
 end
 

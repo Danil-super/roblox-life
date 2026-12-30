@@ -73,6 +73,18 @@ local function overlaps(a: Box, b: Box): boolean
 	end
 	return true
 end
+-- Home editing and its inventory projection share this predicate. A
+-- workshop-held item is still owned, but not in the home-selectable inventory.
+-- Persisted occupancy matters even while workshop creation is disabled.
+function Furniture.inWorkshop(p: Profile.Profile, id: string): boolean
+	local workshop = p.ownWorkshop
+	return workshop ~= nil and workshop.placements[id] ~= nil
+end
+
+function Furniture.homeEligible(p: Profile.Profile, id: string): boolean
+	return Profile.identifier(id) and p.inventory[id] ~= nil and not Furniture.inWorkshop(p, id)
+end
+
 function Furniture.validate(
 	p: Profile.Profile,
 	id: string,
@@ -80,7 +92,7 @@ function Furniture.validate(
 	revision: number
 ): (Pose?, string?)
 	local item = p.inventory[id]
-	if not Profile.identifier(id) or item == nil then
+	if item == nil or not Furniture.homeEligible(p, id) then
 		return nil, "NotOwned"
 	end
 	local spec = Config.catalog[item.catalogItemId]
@@ -193,7 +205,7 @@ function Furniture.place(
 	return true, nil
 end
 function Furniture.store(p: Profile.Profile, id: string, revision: number): (boolean, string?)
-	if not Profile.identifier(id) or p.inventory[id] == nil then
+	if not Furniture.homeEligible(p, id) then
 		return false, "NotOwned"
 	end
 	if not Profile.integer(revision, 0, MAX) then

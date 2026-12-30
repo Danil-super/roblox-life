@@ -249,6 +249,12 @@ function Service.start(profiles: ProfileService.API): ()
 		end)
 		if p then
 			for id, item in p.inventory do
+				-- This DTO has only home placement or Stored. Never invent either
+				-- for an item confirmed in the separate workshop; ownership remains
+				-- in the profile and is not modified by the home projection.
+				if not Furniture.homeEligible(p, id) then
+					continue
+				end
 				local placed = p.housing.placements[id]
 				local entry: Types.Owned = {
 					id = id,
@@ -553,10 +559,15 @@ function Service.start(profiles: ProfileService.API): ()
 				return
 			end
 			local id, revision = d.itemId, d.revision
+			-- Deny before the idempotent home-store shortcut. The home
+			-- inventory does not include the separate occupied workshop item.
+			if Furniture.inWorkshop(p, id) then
+				send(player, "NotOwned", nil, nil, placementRequestId, storeRequestId)
+				return
+			end
 			if
 				action == "store"
-				and Profile.identifier(id)
-				and p.inventory[id] ~= nil
+				and Furniture.homeEligible(p, id)
 				and Profile.integer(revision, 0, 9007199254740991)
 				and p.housing.placements[id] == nil
 			then
