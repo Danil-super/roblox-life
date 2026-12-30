@@ -62,6 +62,17 @@ hold:Fire(own,player);data.Cleared=true;own.Parent.AttributeChanged:Fire("Cleare
 hum.Health=0;local n=#tools;hold:Fire(own,player);assert(#tools==n,"Dead avatar started scraper");hum.Health=100
 hold:Fire(own,player);removed:Fire(own);assert(tools[#tools].dead,"Removed prompt retained tool");own.Enabled=false;data.Cleared=false;modal:Fire();assert(not own.Enabled,"Removed prompt retained subscription")
 added:Fire(own);assert(own.Enabled);local count=#connections;added:Fire(own);assert(#connections==count,"Duplicate event subscribed twice")
+local pickup,pa=prompt(7);pickup.Name="PickupCoverCloth";pa.Available=true;added:Fire(pickup)
+local chair,ca=prompt(7);chair.Name="CoverClientChair";ca.Available=false;added:Fire(chair)
+assert(pickup.Enabled and not chair.Enabled and pickup.ActionText==Strings.text("ru","coverPickupTitle"),"Cover prompt ignored authoritative stage or locale")
+local countTools=#tools;hold:Fire(pickup,player);assert(#tools==countTools,"Cloth pickup used scrape animation")
+pa.Available=false;pickup.Parent.AttributeChanged:Fire("Available");ca.Available=true;chair.Parent.AttributeChanged:Fire("Available")
+assert(not pickup.Enabled and chair.Enabled and chair.ObjectText==Strings.text("ru","coverChair"),"Cover prompt progression wrong")
+hold:Fire(chair,player);assert(#tools==countTools,"Cloth cover used scraper")
+attrs.ModalOpen=true;modal:Fire();assert(not chair.Enabled,"Cover prompt overlaps modal")
+attrs.ModalOpen=false;modal:Fire();assert(chair.Enabled)
+ca.OwnerUserId=8;chair.Parent.AttributeChanged:Fire("OwnerUserId");assert(not chair.Enabled,"Foreign cover prompt activated")
+removed:Fire(pickup);removed:Fire(chair)
 hold:Fire(own,player);destroy:Fire();assert(tools[#tools].dead,"Destroyed HUD retained tool");for _,c in connections do assert(not c.Connected,"Destroyed HUD retained prompt subscription")end
 local n=#tools;hold:Fire(own,player);assert(#tools==n,"Destroyed HUD accepted late hold");own.Enabled=false;api.render();modal:Fire();assert(not own.Enabled,"Late render revived prompt")
 print("PASS PreparationPrompts: actual owner/late replication, EN-RU, menus/profile, confirmed clear, removal/dedup and cleanup")

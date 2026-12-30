@@ -18,6 +18,7 @@ local Result=require("../src/server/Domain/JobResult")
 local Players={};local player={Parent=Players}
 local data=Profile.new(1);data.progression.paintingXP=210;assert(Jobs.accept(data,"job","paint-duo-v1"))
 local p=data
+local advancedCover=false
 local profiles={read=function()return p end}
 local calls={};local ctx={saving=false,site={update=function(...)table.insert(calls,{...})end},work=Painting.new("job","work",0,Config,{primary="mint",secondary="rose"})}
 local finishes={};ctx.wallFinish={update=function(w,j,a)table.insert(finishes,{work=w,job=j,available=a})end}
@@ -58,6 +59,25 @@ data.jobs.active.status="Abandoned";send(player,ctx,nil);assert(calls[#calls][1]
 data.jobs.active.status="Accepted";ctx.work=nil;send(player,ctx,"Restart");assert(calls[#calls][1]=="Inspect","Death retained prepared work")
 p=nil;send(player,ctx,"Unavailable");assert(not calls[#calls][3],"Missing profile retained site")
 assert(data.wallet.dollars==0 and data.progression.paintingXP==210,"Visual projection changed economy")
+p=data;data.jobs.active.status="Abandoned"
+data.progression.paintingXP=470;assert(Jobs.accept(data,"advanced","paint-sunroom-v1"))
+advancedCover=true
+ctx.work=Painting.new("advanced","cover",0,Config,{primary="warm-white",secondary="mint"},nil,true,true)
+local coverWork=ctx.work
+local targetExists=true; local lastCover
+ctx.furnitureCover={update=function(w,phase,available)
+ assert(w==coverWork and available and phase=="Prepare","Cover scene received wrong snapshot")
+ lastCover=Painting.coverStage(w);return targetExists
+end}
+assert(Painting.step(coverWork,"inspect",nil,0,true))
+for i=1,3 do assert(Painting.beginPreparation(coverWork,i,i*2,true));assert(Painting.finishPreparation(coverWork,i,i*2+1,true)) end
+send(player,ctx,nil);local snapshot=snapshots[#snapshots]
+assert(lastCover=="Pickup" and snapshot.coverStage=="Pickup" and snapshot.coverTargetReady and snapshot.preparationRequired==3 and snapshot.preparedCount==3,"Snapshot mislabeled cover as fourth scrape")
+targetExists=false;send(player,ctx,nil);assert(snapshots[#snapshots].coverTargetReady==false,"Missing object was advertised as ready")
+targetExists=true;assert(Painting.takeCloth(coverWork,8,true));send(player,ctx,nil);assert(snapshots[#snapshots].coverStage=="Cover","Pickup concealed next action")
+assert(Painting.coverFurniture(coverWork,9,true));send(player,ctx,nil)
+assert(snapshots[#snapshots].coverStage=="Covered" and snapshots[#snapshots].coverTargetReady==nil,"Completed cover retained live target")
+assert(data.wallet.dollars==0,"Cover projection paid")
 local count=#calls;player.Parent={};send(player,ctx,nil);assert(#calls==count,"Departed actor still updated its room")
 print("PASS PaintWorksiteAdapter: actual snapshot source, denied prepare/color, pending/missing, duo/next color, death/cancel/complete and no economy mutation")
 '''

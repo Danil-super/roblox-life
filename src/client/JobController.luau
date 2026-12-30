@@ -336,11 +336,18 @@ function Controller.start(
 		local s = state
 		return s ~= nil
 			and s.phase == "Prepare"
-			and (s.preparedCount or 0) < (s.preparationRequired or 0)
+			and (
+				(s.preparedCount or 0) < (s.preparationRequired or 0)
+				or s.coverStage == "Pickup"
+				or s.coverStage == "Cover"
+			)
 	end
 	local function phaseTitleKey(phase: string): string
 		return if phase == "Prepare" and preparationPending()
-			then "jobScrape"
+			then (if state and state.coverStage == "Pickup"
+				then "coverPickupTitle"
+				elseif state and state.coverStage == "Cover" then "coverApplyTitle"
+				else "jobScrape")
 			else phaseKeys[phase] or "jobOffer"
 	end
 	local function activate(): ()
@@ -512,6 +519,19 @@ function Controller.start(
 			return t(
 				if phase == "SurfaceReady" then "nextSurfaceTouchUpHint" else "handoverTouchUpHint"
 			)
+		end
+		if phase == "Prepare" and state then
+			if
+				(state.coverStage == "Pickup" or state.coverStage == "Cover")
+				and state.coverTargetReady ~= true
+			then
+				return t("coverUnavailableHint")
+			end
+			if state.coverStage == "Pickup" then
+				return t("coverPickupHint")
+			elseif state.coverStage == "Cover" then
+				return t("coverApplyHint")
+			end
 		end
 		if not nearWall then
 			return t(
@@ -685,11 +705,14 @@ function Controller.start(
 		)
 		action.Text = t(nextKey)
 		if preparationPending() then
-			action.Text = string.format(
-				t("scrapeProgress"),
-				if s then s.preparedCount or 0 else 0,
-				if s then s.preparationRequired or 0 else 0
-			)
+			action.Text = if s and s.coverStage == "Pickup"
+				then t("coverPickupTitle")
+				elseif s and s.coverStage == "Cover" then t("coverApplyTitle")
+				else string.format(
+					t("scrapeProgress"),
+					if s then s.preparedCount or 0 else 0,
+					if s then s.preparationRequired or 0 else 0
+				)
 		end
 		resultHeading.Text = t("resultTitle")
 		before.Text, after.Text = t("resultBefore"), t("resultAfter")
@@ -1045,6 +1068,13 @@ function Controller.start(
 			target = if destination and destination:IsA("BasePart") then destination else nil
 		elseif preparation then
 			goal, target = preparation, preparationTarget
+		elseif
+			s
+			and s.phase == "Prepare"
+			and (s.coverStage == "Pickup" or s.coverStage == "Cover")
+		then
+			-- A missing replicated cover target is not the old wall destination.
+			goal, target = nil, nil
 		else
 			goal = Goals.job(s, nearWall)
 		end

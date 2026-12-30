@@ -75,7 +75,14 @@ function Controller.start(body: ScrollingFrame, language: () -> string)
 		for i, row in rows do
 			local status = p.states[i]
 			row.title.Text, row.state.Text =
-				t(if i == 2 and p.preparationPending then "jobScrape" else keys[i]),
+				t(
+					if i == 2 and p.preparationPending
+						then (if s and s.coverStage == "Pickup"
+							then "coverPickupTitle"
+							elseif s and s.coverStage == "Cover" then "coverApplyTitle"
+							else "jobScrape")
+						else keys[i]
+				),
 				t("workPlan" .. status)
 			row.title.Font = if status == "Current"
 				then Enum.Font.GothamBold

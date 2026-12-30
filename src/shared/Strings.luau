@@ -823,6 +823,26 @@ en["offerPaintRollWall"], ru["offerPaintRollWall"] =
 en["offerPaintCheckWall"], ru["offerPaintCheckWall"] =
 	"Check wall %d", "Проверить стену %d"
 en["offerPaintHandover"], ru["offerPaintHandover"] = "Hand over the order", "Сдать заказ"
+en["offerPaintCleanCover"], ru["offerPaintCleanCover"] =
+	"Scrape 3 patches, cover chair and floor",
+	"Очистить 3 участка, укрыть кресло и пол"
+en["offerScrapeCoverAndProtect"], ru["offerScrapeCoverAndProtect"] =
+	"Preparation: scrape 3 patches, cover chair and floor",
+	"Подготовка: очистить 3 участка, укрыть кресло и пол"
+en["coverPickupTitle"], ru["coverPickupTitle"] =
+	"Collect protective cloth", "Взять защитную ткань"
+en["coverApplyTitle"], ru["coverApplyTitle"] = "Cover the chair", "Укрыть кресло"
+en["coverCloth"], ru["coverCloth"] = "Protective cloth", "Защитная ткань"
+en["coverChair"], ru["coverChair"] = "Client's chair", "Кресло клиента"
+en["coverPickupHint"], ru["coverPickupHint"] =
+	"Follow the marker to collect cloth, then cover the chair.",
+	"Следуй к ткани по указателю, затем укрой кресло."
+en["coverApplyHint"], ru["coverApplyHint"] =
+	"Bring the cloth to the chair and cover it before protecting the floor.",
+	"Подойди к креслу с тканью и укрой его, затем защити пол."
+en["coverUnavailableHint"], ru["coverUnavailableHint"] =
+	"Preparation object unavailable. Cancel and restart this order if it does not return.",
+	"Предмет подготовки недоступен. Если он не появится, откажись от заказа и начни заново."
 en["basicRoller"] = "Standard roller"
 ru["basicRoller"] = "Обычный валик"
 en["wideRoller"] = "Wide roller"

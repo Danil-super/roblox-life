@@ -18,6 +18,7 @@ export type ConfigData = {
 }
 export type Size = { width: number, height: number }
 type Point = { u: number, v: number }
+export type CoverStage = "Scrape" | "Pickup" | "Cover" | "Covered"
 export type State = {
 	config: ConfigData,
 	jobId: string,
@@ -39,6 +40,7 @@ export type State = {
 	prepared: { [number]: boolean },
 	prepTarget: number?,
 	prepStartedAt: number,
+	coverState: ("Pickup" | "Cover" | "Covered")?,
 }
 export type Colors = { primary: string, secondary: string? }
 export type Finish = { columns: number, rows: number, masks: { string } }
@@ -102,7 +104,8 @@ function Painting.new(
 	rawConfig: unknown,
 	colors: Colors?,
 	geometry: { Size }?,
-	needsCleaning: boolean?
+	needsCleaning: boolean?,
+	coverFurniture: boolean?
 ): State
 	assert(finite(now), "Valid clock required")
 	local Config = settings(rawConfig, colors)
@@ -144,6 +147,7 @@ function Painting.new(
 		prepared = {},
 		prepTarget = nil,
 		prepStartedAt = now,
+		coverState = if coverFurniture == true then "Pickup" else nil,
 	}
 end
 function Painting.preparedCount(s: State): number
@@ -154,6 +158,43 @@ function Painting.preparedCount(s: State): number
 		end
 	end
 	return count
+end
+function Painting.coverStage(s: State): CoverStage?
+	if s.coverState == "Pickup" and Painting.preparedCount(s) < s.preparationRequired then
+		return "Scrape"
+	end
+	return s.coverState
+end
+function Painting.takeCloth(s: State, now: number, eligible: boolean): boolean
+	if
+		not eligible
+		or s.phase ~= "Prepare"
+		or Painting.coverStage(s) ~= "Pickup"
+		or not finite(now)
+		or now < s.lastAt
+	then
+		return false
+	end
+	s.coverState, s.lastAt = "Cover", now
+	return true
+end
+function Painting.coverFurniture(s: State, now: number, eligible: boolean): boolean
+	if
+		not eligible
+		or s.phase ~= "Prepare"
+		or s.coverState ~= "Cover"
+		or Painting.preparedCount(s) ~= s.preparationRequired
+		or not finite(now)
+		or now < s.lastAt
+	then
+		return false
+	end
+	s.coverState, s.lastAt = "Covered", now
+	return true
+end
+local function prepared(s: State): boolean
+	return Painting.preparedCount(s) == s.preparationRequired
+		and (s.coverState == nil or s.coverState == "Covered")
 end
 function Painting.beginPreparation(s: State, index: number, now: number, eligible: boolean): boolean
 	if
@@ -200,11 +241,7 @@ function Painting.total(s: State): number
 	return if s.config.secondaryColorId then 2 else 1
 end
 function Painting.allReady(s: State): boolean
-	if
-		s.phase ~= "Ready"
-		or Painting.surface(s) ~= Painting.total(s)
-		or Painting.preparedCount(s) ~= s.preparationRequired
-	then
+	if s.phase ~= "Ready" or Painting.surface(s) ~= Painting.total(s) or not prepared(s) then
 		return false
 	end
 	for _, mask in s.completedMasks do
@@ -222,6 +259,7 @@ function Painting.nextSurface(s: State, workId: string, now: number): boolean
 	local second = s.config.secondaryColorId
 	if
 		s.phase ~= "Ready"
+		or (s.coverState ~= nil and not prepared(s))
 		or Painting.surface(s) ~= 1
 		or second == nil
 		or workId == s.workId
@@ -268,6 +306,9 @@ function Painting.reviewError(s: State, now: number): string?
 	if s.phase ~= "Painting" or not finite(now) or now < s.lastAt then
 		return "Retry"
 	end
+	if s.coverState and not prepared(s) then
+		return "Preparation"
+	end
 	if s.count / (s.config.columns * s.config.rows) < s.config.threshold then
 		return "Coverage"
 	end
@@ -288,11 +329,7 @@ function Painting.step(
 	end
 	if action == "inspect" and s.phase == "Inspect" then
 		s.phase = "Prepare"
-	elseif
-		action == "prepare"
-		and s.phase == "Prepare"
-		and Painting.preparedCount(s) == s.preparationRequired
-	then
+	elseif action == "prepare" and s.phase == "Prepare" and prepared(s) then
 		s.phase = "ChooseMaterial"
 	elseif action == "choose" and s.phase == "ChooseMaterial" and material == Config.colorId then
 		s.phase, s.startedAt, s.lastAt = "Painting", now, now
@@ -462,7 +499,7 @@ end
 function Painting.canTouchUp(s: State, saved: Finish?): boolean
 	return s.phase == "Ready"
 		and s.count < s.config.columns * s.config.rows
-		and Painting.preparedCount(s) == s.preparationRequired
+		and prepared(s)
 		and saved ~= nil
 		and #saved.masks == Painting.surface(s)
 		and Painting.validCheckpoint(s, saved)
@@ -495,10 +532,7 @@ function Painting.finish(s: State): Finish?
 	return if Painting.allReady(s) then checkedMasks(s) else nil
 end
 function Painting.checkpoint(s: State, now: number): Finish?
-	if
-		Painting.reviewError(s, now) ~= nil
-		or Painting.preparedCount(s) ~= s.preparationRequired
-	then
+	if Painting.reviewError(s, now) ~= nil or not prepared(s) then
 		return nil
 	end
 	return checkedMasks(s)
@@ -527,6 +561,9 @@ function Painting.restore(s: State, saved: Finish): boolean
 	s.touchUpBase = nil
 	for i = 1, s.preparationRequired do
 		s.prepared[i] = true
+	end
+	if s.coverState then
+		s.coverState = "Covered"
 	end
 	return true
 end

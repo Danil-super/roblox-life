@@ -12,6 +12,8 @@ function Plan.steps(raw: unknown): { Stage }?
 	if
 		type(offer.id) ~= "string"
 		or type(offer.needsCleaning) ~= "boolean"
+		or (offer.coverFurniture ~= nil and type(offer.coverFurniture) ~= "boolean")
+		or (offer.coverFurniture == true and not offer.needsCleaning)
 		or type(offer.colorId) ~= "string"
 		or Config.palette[offer.colorId] == nil
 	then
@@ -32,7 +34,12 @@ function Plan.steps(raw: unknown): { Stage }?
 	end
 	local rows: { Stage } = {
 		{ key = "offerPaintInspect" },
-		{ key = if offer.needsCleaning then "offerPaintClean" else "offerPaintProtect" },
+		{
+			key = if offer.coverFurniture
+				then "offerPaintCleanCover"
+				elseif offer.needsCleaning then "offerPaintClean"
+				else "offerPaintProtect",
+		},
 	}
 	if total == 2 then
 		for wall = 1, total do

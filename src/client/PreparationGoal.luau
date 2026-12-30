@@ -35,8 +35,29 @@ function Goal.start(screen: ScreenGui, ownerId: number): Resolver
 			selected, workKey = nil, key
 		end
 		local pending = (s.preparedCount or 0) < (s.preparationRequired or 0)
+		local taking = not pending and s.coverStage == "Pickup"
+		local covering = not pending and s.coverStage == "Cover"
 		local target: BasePart? = nil
-		if pending then
+		if taking or covering then
+			selected = nil
+			if s.coverTargetReady ~= true then
+				return nil, nil
+			end
+			local folder = room:FindFirstChild("FurnitureProtection")
+			local part = if folder
+				then folder:FindFirstChild(if taking then "ClothPack" else "ChairCoverPoint")
+				else nil
+			if
+				part
+				and part:IsA("BasePart")
+				and part:GetAttribute("OwnerUserId") == ownerId
+				and part:GetAttribute("JobId") == s.jobId
+				and part:GetAttribute("WorkId") == s.workId
+				and part:GetAttribute("Available") == true
+			then
+				target = part
+			end
+		elseif pending then
 			local folder = room:FindFirstChild("WallPreparation")
 			local function valid(part: BasePart?): boolean
 				return part ~= nil
@@ -70,15 +91,27 @@ function Goal.start(screen: ScreenGui, ownerId: number): Resolver
 			return nil, nil
 		end
 		local point = target.CFrame:PointToWorldSpace(
-			if pending then Vector3.new(0, -1.5, 4) else Vector3.new(0, 3, 0)
+			if taking
+				then Vector3.new(0, 2.4, 1.5)
+				elseif covering then Vector3.new(0, 0.4, 1.5)
+				elseif pending then Vector3.new(0, -1.5, 4)
+				else Vector3.new(0, 3, 0)
 		)
 		local goal: Goals.Goal = {
 			key = key .. ":" .. target.Name,
 			kind = "Job",
 			roomName = s.location,
 			destination = { point.X, point.Y, point.Z },
-			labelKey = if pending then "oldFinish" else "protectFloor",
-			actionKey = if pending then "scrapeBeaconHint" else nil,
+			labelKey = if taking
+				then "coverCloth"
+				elseif covering then "coverChair"
+				elseif pending then "oldFinish"
+				else "protectFloor",
+			actionKey = if taking
+				then "coverPickupTitle"
+				elseif covering then "coverApplyTitle"
+				elseif pending then "scrapeBeaconHint"
+				else nil,
 			areaKey = "clientApartment",
 			available = s.available,
 			near = (root.Position - point).Magnitude <= 2.5,

@@ -51,6 +51,15 @@ for _,locale in {"en","ru"}do
 
  state.preparedCount=3;assert(stepHint("Prepare")==t("prepareHint"),"Finished clearing did not restore protection step")
  describe();assert(description.Text:sub(1,#t("jobPrepare"))==t("jobPrepare"),"Completed clearing kept wrong work title")
+ state.coverStage,state.coverTargetReady="Pickup",true
+ assert(preparationPending() and stepHint("Prepare")==t("coverPickupHint") and phaseTitleKey("Prepare")=="coverPickupTitle","Collect-cloth requirement lost")
+ nearWall=false;assert(stepHint("Prepare")==t("coverPickupHint"),"Chair outside wall range hid clear instruction")
+ state.coverStage="Cover";assert(preparationPending() and stepHint("Prepare")==t("coverApplyHint") and phaseTitleKey("Prepare")=="coverApplyTitle","Cover chair requirement lost")
+ state.coverTargetReady=false;assert(stepHint("Prepare")==t("coverUnavailableHint"),"Missing cover object not explained")
+ nearWall=true;state.coverStage,state.coverTargetReady="Covered",nil
+ assert(not preparationPending() and stepHint("Prepare")==t("prepareHint"),"Confirmed cover retained preparation lock")
+ state.coverStage=nil
+
 end
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:

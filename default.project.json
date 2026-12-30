@@ -54,6 +54,7 @@
       "DevelopmentSettings": {
         "$className": "Folder",
         "WorkwearSalesEnabled": {"$className": "BoolValue", "$properties": {"Value": false}},
+        "AdvancedPaintCoverEnabled": {"$className": "BoolValue", "$properties": {"Value": false}},
         "StudioDataStoreTest": {"$className": "BoolValue", "$properties": {"Value": false}},
         "TestUniverseId": {"$className": "IntValue", "$properties": {"Value": 0}},
         "TestPlaceId": {"$className": "IntValue", "$properties": {"Value": 0}}
