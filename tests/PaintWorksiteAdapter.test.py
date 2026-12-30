@@ -19,6 +19,7 @@ local Players={};local player={Parent=Players}
 local data=Profile.new(1);data.progression.paintingXP=210;assert(Jobs.accept(data,"job","paint-duo-v1"))
 local p=data
 local advancedCover=false
+local advancedPrimer=false
 local profiles={read=function()return p end}
 local calls={};local ctx={saving=false,site={update=function(...)table.insert(calls,{...})end},work=Painting.new("job","work",0,Config,{primary="mint",secondary="rose"})}
 local finishes={};ctx.wallFinish={update=function(w,j,a)table.insert(finishes,{work=w,job=j,available=a})end}
@@ -78,6 +79,26 @@ targetExists=true;assert(Painting.takeCloth(coverWork,8,true));send(player,ctx,n
 assert(Painting.coverFurniture(coverWork,9,true));send(player,ctx,nil)
 assert(snapshots[#snapshots].coverStage=="Covered" and snapshots[#snapshots].coverTargetReady==nil,"Completed cover retained live target")
 assert(data.wallet.dollars==0,"Cover projection paid")
+data.jobs.active.status="Abandoned";assert(Jobs.accept(data,"atelier","paint-atelier-v1"))
+advancedCover=false;advancedPrimer=true;ctx.furnitureCover=nil
+local target=assert(require("../src/shared/PrimerZones").target(12,8))
+ctx.work=Painting.new("atelier","before",0,Config,{primary="rose",secondary="warm-white"},nil,true,false,target.mask)
+local primerWork=ctx.work
+assert(Painting.step(primerWork,"inspect",nil,0,true))
+for i=1,3 do assert(Painting.beginPreparation(primerWork,i,i*2,true));assert(Painting.finishPreparation(primerWork,i,i*2+1,true))end
+assert(Painting.beginPrimer(primerWork,"prime",8,true))
+assert(Painting.batch(primerWork,1,{{u=.02,v=.02}},true,10,true))
+send(player,ctx,nil)
+snapshot=snapshots[#snapshots]
+assert(snapshot.paintPass=="Primer" and snapshot.primerTargetMask==target.mask and snapshot.primerTargetCount==32 and snapshot.primerCovered==0 and snapshot.count>0 and calls[#calls][5],"Actual snapshot used whole wall or final paint instead of primer")
+ctx.saving=true;send(player,ctx,nil)
+assert(snapshots[#snapshots].paintPass=="Primer" and not snapshots[#snapshots].available and not calls[#calls][3],"Busy primer snapshot became a normal coat")
+ctx.saving=false
+for i=1,96 do if target.mask:sub(i,i)=="1" then assert(Painting.batch(primerWork,primerWork.seq+1,{{u=((i-1)%12+.5)/12,v=(math.floor((i-1)/12)+.5)/8}},true,10+i*2,true)) end end
+assert(Painting.verifyPrimer(primerWork,"final",205,true))
+send(player,ctx,nil);snapshot=snapshots[#snapshots]
+assert(snapshot.phase=="ChooseMaterial"and snapshot.paintPass==nil and snapshot.primerTargetMask==nil and not calls[#calls][5],"Verified primer claimed final paint or persisted tint")
+assert(data.wallet.dollars==0 and not data.jobs.active.checkpoint,"Visual primer saved or paid")
 local count=#calls;player.Parent={};send(player,ctx,nil);assert(#calls==count,"Departed actor still updated its room")
 print("PASS PaintWorksiteAdapter: actual snapshot source, denied prepare/color, pending/missing, duo/next color, death/cancel/complete and no economy mutation")
 '''

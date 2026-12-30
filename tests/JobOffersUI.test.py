@@ -90,6 +90,7 @@ local function expectedPlan(o)
   {"offerPaintInspect"},
   {if o.coverFurniture then "offerPaintCleanCover" elseif o.needsCleaning then "offerPaintClean" else "offerPaintProtect"},
  }
+ if o.primerRequired then table.insert(steps,{"offerPrimeFirstWall"});table.insert(steps,{"primerCheck"}) end
  if o.secondaryColorId then
   for i=1,2 do
    table.insert(steps,{"offerPaintChooseWall",i})
@@ -112,7 +113,7 @@ local function verifyPlan(o,shown)
  assert(planRoot.Position.Y>=baseHeight,"Plan overlaps previous offer details")
  assert(details.CanvasSize.Y>=planRoot.Position.Y+planRoot.Size.Y,"Last stage clipped")
  assert(planRoot:FindFirstChild("PlanTitle").Text==Strings.text(lang,"offerPlannedStages"),"Plan heading missing")
- for i=1,9 do
+ for i=1,11 do
   local row=planRoot:FindFirstChild("PlanStep"..i)
   assert(row and row.ClassName=="TextLabel" and not row.Active and not row.Selectable and row.TextWrapped,"Stage is not passive/wrapped")
   local step=steps[i]
@@ -187,6 +188,17 @@ do
     assert(find("AcceptOffer").Active and #requests==0,"Advanced preview changed accept behavior")
     assert(api.back())
    end
+  end
+ end
+ for _,locale in {"en","ru"} do
+  lang=locale;p.onboarding={step="DONE",completed=true};p.progression.paintingXP=470
+  local actual=snapshot();actual.offers,actual.paintingXP=Jobs.offers(p,true,true),470
+  api.render(actual);api.show(nil)
+  for _,o in actual.offers do
+   assert((o.primerRequired==true)==(o.id=="paint-atelier-v1"),"Wrong preaccept primer scope")
+   find(o.id).clicked();verifyPlan(o,true)
+   assert(find("AcceptOffer").Active==o.unlocked and #requests==0,"Primer preview affected acceptance")
+   assert(api.back())
   end
  end
  lang="en";api.render(s);api.show("paint-tutorial-v1")

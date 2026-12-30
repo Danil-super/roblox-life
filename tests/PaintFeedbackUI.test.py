@@ -11,15 +11,16 @@ render = source[start:source.index("\n\tlocal function enter(", start)]
 header = '''
 local View=require("../src/shared/PaintView")
 local Config=require("../src/shared/PaintConfig")
+local PrimerZones=require("../src/shared/PrimerZones")
 local snapshot={count=0,mask=string.rep("0",96),error=nil,phase="Painting"}
 local function language()return "en"end
 local profileStatus="Ready"
 local player={GetAttribute=function()return profileStatus end}
 local Strings={text=function(_,key)
-    return if key=="paintProgress" then "%s · %d%% / %d%%" elseif key=="paintOptional"then "optional %d%%"elseif key=="paintExcellent"then "excellent %d%%"elseif key=="paintPerfect"then "perfect %d%%"elseif key=="surfaceProgress" then "Wall %d / %d" elseif key=="paintGapsShow"then "show %d"elseif key=="paintGapsHide"then "hide %d"else key
+    return if key=="primerProgress" then "primer %d/%d" elseif key=="primerCheckReady" then "check primer %d/%d" elseif key=="paintProgress" then "%s · %d%% / %d%%" elseif key=="paintOptional"then "optional %d%%"elseif key=="paintExcellent"then "excellent %d%%"elseif key=="paintPerfect"then "perfect %d%%"elseif key=="surfaceProgress" then "Wall %d / %d" elseif key=="paintGapsShow"then "show %d"elseif key=="paintGapsHide"then "hide %d"else key
 end}
 local UDim2={fromScale=function(x,y)return {x=x,y=y}end}
-local title,review,leave,fill={},{},{},{}
+local title,review,leave,fill,threshold={},{},{},{},{}
 local cells,strokes={},{}
 for i=1,96 do cells[i]={};strokes[i]={}end
 local receivedMask=nil
@@ -42,6 +43,7 @@ assert(not review.Active and not gaps.Active,"Moving camera enabled work control
 cameraReady=true
 render()
 assert(fill.Size.x==0 and receivedMask==snapshot.mask,"Visual layer invented confirmed area")
+assert(threshold.Visible and threshold.Position.x==Config.threshold,"Normal finish target changed")
 for _,s in strokes do assert(not s.Enabled,"Grid shown during normal painting")end
 snapshot.count=76;snapshot.mask=string.rep("1",76)..string.rep("0",20);missing=true
 render()
@@ -101,6 +103,29 @@ inspectPending=true;blocked("Pending review toggled guide");inspectPending=false
 snapshot.phase="SurfaceReady";blocked("Ready surface still allows editing");snapshot.phase="Painting"
 snapshot.count=96;blocked("Full wall requested repairs")
 local previous=snapshot;snapshot=nil;blocked("Missing snapshot accepted a toggle");snapshot=previous
+local target=assert(PrimerZones.target(12,8))
+local all=string.sub(target.mask,1,70).."0"..string.sub(target.mask,72)
+snapshot={phase="Painting",paintPass="Primer",surfaceIndex=1,surfaceTotal=2,count=32,mask="1"..string.sub(all,2),primerTargetMask=target.mask,primerTargetCount=32,primerCovered=31}
+manualGaps=true;reviewTimedOut=false;render()
+assert(title.Text=="Wall 1 / 2 · primer 31/32" and fill.Size.x==31/32 and review.Text=="primerCheck","Primer credited non-target stroke or showed final grade")
+for i,stroke in strokes do assert(stroke.Enabled==(i==71),"Primer guide highlighted a non-target cell") end
+assert(gaps.Text=="hide 1" and gaps.Active,"Missing repaired-area guide unavailable")
+assert(threshold.Visible and threshold.Position.x==1,"Primer displayed the lower final coat threshold")
+toggle();assert(not manualGaps,"Primer guide could not be hidden")
+snapshot.primerCovered=32;render()
+assert(title.Text=="Wall 1 / 2 · primerWaiting" and not review.Active and not gaps.Active and not threshold.Visible,"Inconsistent primer snapshot enabled review or showed target")
+snapshot.mask=target.mask;render()
+assert(title.Text=="Wall 1 / 2 · check primer 32/32" and fill.Size.x==1 and not gaps.Active,"Exact repair check not available")
+snapshot.available=false;render()
+assert(not review.Active and title.Text=="Wall 1 / 2 · primerWaiting","Busy primer snapshot displayed false final paint")
+snapshot.available=true
+inspectPending=true;profileStatus="Saving";render()
+assert(review.Text=="primerChecking" and not review.Active,"Volatile primer misrepresented as data saving")
+inspectPending=false;reviewTimedOut=true;render()
+assert(review.Text=="primerCheckAgain" and review.Active,"Primer retry missing")
+snapshot={phase="Painting",count=77,mask=string.rep("1",77)..string.rep("0",19)}
+reviewTimedOut=false;render()
+assert(threshold.Visible and threshold.Position.x==Config.threshold and title.Text=="optional 80%","Final coat retained primer threshold")
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
     script.write(header + render + toggle_body + checks + toggle_checks)

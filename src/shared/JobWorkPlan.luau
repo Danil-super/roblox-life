@@ -1,6 +1,7 @@
 --!strict
 local Types = require("./JobTypes")
 local Config = require("./PaintConfig")
+local PrimerZones = require("./PrimerZones")
 local View = require("./PaintView")
 local Plan = {}
 export type Status = "Done" | "Current" | "Next"
@@ -27,12 +28,29 @@ function Plan.evaluate(s: Types.Snapshot?, ready: boolean): Progress?
 	if not s or not ready or not s.available or s.jobId == "" or s.workId == "" then
 		return nil
 	end
-	local current = phases[s.phase]
+	local priming = s.phase == "Painting" and s.paintPass == "Primer"
+	local primer = if priming
+		then PrimerZones.project(
+			Config.columns,
+			Config.rows,
+			s.mask,
+			s.primerTargetMask,
+			s.primerTargetCount,
+			s.primerCovered
+		)
+		else nil
+	local current = if priming then 2 else phases[s.phase]
 	if current == nil then
 		return nil
 	end
 	local index, total = s.surfaceIndex or 1, s.surfaceTotal or 1
-	if (total ~= 1 and total ~= 2) or index % 1 ~= 0 or index < 1 or index > total then
+	if
+		(total ~= 1 and total ~= 2)
+		or index % 1 ~= 0
+		or index < 1
+		or index > total
+		or (priming and (index ~= 1 or total ~= 2))
+	then
 		return nil
 	end
 	if
@@ -47,7 +65,9 @@ function Plan.evaluate(s: Types.Snapshot?, ready: boolean): Progress?
 			elseif step == current then "Current"
 			else "Next"
 	end
-	local coverage = View.progress(s.count, Config.columns * Config.rows, Config.threshold)
+	local coverage = if primer
+		then View.progress(primer.covered, primer.count, 1)
+		else View.progress(s.count, Config.columns * Config.rows, Config.threshold)
 	local clearing = s.phase == "Prepare" and (s.preparedCount or 0) < (s.preparationRequired or 0)
 	local taking = s.phase == "Prepare" and s.coverStage == "Pickup"
 	local covering = s.phase == "Prepare" and s.coverStage == "Cover"
@@ -58,14 +78,21 @@ function Plan.evaluate(s: Types.Snapshot?, ready: boolean): Progress?
 		states = states,
 		surfaceIndex = index,
 		surfaceTotal = total,
-		noteKey = if clearing
-			then "scrapePlanHint"
+		noteKey = if priming
+			then (if not primer
+				then "primerWaiting"
+				elseif coverage.covered then "primerReviewHint"
+				else "primerHint")
+			elseif clearing then "scrapePlanHint"
 			elseif (taking or covering) and s.coverTargetReady ~= true then "coverUnavailableHint"
 			elseif taking then "coverPickupHint"
 			elseif covering then "coverApplyHint"
 			elseif s.phase == "Painting" and coverage.covered then "workPlanReviewHint"
 			else notes[s.phase],
-		percent = if s.phase == "Painting" then coverage.percent else nil,
+		percent = if priming
+			then (if primer then coverage.percent else nil)
+			elseif s.phase == "Painting" then coverage.percent
+			else nil,
 	}
 end
 return table.freeze(Plan)

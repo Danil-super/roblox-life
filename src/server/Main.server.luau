@@ -17,7 +17,12 @@ Scenery.start()
 local profiles = ProfileService.start()
 local settings = game:GetService("ServerStorage"):FindFirstChild("DevelopmentSettings")
 local cover = if settings then settings:FindFirstChild("AdvancedPaintCoverEnabled") else nil
-JobService.start(profiles, cover ~= nil and cover:IsA("BoolValue") and cover.Value)
+local primer = if settings then settings:FindFirstChild("AdvancedPaintPrimerEnabled") else nil
+JobService.start(
+	profiles,
+	cover ~= nil and cover:IsA("BoolValue") and cover.Value,
+	primer ~= nil and primer:IsA("BoolValue") and primer.Value
+)
 HomeService.start(profiles)
 StoolService.start(profiles)
 CourierService.start(profiles)

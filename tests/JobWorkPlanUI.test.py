@@ -66,6 +66,16 @@ for _,locale in {"en","ru"}do
  api.render(s,true,0)
  assert(root:FindFirstChild("Step4"):FindFirstChild("State").Text==Strings.text(lang,"workPlanCurrent"),"Full mask accepted wall")
  assert(root:FindFirstChild("Note").Text==Strings.text(lang,"workPlanReviewHint"),"Missing review instruction")
+ local target=assert(require("../src/shared/PrimerZones").target(12,8))
+ local primer=snapshot("Painting");primer.surfaceIndex,primer.surfaceTotal=1,2
+ primer.paintPass="Primer";primer.primerTargetMask,primer.primerTargetCount=target.mask,32
+ primer.mask=target.mask;primer.primerCovered,primer.count=32,32
+ api.render(primer,true,0)
+ assert(root:FindFirstChild("Step2"):FindFirstChild("Title").Text==Strings.text(lang,"primerApply"),"Primer hidden from actual play plan")
+ assert(root:FindFirstChild("Step2"):FindFirstChild("State").Text==Strings.text(lang,"workPlanCurrent"),"Primer finished preparation before check")
+ assert(root:FindFirstChild("Step4"):FindFirstChild("State").Text==Strings.text(lang,"workPlanNext") and root:FindFirstChild("Note").Text==Strings.text(lang,"primerReviewHint"),"Primer credited final painting")
+ primer.primerCovered=31;api.render(primer,true,0)
+ assert(root:FindFirstChild("Note").Text==Strings.text(lang,"primerWaiting"),"Corrupt primer progress retained")
  s.phase,s.surfaceIndex,s.surfaceTotal="SurfaceReady",1,2
  local caption=api.render(s,true,0)
  assert(caption==string.format(Strings.text(lang,"surfaceProgress"),1,2).." · "..Strings.text(lang,"workPlanWallChecked"),"Intermediate wall advertised handover")

@@ -843,6 +843,29 @@ en["coverApplyHint"], ru["coverApplyHint"] =
 en["coverUnavailableHint"], ru["coverUnavailableHint"] =
 	"Preparation object unavailable. Cancel and restart this order if it does not return.",
 	"Предмет подготовки недоступен. Если он не появится, откажись от заказа и начни заново."
+en["offerPrimeFirstWall"], ru["offerPrimeFirstWall"] =
+	"Prime repaired areas — wall 1",
+	"Загрунтовать очищенные участки — стена 1"
+en["primerApply"], ru["primerApply"] = "Apply primer", "Нанести грунтовку"
+en["primerCheck"], ru["primerCheck"] = "Check primer", "Проверить грунтовку"
+en["primerChecking"], ru["primerChecking"] =
+	"Checking primer…", "Проверяем грунтовку…"
+en["primerCheckAgain"], ru["primerCheckAgain"] =
+	"Check primer again", "Проверить грунтовку снова"
+en["primerProgress"], ru["primerProgress"] = "Primer · %d/%d", "Грунтовка · %d/%d"
+en["primerCheckReady"], ru["primerCheckReady"] =
+	"Check primer · %d/%d", "Проверь грунтовку · %d/%d"
+en["primerWaiting"], ru["primerWaiting"] =
+	"Waiting for primer areas…", "Уточняем участки грунтовки…"
+en["primerHint"], ru["primerHint"] =
+	"Prime the marked repaired areas.",
+	"Загрунтуй отмеченные очищенные участки."
+en["primerMissingHint"], ru["primerMissingHint"] =
+	"Cover every highlighted repaired area.",
+	"Закрась все отмеченные очищенные участки."
+en["primerReviewHint"], ru["primerReviewHint"] =
+	"Check the primer, then choose the requested paint.",
+	"Проверь грунтовку, затем выбери нужную краску."
 en["basicRoller"] = "Standard roller"
 ru["basicRoller"] = "Обычный валик"
 en["wideRoller"] = "Wide roller"

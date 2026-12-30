@@ -251,6 +251,10 @@ assert(Painting.batch(ctx.work,1,{{u=.5,v=.5}},true,3,true))
 local player={Character=newCharacter}
 local job={id="job",templateId="paint-duo-v1"}
 local contract={colorId="mint",secondaryColorId="rose",minXP=210}
+local Profile=require("../src/server/Domain/Profile")
+local p=Profile.new(1);p.progression.paintingXP=470;p.onboarding={step="DONE",completed=true}
+local primerTarget=require("../src/shared/PrimerZones").target(12,8)
+local advancedPrimer=false
 local cloth={Transparency=.35,IsA=function()return true end}
 local room={model={FindFirstChild=function()return cloth end}}
 local walls={{Color="mint",Size={X=16,Y=8}},{Color="partial rose",Size={X=8,Y=8}}}
@@ -288,14 +292,107 @@ assert(ctx.work==second and second.phase=="Painting" and second.count==0 and ctx
 job.checkpoint.masks[2]=string.rep("1",96)
 ensure()
 assert(ctx.work==second and Painting.allReady(second) and second.count==96 and second.config.colorId=="rose","Confirmed delayed checkpoint did not reconcile onto the active wall")
+advancedPrimer=true;job.templateId="paint-atelier-v1";job.checkpoint=nil
+contract.colorId,contract.secondaryColorId,contract.minXP="rose","warm-white",470
+walls[1].Size.X,walls[1].Size.Y=8,9;walls[2].Size.X,walls[2].Size.Y=16,6
+player.Character={};ensure()
+local active=ctx.work
+assert(active.primerState=="Pending"and active.phase=="Inspect","Eligible Atelier did not require primer")
+assert(Painting.step(active,"inspect",nil,100,true))
+for i=1,3 do assert(Painting.beginPreparation(active,i,100+i*2,true));assert(Painting.finishPreparation(active,i,101+i*2,true))end
+assert(Painting.beginPrimer(active,"primer",108,true));assert(Painting.batch(active,1,{{u=.5,v=.5}},true,110,true))
+player.Character={};ensure()
+assert(ctx.work~=active and ctx.work.primerState=="Pending"and ctx.work.count==0 and ctx.work.phase=="Inspect","Respawn restored unchecked primer")
+job.checkpoint={columns=12,rows=8,masks={checked}}
+player.Character={};ensure()
+assert(ctx.work.primerState=="Verified"and ctx.work.phase=="Ready"and ctx.work.count==84,"Respawn refused old checked wall")
 '''
 with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as f:
     f.write(header+recovery+'\nend\n'+checks);f.flush()
     subprocess.run([str(ROOT/'.tools/bin/luau'),f.name],cwd=ROOT,check=True)
 print('PASS PaintScopeAdapter: actual ensure resets unchecked work, restores saved walls and reconciles a delayed confirmation')
 
+# Primer uses the actual command handler, including real physical strokes, correlated review,
+# cancellation and the same identity/distance gates. No profile write is permitted by a check.
+cancel_start=source.index('\t\tif action == "cancel"')
+cancel_handler=source[cancel_start:source.index('\t\tif action == "review"',cancel_start)]
+header=r'''
+local Painting=require("../src/server/Domain/Painting")
+local Config=require("../src/shared/PaintConfig")
+local Geometry=require("../src/shared/PaintGeometry")
+local Zones=require("../src/shared/PrimerZones")
+local Profile=require("../src/server/Domain/Profile")
+local Jobs=require("../src/server/Domain/Jobs")
+local p=Profile.new(1);p.progression.paintingXP=470;p.onboarding={step="DONE",completed=true}
+assert(Jobs.accept(p,"job","paint-atelier-v1"))
+local job=p.jobs.active
+local target=assert(Zones.target(12,8))
+local work=Painting.new("job","start",0,Config,{primary="rose",secondary="warm-white"},Geometry.layout("paint-atelier-v1"),true,false,target.mask)
+local player={}
+local ctx={work=work}
+local now,near,ids,writes=0,true,0,0
+local HttpService={GenerateGUID=function() ids+=1;return "pass-"..ids end}
+local function eligible()return near end
+local function ensure()end
+local profiles={change=function(_,mutate) writes+=1;return mutate(p) end}
+local replies={}
+local function send(_,_,reason,_,_,ack)table.insert(replies,{reason=reason,ack=ack})end
+local function request(action,data)
+ local work=ctx.work
+'''
+checks=r'''
+assert(Painting.step(work,"inspect",nil,0,true))
+for i=1,3 do assert(Painting.beginPreparation(work,i,i*2,true));assert(Painting.finishPreparation(work,i,i*2+1,true)) end
+now=8
+request("prepare",{jobId="job",workId="old"});assert(work.phase=="Prepare")
+near=false;request("prepare",{jobId="job",workId="start"});assert(work.phase=="Prepare")
+near=true;request("prepare",{jobId="job",workId="start"});assert(work.phase=="Painting"and work.primerState=="Active")
+local primerToken=work.workId
+now=10
+local function stroke(token,wall,seq,u,v)
+ request("stroke",{jobId="job",workId=token,wallId=wall,sequence=seq,points={{u=u,v=v}},starts=true})
+end
+stroke("start","wall-a",1,.5,.5)
+stroke(primerToken,"wall-b",1,.5,.5)
+stroke(primerToken,"wall-a",1,5,.5)
+near=false;stroke(primerToken,"wall-a",1,.5,.5)
+assert(work.seq==0 and work.count==0,"Invalid/stale primer stroke advanced")
+near=true;stroke(primerToken,"wall-a",1,.02,.02)
+stroke(primerToken,"wall-a",1,.5,.5)
+assert(work.seq==1 and Painting.primerProgress(work).covered==0,"Replayed/outside stroke credited")
+local function review(id,token)
+ request("review",{jobId="job",workId=token,requestId=id})
+end
+local before=#replies;review("",primerToken);assert(#replies==before,"Malformed check ID accepted")
+review("partial",primerToken);assert(replies[#replies].ack=="partial" and replies[#replies].reason=="Coverage" and writes==0)
+for i=1,96 do
+ if i~=71 and target.mask:sub(i,i)=="1" then
+  now+=2;stroke(primerToken,"wall-a",work.seq+1,((i-1)%12+.5)/12,(math.floor((i-1)/12)+.5)/8)
+ end
+end
+review("one-missing",primerToken)
+assert(Painting.primerProgress(work).covered==31 and replies[#replies].reason=="Coverage" and writes==0,"31/32 accepted")
+now+=2;stroke(primerToken,"wall-a",work.seq+1,10.5/12,5.5/8)
+near=false;review("distant",primerToken);assert(replies[#replies].reason=="TooFar"and replies[#replies].ack=="distant")
+near=true;review("actual",primerToken)
+assert(replies[#replies].ack=="actual"and not replies[#replies].reason and work.phase=="ChooseMaterial"and work.workId~=primerToken and work.count==0 and work.seq==0 and writes==0 and not job.checkpoint,"Primer check reached storage or reused final coverage")
+review("retry-old",primerToken);assert(replies[#replies].reason=="Stale"and work.phase=="ChooseMaterial")
+stroke(primerToken,"wall-a",1,.5,.5);assert(work.seq==0)
+request("choose",{jobId="job",workId=work.workId,color="rose"})
+assert(work.phase=="Painting")
+local finalToken=work.workId
+now+=2;stroke(finalToken,"wall-a",1,.5,.5);assert(work.count>0 and work.seq==1)
+request("cancel",{jobId="job",workId=finalToken})
+assert(ctx.work==nil and job.status=="Abandoned"and p.wallet.dollars==0 and writes==1,"Cancel retained transient primer or paid")
+review("stale-cancel",finalToken);assert(replies[#replies].reason=="Stale"and writes==1)
+'''
+with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as f:
+    f.write(header+identity+cancel_handler+review_handler+'\nend\n'+checks);f.flush()
+    subprocess.run([str(ROOT/'.tools/bin/luau'),f.name],cwd=ROOT,check=True)
+print('PASS PaintScopeAdapter: actual primer physical strokes, wall/token/sequence/distance validation, 31/32, no write, cancellation and fresh final pass')
+
 # Opening a new wall or a touch-up follows the matching server state.
-a=client.index('\t\tif s.phase == "ChooseMaterial" and old and old.phase == "SurfaceReady" then')
+a=client.index('\t\tif\n\t\t\ts.phase == "ChooseMaterial"', client.index('\t\tpainter.update(s)'))
 b=client.index('\n\t\tlocal result = s.result',a)
 transition=client[a:b]
 header='''
@@ -314,6 +411,19 @@ advance({phase="ChooseMaterial",near=false},{phase="SurfaceReady"})
 assert(mapVisible and not jobs.Visible and not homePanel.Visible,"Distant second wall opened unusable palette")
 advance({phase="ChooseMaterial",near=true},{phase="SurfaceReady"})
 assert(not mapVisible and jobs.Visible,"Nearby second wall did not open palette")
+local prime={phase="Painting",paintPass="Primer",jobId="same",workId="primer"}
+local material={phase="ChooseMaterial",jobId="same",workId="new",available=true,near=true}
+jobs.Visible=false;advance(material,prime)
+assert(jobs.Visible and opened==0,"Primer check did not route to final material")
+jobs.Visible=false;material.workId="primer";advance(material,prime)
+assert(not jobs.Visible,"Old primer token reopened material")
+material.workId="new";material.jobId="foreign";advance(material,prime)
+assert(not jobs.Visible,"Foreign job opened material")
+material.jobId="same";material.available=false;advance(material,prime)
+assert(not jobs.Visible,"Unavailable primer opened material")
+material.available=true;material.near=false;advance(material,prime)
+assert(mapVisible and not jobs.Visible,"Distant actor did not get route")
+jobs.Visible=true;mapVisible=false
 local ready={phase="Ready",canTouchUp=true,jobId="same",workId="previous"}
 local editing={phase="Painting",touchingUp=true,near=true,jobId="same",workId="latest"}
 advance(editing,ready)
@@ -343,6 +453,7 @@ local Strings=require("../src/shared/Strings")
 local language="en"
 local function t(key)return Strings.text(language,key)end
 local nearWall,lastError,errorUntil=false,nil,0
+local tick=0;local os={clock=function()return tick end}
 local state={checkpointSaved=true}
 local function preparationPending()return false end
 '''
@@ -360,6 +471,18 @@ for _,locale in {"en","ru"} do
     state.canTouchUp,state.near=false,false
     nearWall=false;state.checkpointSaved=false
     assert(stepHint("Inspect")==t("jobRouteHint"))
+    state.paintPass="Primer";tick=10;lastError=nil
+    assert(stepHint("Painting")==t("jobRouteHint"),"Far primer lost route")
+    lastError="TooFar";errorUntil=11
+    assert(stepHint("Painting")==t("jobErrorTooFar"),"Primer masked distance rejection")
+    tick=12;assert(stepHint("Painting")==t("jobRouteHint"),"Expired distance error retained")
+    nearWall=true;lastError="Coverage";errorUntil=13
+    assert(stepHint("Painting")==t("primerMissingHint"),"Primer lacked missing area guidance")
+    tick=14;assert(stepHint("Painting")==t("primerHint"),"Expired Coverage error stayed")
+    lastError="Retry";errorUntil=15
+    assert(stepHint("Painting")==t("jobErrorRetry"),"Primer hid active Retry")
+    state.paintPass=nil;lastError=nil
+    assert(stepHint("Painting")==t("paintHint"),"Ordinary finish retained primer guidance")
 end
 '''
 with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / '.tools') as f:

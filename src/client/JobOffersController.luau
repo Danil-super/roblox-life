@@ -105,7 +105,7 @@ function Controller.start(
 	planTitle.Font, planTitle.TextXAlignment = Enum.Font.GothamBold, Enum.TextXAlignment.Left
 	planTitle.Active, planTitle.Selectable = false, false
 	local planRows: { TextLabel } = {}
-	for i = 1, 9 do
+	for i = 1, 11 do
 		local row = label(offerWorkPlan, "PlanStep" .. i, 32 + (i - 1) * 36, 36, 14)
 		row.TextXAlignment, row.Active, row.Selectable, row.Visible =
 			Enum.TextXAlignment.Left, false, false, false

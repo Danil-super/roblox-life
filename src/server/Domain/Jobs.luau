@@ -18,6 +18,7 @@ export type Offer = {
 	secondaryColorId: string?,
 	needsCleaning: boolean,
 	coverFurniture: boolean?,
+	primerRequired: boolean?,
 }
 local Jobs = {}
 function Jobs.needsCleaning(templateId: string): boolean
@@ -44,7 +45,14 @@ function Jobs.needsFurnitureCover(p: Profile.Profile?, id: string, enabled: bool
 		and p.onboarding.completed
 		and (id == "paint-sunroom-v1" or id == "paint-atelier-v1")
 end
-function Jobs.offers(p: Profile.Profile?, advancedCover: boolean?): { Offer }
+function Jobs.needsPrimer(p: Profile.Profile?, id: string, enabled: boolean?): boolean
+	return enabled == true and p ~= nil and p.onboarding.completed and id == "paint-atelier-v1"
+end
+function Jobs.offers(
+	p: Profile.Profile?,
+	advancedCover: boolean?,
+	advancedPrimer: boolean?
+): { Offer }
 	local result: { Offer } = {}
 	local neighborhood = neighborhoodOffer(p)
 	for id, contract in Config.contracts do
@@ -67,6 +75,7 @@ function Jobs.offers(p: Profile.Profile?, advancedCover: boolean?): { Offer }
 				coverFurniture = if Jobs.needsFurnitureCover(p, id, advancedCover)
 					then true
 					else nil,
+				primerRequired = if Jobs.needsPrimer(p, id, advancedPrimer) then true else nil,
 			})
 		end
 	end

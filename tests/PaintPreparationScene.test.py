@@ -7,6 +7,7 @@ s=(ROOT/'src/server/PaintPreparation.luau').read_text();s=s[s.index('local Scene
 header=r'''
 local Painting=require("../src/server/Domain/Painting")
 local Config=require("../src/shared/PaintConfig")
+local Zones=require("../src/shared/PrimerZones")
 local pool={};local now=0;local os={clock=function()return now end}
 local function signal()local r={};function r:Connect(fn)self.fn=fn end;return r end
 local Vector3={};local vm={};function Vector3.new(x,y,z)return setmetatable({X=x,Y=y,Z=z},vm)end

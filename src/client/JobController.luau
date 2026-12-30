@@ -344,8 +344,12 @@ function Controller.start(
 			)
 	end
 	local function phaseTitleKey(phase: string): string
-		return if phase == "Prepare" and preparationPending()
-			then (if state and state.coverStage == "Pickup"
+		return if phase == "Painting"
+				and state
+				and state.paintPass == "Primer"
+			then "primerApply"
+			elseif phase == "Prepare" and preparationPending() then (if state
+					and state.coverStage == "Pickup"
 				then "coverPickupTitle"
 				elseif state and state.coverStage == "Cover" then "coverApplyTitle"
 				else "jobScrape")
@@ -494,7 +498,11 @@ function Controller.start(
 	jobs:GetPropertyChangedSignal("Visible"):Connect(revealActions)
 	jobBody:GetPropertyChangedSignal("AbsoluteSize"):Connect(revealActions)
 	local function stepHint(phase: string): string
+		local priming = phase == "Painting" and state ~= nil and state.paintPass == "Primer"
 		if lastError and os.clock() < errorUntil then
+			if priming and lastError == "Coverage" and nearWall then
+				return t("primerMissingHint")
+			end
 			if lastError == "Color" then
 				local id = if state then state.requiredColorId or Config.colorId else Config.colorId
 				return string.format(t("contractMaterial"), t(Config.colorKeys[id] or "warmWhite"))
@@ -538,6 +546,9 @@ function Controller.start(
 			return t(
 				if state and state.checkpointSaved then "jobCheckpointRoute" else "jobRouteHint"
 			)
+		end
+		if priming then
+			return t("primerHint")
 		end
 		if phase == "ChooseMaterial" then
 			local id = if state then state.requiredColorId or Config.colorId else Config.colorId
@@ -689,6 +700,7 @@ function Controller.start(
 			then "shopTitle"
 			elseif phase == "Completed" and onboarding == "PLACE" then "furnitureApp"
 			elseif preparationPending() then "viewPreparation"
+			elseif phase == "Painting" and s and s.paintPass == "Primer" then "primerApply"
 			else actions[phase] or "openJobs"
 		navigation.render(
 			t(
@@ -966,7 +978,20 @@ function Controller.start(
 			hidePanels()
 			homePanel.Visible = false
 		end
-		if s.phase == "ChooseMaterial" and old and old.phase == "SurfaceReady" then
+		if
+			s.phase == "ChooseMaterial"
+			and old
+			and (
+				old.phase == "SurfaceReady"
+				or (
+					old.phase == "Painting"
+					and old.paintPass == "Primer"
+					and s.available
+					and old.jobId == s.jobId
+					and old.workId ~= s.workId
+				)
+			)
+		then
 			hidePanels()
 			homePanel.Visible = false
 			if s.near then

@@ -124,6 +124,38 @@ for _, total in { 0, 1.5, 3, math.huge, 0 / 0 } do
 end
 s = snapshot("SurfaceReady")
 assert(not Plan.evaluate(s, true), "Single wall invented next surface")
+local target = assert(require("../src/shared/PrimerZones").target(12, 8), "Primer target missing")
+local priming = snapshot("Painting")
+priming.surfaceIndex, priming.surfaceTotal = 1, 2
+priming.paintPass = "Primer"
+priming.mask = "1" .. string.rep("0", 95)
+priming.count, priming.primerCovered = 1, 0
+priming.primerTargetMask, priming.primerTargetCount = target.mask, target.count
+local primerPlan = assert(Plan.evaluate(priming, true), "Primer plan missing")
+assert(
+	primerPlan.current == 2
+		and primerPlan.states[2] == "Current"
+		and primerPlan.states[3] == "Next"
+		and primerPlan.states[4] == "Next"
+		and primerPlan.percent == 0,
+	"Primer credited final work"
+)
+priming.mask, priming.primerCovered, priming.count = target.mask, 32, 32
+local checkedPlan = assert(Plan.evaluate(priming, true), "Complete primer plan missing")
+assert(
+	checkedPlan.current == 2
+		and checkedPlan.noteKey == "primerReviewHint"
+		and checkedPlan.percent == 100,
+	"Primer falsely reported final completion"
+)
+priming.primerCovered = 31
+local waiting = assert(Plan.evaluate(priming, true), "Incomplete snapshot lost active stage")
+assert(
+	waiting.noteKey == "primerWaiting" and waiting.percent == nil,
+	"Malformed snapshot credited stage"
+)
+priming.surfaceIndex = 2
+assert(not Plan.evaluate(priming, true), "Primer plan on second wall")
 local playerOne, playerTwo = snapshot("Painting"), snapshot("Inspect")
 playerOne.count = 96
 local one, two = Plan.evaluate(playerOne, true), Plan.evaluate(playerTwo, true)
