@@ -10,6 +10,11 @@ a = source.index("\tlocal careerActions:")
 construction = source[a:source.index("\n\tlocal returnButton", a)]
 a = source.index("\tlocal function ownedRoom(")
 helper = source[source.index('\tlocal function homeObjective('):source.index('\tlocal function thumbnail(')]
+notice_state = source[source.index("\tlocal rentalObservation:"):source.index("\n\tlocal function button",source.index("\tlocal rentalObservation:"))]
+notice = source[source.index("\tlocal function observeRental("):source.index("\tlocal function homeObjective(")]
+events = source[source.index("\tevent.OnClientEvent:Connect("):source.index("\tlocal homeSync =") ]
+scheduler = source[source.index("\tlocal homeSync ="):source.index("\tscreen.Destroying:Once(function()",source.index("\tlocal homeSync ="))]
+
 catalog = source[source.index('\tlocal function firstProduct('):source.index('\n\tlocal function t(')]
 render = source[a:source.index("\n\tfor _, entry in sections do", a)]
 a = source.index("\tfor _, entry in sections do", a + len(render))
@@ -20,8 +25,28 @@ header = r'''
 local Goals=require("../src/shared/NavigationGoal")
 local Objective=require("../src/shared/HomeObjective")
 local modal=false
+local function signal()
+ local callbacks={}
+ local e={}
+ function e:Connect(fn)
+  table.insert(callbacks,fn)
+  return {Disconnect=function()end}
+ end
+ function e:fire(...)for _,cb in callbacks do cb(...)end end
+ return e
+end
+local modalChanged,enabledChanged,profileChanged=signal(),signal(),signal()
+local frame=signal();local RunService={RenderStepped=frame};local syncAt=0
 local screen={Enabled=true,SetAttribute=function(self,key,value)self[key]=value end,GetAttribute=function()return modal end}
-local rentalNotice={};local rentalPhase="";local noticeUntil=0
+function screen:GetAttributeChangedSignal(key)assert(key=="ModalOpen","Unexpected rental attribute subscription");return modalChanged end
+function screen:GetPropertyChangedSignal(key)assert(key=="Enabled","Unexpected rental property subscription");return enabledChanged end
+local rentalNotice={}
+local event={OnClientEvent=signal()}
+local syncRequests=0
+local function send(action,value)
+ assert(action=="sync" and value==nil,"Rental notice issued another server command")
+ syncRequests+=1
+end
 local Inventory=require("../src/shared/FurnitureInventory")
 local Strings=require("../src/shared/Strings")
 local StoreFlow=require("../src/shared/StoreFlow")
@@ -62,6 +87,7 @@ local paintRecord,assemblyRecord,repairRecord,transportRecord,projectRecord,fini
 local returnButton,routeButton,homePanel=node("return"),node("route"),node("home")
 local lang,status="en","Ready"
 local player={UserId=1,GetAttribute=function()return status end}
+function player:GetAttributeChangedSignal(key)assert(key=="ProfileStatus","Unexpected profile subscription");return profileChanged end
 local roomOwner, lampReady, projectStage=1,false,"Offer"
 local room={GetAttribute=function()return roomOwner end,FindFirstChild=function()return nil end}
 local homes={FindFirstChild=function(_,name)return if name=="Home_1" then room else nil end}
@@ -78,8 +104,8 @@ local Sites={
 local opens, exclusives=0,0
 local function openJobs()opens+=1 end
 local function exclusive()exclusives+=1 end
-local builder={render=function()end,isActive=function()return false end}
-local planner={render=function()end}
+local builder={render=function()end,update=function()end,isActive=function()return false end}
+local planner={render=function()end,isVisible=function()return false end}
 local purchase,storing,purchasedItem,focus=nil,nil,nil,nil
 local routeTarget,workshopStep,workshopGoal=nil,nil,nil
 local homeRouteButton=node("walkHome")
@@ -100,13 +126,91 @@ local function hidePanels()inventory.Visible=false;shop.Visible=false;career.Vis
 local function show(tab)inventory.Visible=tab=="Furniture";shop.Visible=tab=="Shop";career.Visible=tab=="Career";listKey=""end
 '''
 checks = r'''
-state.rental={price=300,minutes=120,grace=3600,remaining=3590}
-modal=true;render();assert(not rentalNotice.Visible)
-now=20;modal=false;render();assert(rentalNotice.Visible and rentalNotice.Text==t("rentNoticeGrace"))
-now=35;render();assert(not rentalNotice.Visible)
-state.rental={price=300,minutes=120,grace=3600,remaining=0,returned=true}
-render();assert(rentalNotice.Visible and rentalNotice.Text==t("rentNoticeReturned"))
-state.rental=nil;now=48
+
+local function syncRental()
+ event.OnClientEvent:fire(state)
+end
+local function hidden(value)
+ screen.Enabled=not value;enabledChanged:fire()
+end
+local function modalOpen(value)
+ modal=value;modalChanged:fire()
+end
+local function profile(value)
+ status=value;profileChanged:fire()
+end
+local function rental(remaining,returned)
+ state.rental={price=300,minutes=120,grace=3600,remaining=remaining,returned=returned}
+ syncRental()
+end
+local function shown(key)
+ assert(rentalNotice.Visible and rentalNotice.Text==t(key),"Missing confirmed rental notice: "..key)
+end
+hidden(true)
+rental(3590,false)
+assert(not rentalNotice.Visible,"Grace notice consumed its display time while HUD was disabled")
+now=20;modalOpen(true);hidden(false)
+assert(not rentalNotice.Visible,"Grace notice covered a modal")
+now=40;modalOpen(false);shown("rentNoticeGrace")
+now=45;modalOpen(true);assert(not rentalNotice.Visible,"Opening modal did not immediately hide notice")
+now=59;frame:fire();assert(not rentalNotice.Visible,"Hidden notice resumed on existing frame sync")
+now=60;modalOpen(false);shown("rentNoticeGrace")
+now=66.99;frame:fire();shown("rentNoticeGrace")
+local sentAtBoundary=syncRequests
+now=67;frame:fire();assert(not rentalNotice.Visible,"Actual frame callback left notice visible beyond 12 visible seconds between syncs")
+assert(syncRequests==sentAtBoundary,"Notice expiration introduced an extra server sync")
+syncRental();assert(not rentalNotice.Visible,"Same confirmed phase rearmed an elapsed notice")
+
+-- A previously started notice also pauses on disabled HUD, not just modal.
+rental(3601,false);rental(3500,false);shown("rentNoticeGrace")
+now=70;hidden(true);assert(not rentalNotice.Visible,"Disabled HUD retained active notice")
+now=100;hidden(false);shown("rentNoticeGrace")
+now=108.99;render();shown("rentNoticeGrace")
+now=109;render();assert(not rentalNotice.Visible,"Hidden screen consumed or restarted display budget")
+
+-- New confirmed phase replaces a hidden pending one; stale state on readiness does not.
+rental(3601,false);modalOpen(true);rental(3500,false);rental(0,true)
+assert(not rentalNotice.Visible,"Returned notice covered an open modal")
+now=120;modalOpen(false);shown("rentNoticeReturned")
+now=123;profile("Saving");assert(not rentalNotice.Visible,"Saving profile exposed a stale rental notice")
+local sentBeforeReady=syncRequests
+now=155;profile("Ready");assert(not rentalNotice.Visible,"Ready status re-used an unconfirmed old rental snapshot")
+assert(syncRequests==sentBeforeReady+1,"Ready recovery did not retain the existing sync request")
+syncRental();shown("rentNoticeReturned")
+now=163.99;render();shown("rentNoticeReturned")
+now=164;render();assert(not rentalNotice.Visible,"Unready profile consumed or restarted returned-notice budget")
+syncRental();assert(not rentalNotice.Visible,"Returned notice duplicated")
+
+-- Unknown/partial observations must pause rather than reset or show old status.
+rental(3601,false);rental(3590,false);shown("rentNoticeGrace")
+now=167;state.available=false;syncRental()
+assert(not rentalNotice.Visible,"Unavailable HomeState showed stale grace")
+now=187;state.available=true;state.rental=nil;syncRental()
+assert(not rentalNotice.Visible,"Missing rental snapshot showed a previous phase")
+now=202;state.rental={remaining=0,grace=3600,returned=nil};syncRental()
+assert(not rentalNotice.Visible,"Incomplete returned flag guessed an outcome")
+state.rental={remaining=0/0,grace=3600,returned=false};syncRental()
+assert(not rentalNotice.Visible,"Nonfinite rental observation guessed an outcome")
+now=222;rental(3580,false);shown("rentNoticeGrace")
+now=230.99;render();shown("rentNoticeGrace")
+now=231;render();assert(not rentalNotice.Visible,"Unavailable or malformed data consumed/reset the display budget")
+
+-- Renewing while a notice is blocked cancels it; a subsequent actual grace can show.
+rental(3601,false);modalOpen(true);rental(3000,false);rental(7200,false)
+now=260;modalOpen(false);assert(not rentalNotice.Visible,"Renewed lease showed obsolete queued grace")
+rental(3599,false);shown("rentNoticeGrace")
+now=262;purchase={requestId="existing",catalogId="floor-plant-v1",retryAt=270};render();assert(not rentalNotice.Visible,"Blocked home action left notice visible")
+now=290;purchase=nil;render();shown("rentNoticeGrace")
+now=299.99;render();shown("rentNoticeGrace")
+now=300;render();assert(not rentalNotice.Visible,"Pending home action consumed/reset grace budget")
+modalOpen(true);rental(0,true);rental(7200,false)
+now=330;modalOpen(false);assert(not rentalNotice.Visible,"New lease showed obsolete returned notice")
+for _,locale in {"ru","en"}do
+ lang=locale;rental(3601,false);rental(3590,false);shown("rentNoticeGrace")
+ rental(0,true);shown("rentNoticeReturned")
+end
+state.rental=nil;syncRental();assert(not rentalNotice.Visible,"Missing rental left notice visible")
+now=350
 career.Visible=true;render();assert(not careerBody.Visible and careerInfo.Text==t("offerWaiting"))
 state.career={xp=105,level=2,toNext=95,reputation=1,paintingXP=50,assemblyXP=15,repairXP=45,transportXP=50,paint=1,assembly=1,door=3,parcel=1,move=2,nook=true}
 state.career.lastDistrict={id="parcel:1",kind="Courier",dollars=45,xp=10,next="Moving"}
@@ -204,6 +308,6 @@ assert(state.dollars==70 and state.revision==2,"Filters mutated money or housing
 print("PASS InventoryUI: actual tabs/render/callbacks, counts, empty/unknown, focus, scroll and pending intent")
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
-    script.write(header + catalog + helper + construction + render + callbacks + back + checks)
+    script.write(header + catalog + notice_state + notice + helper + construction + render + callbacks + back + events + scheduler + checks)
     script.flush()
     subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)

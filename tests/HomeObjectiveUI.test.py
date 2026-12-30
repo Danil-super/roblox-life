@@ -97,10 +97,20 @@ local shop,inventory={Visible=false},{Visible=false}
 local planner={isVisible=function()return false end}
 local builder={isActive=function()return false end}
 local sent,drawn=0,0
+local noticeVisibleAt,noticeRemaining=nil,0
+local noticeDraws=0
+local function renderRentalNotice()
+ noticeDraws+=1;noticeVisibleAt=nil
+end
 local function send(action)assert(action=="sync","Presence poll mutated gameplay");sent+=1 end
 local function render()drawn+=1 end
 local step,destroy
 local connected=true
+local noticeDisconnected=0
+local function noticeConnection()
+ return {Disconnect=function()noticeDisconnected+=1 end}
+end
+local rentalStatus,rentalModal,rentalEnabled=noticeConnection(),noticeConnection(),noticeConnection()
 local RunService={RenderStepped={Connect=function(_,callback)
  step=callback;return {Disconnect=function()connected=false end}
 end}}
@@ -113,7 +123,13 @@ now=1.2;tick();assert(sent==1,"Presence bypassed existing throttle")
 now=2.2;tick();assert(sent==2,"Walking outside/inside could not refresh")
 state.onboarding="PLACE";now=4;tick();assert(sent==2,"Intro added idle traffic")
 shop.Visible=true;tick();assert(sent==3,"Existing shop sync stopped")
+local beforeDraw=drawn
+noticeVisibleAt,noticeRemaining=4,.5;now=4.49;tick()
+assert(noticeDraws==0 and sent==3,"Visible notice expired too early or invoked sync")
+now=4.5;tick();assert(noticeDraws==1 and sent==3 and drawn==beforeDraw,"Notice expiration performed a full render or server sync")
+now=4.6;tick();assert(noticeDraws==1,"Expired notice was rendered again")
 destroy();now=8;tick();assert(sent==3 and not connected,"Destroyed HUD retained idle presence polling")
+assert(noticeDisconnected==3,"Destroyed HUD retained a rental visibility subscription")
 print("PASS HomeObjectiveUI: existing 1-second sync refreshes DONE exploration, throttles, keeps intro quiet and disconnects")
 '''
 with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT/'.tools') as f:

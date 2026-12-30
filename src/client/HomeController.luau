@@ -114,7 +114,9 @@ function Controller.start(
 		Color3.fromRGB(26, 43, 43), 0.08
 	rentalNotice.ZIndex, rentalNotice.Visible = 9, false
 	round(rentalNotice)
-	local noticeUntil, rentalPhase = 0, ""
+	local rentalObservation: string? = nil
+	local noticeRemaining, rentalPhase = 0, ""
+	local noticeVisibleAt: number? = nil
 	local function button(parent: Instance, name: string): TextButton
 		local b = Instance.new("TextButton")
 		b.Name = name
@@ -297,6 +299,60 @@ function Controller.start(
 			or storing ~= nil
 			or builder.isActive()
 			or player:GetAttribute("ProfileStatus") ~= "Ready"
+	end
+	-- Only a newly confirmed HomeState can replace the last rental phase.
+	-- A missing snapshot, loading profile or hidden HUD is not a new lease.
+	local function observeRental(s: Types.Snapshot)
+		rentalObservation = nil
+		if
+			not s.available
+			or s.onboarding ~= "DONE"
+			or player:GetAttribute("ProfileStatus") ~= "Ready"
+		then
+			return
+		end
+		local rental = s.rental
+		if not rental then
+			return
+		end
+		local remaining, grace, returned = rental.remaining, rental.grace, rental.returned
+		if
+			type(remaining) ~= "number"
+			or not (remaining >= 0 and remaining < math.huge and remaining % 1 == 0)
+			or type(grace) ~= "number"
+			or not (grace > 0 and grace < math.huge and grace % 1 == 0)
+			or type(returned) ~= "boolean"
+			or (returned and remaining > 0)
+		then
+			return
+		end
+		rentalObservation = if remaining > grace
+			then "Active"
+			elseif remaining > 0 then "Grace"
+			elseif returned then "Returned"
+			else "None"
+	end
+	local function renderRentalNotice()
+		local now = os.clock()
+		if noticeVisibleAt then
+			noticeRemaining = math.max(0, noticeRemaining - math.max(0, now - noticeVisibleAt))
+			noticeVisibleAt = nil
+		end
+		local phase = rentalObservation
+		if phase and phase ~= rentalPhase then
+			rentalPhase = phase
+			noticeRemaining = if phase == "Grace" or phase == "Returned" then 12 else 0
+		end
+		local visible = (phase == "Grace" or phase == "Returned")
+			and screen.Enabled
+			and screen:GetAttribute("ModalOpen") ~= true
+			and not planBlocked()
+			and noticeRemaining > 0
+		rentalNotice.Visible = visible
+		if visible then
+			noticeVisibleAt = now
+			rentalNotice.Text = t("rentNotice" .. (phase :: string))
+		end
 	end
 	local function homeObjective(): Objective.Cue?
 		return Objective.evaluate(state, planBlocked() or routeTarget ~= nil)
@@ -695,26 +751,7 @@ function Controller.start(
 		local cue = homeObjective()
 		screen:SetAttribute("HomeObjectiveState", if cue then cue.key else "")
 		planner.render(s, planBlocked())
-		local rental = if s then s.rental else nil
-		local phase = if not rental
-			then rentalPhase
-			elseif rental.remaining > rental.grace then "Active"
-			elseif rental.remaining > 0 then "Grace"
-			elseif rental.returned then "Returned"
-			else ""
-		if phase ~= rentalPhase then
-			rentalPhase = phase
-			noticeUntil = 0
-		end
-		local canNotify = (phase == "Grace" or phase == "Returned")
-			and screen:GetAttribute("ModalOpen") ~= true
-		if canNotify and noticeUntil == 0 then
-			noticeUntil = os.clock() + 12
-		end
-		rentalNotice.Visible = canNotify and os.clock() < noticeUntil
-		if rentalNotice.Visible then
-			rentalNotice.Text = t("rentNotice" .. phase)
-		end
+		renderRentalNotice()
 		if storing or (focus and focus.tab == "Furniture") then
 			inventoryFilter = "All"
 		end
@@ -1199,6 +1236,7 @@ function Controller.start(
 	end)
 	event.OnClientEvent:Connect(function(s: Types.Snapshot)
 		state = s
+		observeRental(s)
 		local nextStore, storeOutcome = StoreFlow.observe(storing, s)
 		storing = nextStore
 		if storeOutcome == "Confirmed" then
@@ -1224,12 +1262,21 @@ function Controller.start(
 		builder.update(s)
 		render()
 	end)
-	player:GetAttributeChangedSignal("ProfileStatus"):Connect(function()
+	local rentalStatus = player:GetAttributeChangedSignal("ProfileStatus"):Connect(function()
+		rentalObservation = nil
+		renderRentalNotice()
 		if player:GetAttribute("ProfileStatus") == "Ready" then
 			send("sync", nil)
 		end
 	end)
+	-- Stop counting display time at the visibility boundary, not the next sync.
+	local rentalModal = screen:GetAttributeChangedSignal("ModalOpen"):Connect(renderRentalNotice)
+	local rentalEnabled = screen:GetPropertyChangedSignal("Enabled"):Connect(renderRentalNotice)
 	local homeSync = RunService.RenderStepped:Connect(function()
+		-- Expire at the next visible frame, independent of the existing sync throttle.
+		if noticeVisibleAt and os.clock() - noticeVisibleAt >= noticeRemaining then
+			renderRentalNotice()
+		end
 		local inBuild = builder.isActive()
 		if
 			(
@@ -1248,6 +1295,9 @@ function Controller.start(
 	end)
 	screen.Destroying:Once(function()
 		homeSync:Disconnect()
+		rentalStatus:Disconnect()
+		rentalModal:Disconnect()
+		rentalEnabled:Disconnect()
 	end)
 	send("sync", nil)
 	return {
