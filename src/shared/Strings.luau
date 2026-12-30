@@ -805,6 +805,24 @@ ru["offerProtectFloor"] = "Подготовка: укрыть пол"
 en["offerScrapeAndProtect"] = "Preparation: scrape 3 patches and protect the floor"
 ru["offerScrapeAndProtect"] =
 	"Подготовка: очистить 3 участка и укрыть пол"
+en["offerPaintInspect"], ru["offerPaintInspect"] =
+	"Inspect the wall", "Осмотреть стену"
+en["offerPaintProtect"], ru["offerPaintProtect"] = "Cover the floor", "Укрыть пол"
+en["offerPaintClean"], ru["offerPaintClean"] =
+	"Scrape 3 patches, cover the floor", "Очистить 3 участка, укрыть пол"
+en["offerPaintChoose"], ru["offerPaintChoose"] =
+	"Choose roller and paint", "Выбрать валик и краску"
+en["offerPaintRoll"], ru["offerPaintRoll"] = "Paint the wall", "Покрасить стену"
+en["offerPaintCheck"], ru["offerPaintCheck"] =
+	"Check the result", "Проверить результат"
+en["offerPaintChooseWall"], ru["offerPaintChooseWall"] =
+	"Choose roller and paint — wall %d",
+	"Выбрать валик и краску — стена %d"
+en["offerPaintRollWall"], ru["offerPaintRollWall"] =
+	"Paint wall %d", "Покрасить стену %d"
+en["offerPaintCheckWall"], ru["offerPaintCheckWall"] =
+	"Check wall %d", "Проверить стену %d"
+en["offerPaintHandover"], ru["offerPaintHandover"] = "Hand over the order", "Сдать заказ"
 en["basicRoller"] = "Standard roller"
 ru["basicRoller"] = "Обычный валик"
 en["wideRoller"] = "Wide roller"

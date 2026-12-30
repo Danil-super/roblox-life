@@ -8,6 +8,7 @@ local Mastery = require(RS.Shared.PaintingMastery)
 local Theme = require(RS.Shared.Theme)
 local Geometry = require(RS.Shared.PaintGeometry)
 local Flow = require(RS.Shared.JobAcceptFlow)
+local PaintOfferPlan = require(RS.Shared.PaintOfferPlan)
 local OfferScene = require("./PaintOfferScene")
 export type API = {
 	render: (Types.Snapshot?) -> (),
@@ -95,6 +96,22 @@ function Controller.start(
 	local preparation = label(details, "Preparation", 450, 48, 14)
 	local locked = label(details, "Availability", 504, 44, 14)
 	local tip = label(details, "PerfectTip", 556, 50, 14)
+	local offerWorkPlan = Instance.new("Frame")
+	offerWorkPlan.Name, offerWorkPlan.Size = "OfferWorkPlan", UDim2.fromScale(1, 0)
+	offerWorkPlan.BackgroundTransparency, offerWorkPlan.Visible, offerWorkPlan.ZIndex, offerWorkPlan.Parent =
+		1, false, 9, details
+	offerWorkPlan.Active, offerWorkPlan.Selectable = false, false
+	local planTitle = label(offerWorkPlan, "PlanTitle", 0, 28, 16)
+	planTitle.Font, planTitle.TextXAlignment = Enum.Font.GothamBold, Enum.TextXAlignment.Left
+	planTitle.Active, planTitle.Selectable = false, false
+	local planRows: { TextLabel } = {}
+	for i = 1, 9 do
+		local row = label(offerWorkPlan, "PlanStep" .. i, 32 + (i - 1) * 36, 36, 14)
+		row.TextXAlignment, row.Active, row.Selectable, row.Visible =
+			Enum.TextXAlignment.Left, false, false, false
+		row.Text = ""
+		table.insert(planRows, row)
+	end
 	local confirm = Instance.new("TextButton")
 	confirm.Name, confirm.Position, confirm.Size =
 		"AcceptOffer", UDim2.new(0.5, 8, 1, -56), UDim2.new(0.5, -24, 0, 44)
@@ -103,6 +120,32 @@ function Controller.start(
 	confirm.ZIndex, confirm.Visible, confirm.Parent = 10, false, panel
 	local function t(key: string): string
 		return Strings.text(language(), key)
+	end
+	local function showPlan(o: Types.Offer?, shown: boolean, bottom: number): number
+		local steps = PaintOfferPlan.steps(o)
+		offerWorkPlan.Visible = shown and steps ~= nil
+		if steps then
+			planTitle.Text = t("offerPlannedStages")
+		end
+		for i, row in planRows do
+			local step = if steps then steps[i] else nil
+			row.Visible = step ~= nil
+			if step then
+				local titleText = t(step.key)
+				row.Text = tostring(i)
+					.. ". "
+					.. (if step.wall then string.format(titleText, step.wall) else titleText)
+			else
+				row.Text = ""
+			end
+		end
+		if not steps then
+			return bottom
+		end
+		local height = 32 + #steps * 36
+		offerWorkPlan.Position, offerWorkPlan.Size =
+			UDim2.fromOffset(0, bottom + 8), UDim2.new(1, 0, 0, height)
+		return bottom + 8 + height + 8
 	end
 	local function materials(o: Types.Offer): string
 		local first = t(Config.colorKeys[o.colorId] or "warmWhite")
@@ -185,7 +228,18 @@ function Controller.start(
 			local bonus = offer.perfectBonus or 0
 			tip.Visible = bonus > 0
 			tip.Text = if bonus > 0 then string.format(t("perfectTipOffer"), bonus) else ""
-			details.CanvasSize = UDim2.fromOffset(0, if bonus > 0 then 614 else 556)
+			local bottom = if bonus > 0 then 614 else 556
+			local planOffer = if target or (s ~= nil and s.available and ready())
+				then offer
+				else nil
+			details.CanvasSize = UDim2.fromOffset(
+				0,
+				showPlan(
+					planOffer,
+					panel.Visible and visible and (screen == nil or screen.Enabled),
+					bottom
+				)
+			)
 			title.Text, brief.Text = t(offer.titleKey), t(offer.briefKey)
 			if target then
 				brief.Text = t("acceptPendingHint")
@@ -220,6 +274,8 @@ function Controller.start(
 					t("offerXPNeeded"),
 					math.max(0, offer.requiredXP - experience)
 				)
+		else
+			showPlan(nil, false, 556)
 		end
 		local availableCount = 0
 		local key = language()
@@ -415,6 +471,7 @@ function Controller.start(
 			enabledConnection:Disconnect()
 		end
 		preview.render(nil)
+		offerWorkPlan.Visible = false
 	end)
 	return {
 		render = function(s: Types.Snapshot?): ()

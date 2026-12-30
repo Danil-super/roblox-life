@@ -9,6 +9,7 @@ source = (ROOT / "src/client/JobOffersController.luau").read_text()
 body = source[source.index("function Controller.start("):source.rindex("\nreturn Controller")]
 header = r'''
 local Flow=require("../src/shared/JobAcceptFlow")
+local PaintOfferPlan=require("../src/shared/PaintOfferPlan")
 local Strings=require("../src/shared/Strings")
 local Geometry=require("../src/shared/PaintGeometry")
 local Config=require("../src/shared/PaintConfig")
@@ -81,6 +82,137 @@ local function cards()
  return ids
 end
 assert(filter.Size.Y>=44 and sort.Size.Y>=44 and filter.Position.Y==sort.Position.Y,"Compact controls lost their tap targets")
+
+-- Prospective stages use the selected offer, never the active/previous wall count.
+local planRoot=find("OfferWorkPlan")
+local function expectedPlan(o)
+ local steps={
+  {"offerPaintInspect"},
+  {if o.needsCleaning then "offerPaintClean" else "offerPaintProtect"},
+ }
+ if o.secondaryColorId then
+  for i=1,2 do
+   table.insert(steps,{"offerPaintChooseWall",i})
+   table.insert(steps,{"offerPaintRollWall",i})
+   table.insert(steps,{"offerPaintCheckWall",i})
+  end
+ else
+  table.insert(steps,{"offerPaintChoose"})
+  table.insert(steps,{"offerPaintRoll"})
+  table.insert(steps,{"offerPaintCheck"})
+ end
+ table.insert(steps,{"offerPaintHandover"})
+ return steps
+end
+local function verifyPlan(o,shown)
+ local details=find("Details")
+ assert(planRoot.Visible==shown,"Planned stage visibility mismatch")
+ local steps=expectedPlan(o)
+ local baseHeight=if (o.perfectBonus or 0)>0 then 614 else 556
+ assert(planRoot.Position.Y>=baseHeight,"Plan overlaps previous offer details")
+ assert(details.CanvasSize.Y>=planRoot.Position.Y+planRoot.Size.Y,"Last stage clipped")
+ assert(planRoot:FindFirstChild("PlanTitle").Text==Strings.text(lang,"offerPlannedStages"),"Plan heading missing")
+ for i=1,9 do
+  local row=planRoot:FindFirstChild("PlanStep"..i)
+  assert(row and row.ClassName=="TextLabel" and not row.Active and not row.Selectable and row.TextWrapped,"Stage is not passive/wrapped")
+  local step=steps[i]
+  assert(row.Visible==(step~=nil),"Stale or missing stage "..i)
+  if step then
+   local localized=Strings.text(lang,step[1])
+   if step[2] then localized=string.format(localized,step[2]) end
+   assert(row.Text==tostring(i)..". "..localized,"Wrong planned stage "..i..": "..row.Text)
+   assert(row.Size.Y>=36 and row.Position.Y+row.Size.Y<=planRoot.Size.Y,"Stage row clipped")
+  else
+   assert(row.Text=="","Unused row retained a previous plan")
+  end
+ end
+ local acceptButton=find("AcceptOffer")
+ assert(acceptButton.Size.Y==44 and acceptButton.Position.Y==-56 and back.Size.Y==44,"Footer moved or shrank")
+ for _,row in {{"Title",0,40},{"Reward",44,28},{"PlanCaption",78,24},{"Requirements",252,62},
+  {"Brief",322,72},{"SurfaceSize",402,44},{"Preparation",450,48},{"Availability",504,44},{"PerfectTip",556,50}} do
+  local old=details:FindFirstChild(row[1])
+  assert(old.Position.Y==row[2] and old.Size.Y==row[3],"Old Details coordinate changed: "..row[1])
+ end
+end
+do
+ local p=Profile.new(1)
+ local seen={}
+ for _,locale in {"en","ru"} do
+  lang=locale
+  for rotation=0,2 do
+   p.progression.paintingXP=if rotation==0 then 0 else 470
+   p.onboarding.completed=rotation~=0
+   p.jobs.completedCount=rotation
+   local actual=snapshot()
+   actual.offers,actual.paintingXP=Jobs.offers(p),p.progression.paintingXP
+   actual.surfaceTotal=2 -- previous/active snapshot may describe another job
+   api.render(actual)
+   api.show(nil)
+   for _,offer in actual.offers do
+    find(offer.id).clicked()
+    verifyPlan(offer,true)
+    assert(find("AcceptOffer").Active==offer.unlocked,"Passive plan changed eligibility")
+    local details=find("Details")
+    details.CanvasPosition=123
+    local n=#pool
+    api.render(actual)
+    assert(details.CanvasPosition==123 and #pool==n,"Ordinary render reset scroll or rebuilt plan")
+    assert(api.back() and not planRoot.Visible,"Back retained prospective plan")
+    seen[offer.id]=true
+   end
+  end
+  -- Rotate the third neighborhood commission under an actual completed profile.
+  p.onboarding.completed=true;p.jobs.completedCount=0;p.progression.paintingXP=470
+  local actual=snapshot();actual.offers,actual.paintingXP=Jobs.offers(p),470
+  api.render(actual);api.show(nil)
+  for _,offer in actual.offers do
+   if offer.rotating then
+    find(offer.id).clicked();verifyPlan(offer,true)
+    seen[offer.id]=true;assert(api.back())
+   end
+  end
+ end
+ for _,id in {"paint-tutorial-v1","paint-mint-v1","paint-rose-v1","paint-duo-v1","paint-sunroom-v1","paint-atelier-v1",
+  "paint-local-mila-v1","paint-local-lev-v1","paint-local-nina-v1"} do
+  assert(seen[id],"Missing real offer plan: "..id)
+ end
+ lang="en";api.render(s);api.show("paint-tutorial-v1")
+ local oldOffer=s.offers[1]
+ verifyPlan(oldOffer,true)
+ local details=find("Details");details.CanvasPosition=181
+ lang="ru";api.render(s);verifyPlan(oldOffer,true)
+ assert(details.CanvasPosition==181,"Language refresh reset detail scroll")
+ panel.Visible=false;panel.visibilityChanged()
+ assert(not planRoot.Visible and details.CanvasPosition==181,"Closing plan changed focus/scroll")
+ panel.Visible=true;panel.visibilityChanged()
+ verifyPlan(oldOffer,true)
+ screenGui.Enabled=false;screenGui.enabledChanged()
+ assert(not planRoot.Visible and details.CanvasPosition==181,"Disabled HUD retained plan or moved scroll")
+ screenGui.Enabled=true;screenGui.enabledChanged();verifyPlan(oldOffer,true)
+ local bad=table.clone(oldOffer);bad.needsCleaning=nil
+ local invalid=snapshot();invalid.offers={bad}
+ api.render(invalid)
+ assert(not planRoot.Visible and details.CanvasSize.Y==556 and find("AcceptOffer").Active,"Malformed plan altered existing offer eligibility")
+ local absent=snapshot();absent.offers={}
+ api.render(absent)
+ assert(not planRoot.Visible and not find("AcceptOffer").Visible,"Disappearing selection retained plan")
+ local unavailable=snapshot()
+ lang="en";api.render(s);api.show("paint-tutorial-v1")
+ unavailable.available=false
+ api.render(unavailable)
+ assert(not planRoot.Visible and not find("AcceptOffer").Active,"Unavailable state advertised a plan or changed gate")
+ profileReady=false;api.render(s)
+ assert(not planRoot.Visible and not find("AcceptOffer").Active,"Unready profile advertised current stages")
+ profileReady=true;api.render(s);verifyPlan(oldOffer,true)
+ local mismatch=table.clone(oldOffer);mismatch.secondaryColorId="mint"
+ local partial=snapshot();partial.offers={mismatch}
+ api.render(partial)
+ assert(not planRoot.Visible and find("AcceptOffer").Active,"Inconsistent geometry changed existing accept gate")
+
+ api.render(s);api.show(nil)
+ assert(#requests==0 and not planRoot.Visible,"Plan browsing sent acceptance or leaked into list")
+end
+
 local rose,duo=find("paint-rose-v1"),find("paint-duo-v1")
 assert(rose:FindFirstChild("Scope").Text==Strings.text(lang,"offerStandard"))
 assert(duo:FindFirstChild("Scope").Text==Strings.text(lang,"offerAdvanced"))
@@ -138,6 +270,7 @@ local confirm=find("AcceptOffer")
 panel.Visible=false;panel.visibilityChanged();assert(previews[1].offer==nil,"Closed pending details retained the plan");confirm.clicked();assert(#requests==0,"Hidden confirm sent acceptance")
 panel.Visible=true;confirm.clicked();confirm.clicked()
 assert(#requests==1 and api.pending() and not confirm.Active,"Rapid acceptance duplicated")
+verifyPlan(s.offers[1],true)
 assert(back.Text==Strings.text("en","backHome"),"Pending Back advertised switching offers")
 assert(requests[1].jobId=="" and requests[1].offerId=="paint-tutorial-v1")
 now=17.999;timers[1]();assert(api.pending() and not confirm.Active,"Timer invented a known outcome")
@@ -145,10 +278,20 @@ now=18;timers[1]();assert(api.pending() and confirm.Active and confirm.Text==Str
 api.back();panel.Visible=false;panel.visibilityChanged();assert(previews[1].offer==nil,"Closed pending details retained the plan");confirm.clicked();assert(api.pending() and #requests==1,"Close lost unknown request")
 panel.Visible=true;api.show("paint-mint-v1")
 assert(find("Details"):FindFirstChild("Title").Text==Strings.text("en","contractTutorial"),"Reopen changed pending offer")
+verifyPlan(s.offers[1],true)
 find("paint-mint-v1").clicked();assert(find("Details"):FindFirstChild("Title").Text==Strings.text("en","contractTutorial"),"Hidden card replaced pending target")
 confirm.clicked();assert(#requests==2 and requests[2].requestId==requests[1].requestId and requests[2].jobId==requests[1].jobId,"Retry changed intent")
 s.error="Unavailable";s.available=false;api.render(s)
 assert(api.pending() and not confirm.Active,"Unknown/busy outcome released request")
+verifyPlan(s.offers[1],true)
+local original=s.offers[1]
+local replaced=table.clone(s)
+local altered=table.clone(original);altered.needsCleaning=true
+replaced.offers={altered}
+api.render(replaced);verifyPlan(original,true)
+assert(api.pending() and #requests==2,"A refresh rewrote or retried pending offer")
+api.render(s)
+
 s.available=true;now=26;profileReady=false;api.render(s);confirm.clicked();assert(#requests==2,"Lost profile retried")
 profileReady=true;api.render(s);confirm.clicked();assert(#requests==3 and requests[3].requestId==requests[1].requestId)
 s.acceptAck={jobId="",offerId="paint-tutorial-v1",requestId="other",error="UnknownOffer"};api.render(s)
@@ -158,14 +301,15 @@ confirm.clicked();local nextId=requests[#requests].requestId
 assert(nextId~=requests[1].requestId and api.pending(),"New acceptance reused rejected attempt ID")
 api.render(s);assert(api.pending(),"Old ack released new attempt with same baseline/offer")
 s.jobId,s.contractId,s.phase,s.acceptAck="confirmed-job","paint-tutorial-v1","Inspect",nil
-api.render(s);assert(not api.pending() and not confirm.Visible,"Confirmed acceptance kept pending dialog")
+api.render(s);assert(not api.pending() and not confirm.Visible and not planRoot.Visible,"Confirmed acceptance kept pending dialog/plan")
 local before=#requests;confirm.clicked();assert(#requests==before,"Hidden old confirm started another job")
 s=snapshot();s.phase,s.jobId="Completed","previous-job";api.render(s);api.show("paint-tutorial-v1")
 assert(confirm.Active and #requests==before,"Next completed-job preview auto-accepted")
+verifyPlan(s.offers[1],true)
 confirm.clicked();assert(api.pending() and requests[#requests].jobId=="previous-job")
 local count=#requests;panel.onDestroy();timers[#timers]();api.show();api.render(s);confirm.clicked()
 assert(not api.pending() and #requests==count,"Destroyed panel revived acceptance")
-assert(previews[1].offer==nil and panel.visibilityDisconnected and screenGui.enabledDisconnected,"Destroyed offers retained the plan or visibility observer")
+assert(previews[1].offer==nil and not planRoot.Visible and panel.visibilityDisconnected and screenGui.enabledDisconnected,"Destroyed offers retained the plan or visibility observer")
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
     script.write(header + body + "\n" + checks)
