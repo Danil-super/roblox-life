@@ -3,8 +3,9 @@ local Service = game:GetService("PathfindingService")
 local RS = game:GetService("ReplicatedStorage")
 local Progress = require(RS.Shared.PathProgress)
 local Geometry = require(RS.Shared.HomePortalGeometry)
+export type LocalScope = { origin: Vector3, current: () -> Vector3?, render: (() -> Vector3?)? }
 export type API = {
-	update: (Vector3, Vector3, string, number) -> (Vector3?, number?, string),
+	update: (Vector3, Vector3, string, number, LocalScope?) -> (Vector3?, number?, string),
 	clear: () -> (),
 	destroy: () -> (),
 	points: () -> ({ Vector3 }, number),
@@ -16,6 +17,62 @@ end
 local function valid(v: Vector3): boolean
 	return finite(v.X) and finite(v.Y) and finite(v.Z)
 end
+local function horizontal(a: Vector3, b: Vector3): number
+	return math.sqrt((a.X - b.X) ^ 2 + (a.Z - b.Z) ^ 2)
+end
+local function localPoint(p: Vector3, origin: Vector3): boolean
+	local v = p - origin
+	return valid(p) and math.abs(v.X) < 16 and math.abs(v.Z) < 12 and v.Y >= -0.5 and v.Y <= 5
+end
+local function segmentDistance(p: Vector3, a: Vector3, b: Vector3): number
+	local dx, dz = b.X - a.X, b.Z - a.Z
+	local length = dx * dx + dz * dz
+	local t = if length > 0
+		then math.clamp(((p.X - a.X) * dx + (p.Z - a.Z) * dz) / length, 0, 1)
+		else 0
+	return math.sqrt((p.X - a.X - t * dx) ^ 2 + (p.Z - a.Z - t * dz) ^ 2)
+end
+local function localPath(
+	raw: { PathWaypoint },
+	start: Vector3,
+	destination: Vector3,
+	scope: LocalScope
+): Vector3?
+	if
+		#raw < 2
+		or horizontal(raw[1].Position, start) > 2
+		or horizontal(raw[#raw].Position, destination) > 2
+	then
+		return nil
+	end
+	local distinct = false
+	for i, waypoint in raw do
+		local p = waypoint.Position
+		if not localPoint(p, scope.origin) or waypoint.Action ~= Enum.PathWaypointAction.Walk then
+			return nil
+		end
+		if i > 1 then
+			local previous = raw[i - 1].Position
+			local distance = horizontal(p, previous)
+			if distance > 10 or math.abs(p.Y - previous.Y) > 3 then
+				return nil
+			end
+			if distance > 0.01 then
+				distinct = true
+			end
+		end
+	end
+	if not distinct then
+		return nil
+	end
+	local ok, current = pcall(scope.current)
+	return if ok
+			and current
+			and localPoint(current, scope.origin)
+			and segmentDistance(current, raw[1].Position, raw[2].Position) <= 3
+		then current
+		else nil
+end
 function Route.start(ownerId: number, visiting: (() -> unknown)?): API
 	local points: { Vector3 } = {}
 	local flat: { Progress.Point } = {}
@@ -23,6 +80,7 @@ function Route.start(ownerId: number, visiting: (() -> unknown)?): API
 	local refreshAt = 0
 	local goal: Vector3? = nil
 	local identity, status = "", "Finding"
+	local localMode = false
 	local busy, dirty, closed = false, true, false
 	local path: Path? = nil
 	local blocked: RBXScriptConnection? = nil
@@ -46,7 +104,7 @@ function Route.start(ownerId: number, visiting: (() -> unknown)?): API
 		if goal == nil and #points == 0 then
 			return
 		end
-		goal, identity = nil, ""
+		goal, identity, localMode = nil, "", false
 		release()
 	end
 	local function costs(position: Vector3): { [string]: number }
@@ -96,10 +154,23 @@ function Route.start(ownerId: number, visiting: (() -> unknown)?): API
 			position: Vector3,
 			destination: Vector3,
 			key: string,
-			now: number
+			now: number,
+			localScope: LocalScope?
 		): (Vector3?, number?, string)
 			if closed then
 				return nil, nil, "Unavailable"
+			end
+			if localScope then
+				local safe, current = pcall(localScope.render or localScope.current)
+				if
+					not safe
+					or not current
+					or not localPoint(current, localScope.origin)
+					or horizontal(current, position) > 0.1
+				then
+					clear()
+					return nil, nil, "Unavailable"
+				end
 			end
 			if
 				not valid(position)
@@ -107,18 +178,33 @@ function Route.start(ownerId: number, visiting: (() -> unknown)?): API
 				or now ~= now
 				or math.abs(now) == math.huge
 				or (destination - position).Magnitude > 2048
+				or (
+					localScope ~= nil
+					and (
+						not localPoint(position, localScope.origin)
+						or not localPoint(destination, localScope.origin)
+					)
+				)
 			then
 				clear()
 				return nil, nil, "Unavailable"
 			end
 			local previous = goal
-			if previous == nil or identity ~= key or (previous - destination).Magnitude > 1 then
-				goal, identity = destination, key
+			if
+				previous == nil
+				or identity ~= key
+				or (previous - destination).Magnitude > 1
+				or localMode ~= (localScope ~= nil)
+			then
+				goal, identity, localMode = destination, key, localScope ~= nil
 				release()
 			end
 			if #points > 0 then
 				index = Progress.advance(flat, index, position.X, position.Z)
-				if Progress.deviation(flat, index, position.X, position.Z) > 6 then
+				if
+					Progress.deviation(flat, index, position.X, position.Z)
+					> (if localScope then 3 else 6)
+				then
 					release()
 				elseif now >= refreshAt then
 					-- Blocked notifications alone did not cover every local geometry update in Studio.
@@ -128,7 +214,7 @@ function Route.start(ownerId: number, visiting: (() -> unknown)?): API
 			if dirty and not busy and now >= retryAt then
 				busy, dirty, retryAt = true, false, now + 0.75
 				local stamp = version
-				local regionCosts = costs(position)
+				local regionCosts = if localScope then {} else costs(position)
 				task.spawn(function()
 					local created: Path? = nil
 					local raw: { PathWaypoint } = {}
@@ -157,6 +243,11 @@ function Route.start(ownerId: number, visiting: (() -> unknown)?): API
 						return
 					end
 					local usable = ok and candidate ~= nil and #raw > 0 and #raw <= 512
+					local adoption: Vector3? = nil
+					if usable and localScope then
+						adoption = localPath(raw, position, destination, localScope)
+						usable = adoption ~= nil and not closed and stamp == version
+					end
 					local positions: { Vector3 } = {}
 					local coordinates: { Progress.Point } = {}
 					if usable then
@@ -187,6 +278,15 @@ function Route.start(ownerId: number, visiting: (() -> unknown)?): API
 					retire()
 					path, points, flat, index, status =
 						candidate, table.freeze(positions), coordinates, 1, "Ready"
+					if adoption then
+						index = Progress.advance(flat, index, adoption.X, adoption.Z)
+						if Progress.deviation(flat, index, adoption.X, adoption.Z) > 3 then
+							release()
+							status, dirty, retryAt =
+								"Unavailable", true, math.max(retryAt, os.clock() + 2)
+							return
+						end
+					end
 					refreshAt, dirty = now + 3, false
 					blocked = candidate.Blocked:Connect(function(blockedIndex: number)
 						if

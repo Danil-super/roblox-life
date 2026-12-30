@@ -4,12 +4,21 @@ local RS = game:GetService("ReplicatedStorage")
 local Strings = require(RS.Shared.Strings)
 local Math = require(RS.Shared.MapMath)
 local Goals = require(RS.Shared.NavigationGoal)
+type WorkshopView = {
+	mode: string,
+	goal: Goals.Goal?,
+	root: BasePart?,
+	target: BasePart?,
+	exitHint: boolean?,
+	origin: Vector3?,
+	current: (() -> Vector3?)?,
+}
 export type API = {
 	show: () -> (),
 	hide: () -> (),
 	isVisible: () -> boolean,
 	render: () -> (),
-	update: (BasePart?, Vector3?, Goals.Goal?, { Vector3 }, number) -> (),
+	update: (BasePart?, Vector3?, Goals.Goal?, { Vector3 }, number, WorkshopView?, string?) -> (),
 }
 local Controller = {}
 function Controller.start(screen: ScreenGui, phone: Frame, language: () -> string): API
@@ -21,6 +30,8 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 	local width, height = 400, 150
 	local routePoints: { Vector3 } = {}
 	local routeIndex = 1
+	local workshop: WorkshopView? = nil
+	local workshopStatus = "Unavailable"
 	local panel = Instance.new("Frame")
 	panel.Name, panel.AnchorPoint = "MapPanel", Vector2.new(0.5, 0.5)
 	panel.Position, panel.Size = UDim2.fromScale(0.5, 0.5), UDim2.new(1, -24, 1, -24)
@@ -98,7 +109,174 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 	local function t(key: string): string
 		return Strings.text(language(), key)
 	end
+	local function layoutWorkshop()
+		heading.Position, heading.Size = UDim2.fromOffset(16, 6), UDim2.new(1, -32, 0, 26)
+		body.Position, body.Size = UDim2.fromOffset(0, 34), UDim2.new(1, 0, 1, -90)
+		local compact = Math.workshopLayout(panel.AbsoluteSize.X, panel.AbsoluteSize.Y)
+		width, height = compact.width, compact.height
+		board.Position, board.Size = UDim2.fromOffset(16, 0), UDim2.fromOffset(width, height)
+		hint.Position, hint.Size = UDim2.fromOffset(12, compact.hintY), UDim2.new(1, -24, 0, 28)
+	end
+	local function invalidateWorkshop()
+		routePoints, routeIndex, workshopStatus = {}, 1, "Unavailable"
+		local fromDistrict = workshop ~= nil and workshop.mode == "District"
+		workshop = {
+			mode = "WorkshopUnknown",
+			goal = nil,
+			root = nil,
+			target = nil,
+			origin = nil,
+			current = nil,
+			exitHint = false,
+		}
+		if fromDistrict then
+			layoutWorkshop()
+		end
+	end
+	local function drawWorkshop(view: WorkshopView)
+		road.Visible, house.Visible, homeIcon.Visible, homeLabel.Visible =
+			false, false, false, false
+		playerDot.Visible, playerIcon.Visible, youLabel.Visible = false, false, false
+		target.Visible, clientIcon.Visible, clientLabel.Visible = false, false, false
+		for _, line in lines do
+			line.Visible = false
+		end
+		heading.Text, back.Text, follow.Text = t("ownWorkshopDoor"), t("backHome"), t("followRoute")
+		board.Visible = false
+		follow.Active, follow.AutoButtonColor, follow.BackgroundTransparency = false, false, 0.6
+		hint.Text = t("ownWorkshopRouteWaiting")
+		local base, current, s = view.origin, view.root, view.goal
+		if
+			view.mode ~= "WorkshopLocal"
+			or not base
+			or not current
+			or not view.current
+			or not view.current()
+		then
+			invalidateWorkshop()
+			return
+		end
+		local rel = current.Position - base
+		if not (math.abs(rel.X) < 16 and math.abs(rel.Z) < 12 and rel.Y > -1 and rel.Y < 11) then
+			invalidateWorkshop()
+			return
+		end
+		board.Visible, playerDot.Visible = true, true
+		local function pixel(p: Vector3): (number, number)
+			return Math.workshopPixel(p.X - base.X, p.Z - base.Z, width, height)
+		end
+		local px, py = pixel(current.Position)
+		playerDot.Position = UDim2.fromOffset(px, py)
+		hint.Text = t(if view.exitHint then "ownWorkshopExitHint" else "ownWorkshopRouteWaiting")
+		if
+			not s
+			or not s.available
+			or #s.destination ~= 3
+			or s.actionKey ~= "ownWorkshopExit"
+			or Players.LocalPlayer:GetAttribute("ProfileStatus") ~= "Ready"
+		then
+			routePoints, routeIndex, workshopStatus = {}, 1, "Unavailable"
+			return
+		end
+		local goal = Vector3.new(s.destination[1], s.destination[2], s.destination[3])
+		if not ((goal - (base + Vector3.new(0, 3, 9.5))).Magnitude <= 0.1) then
+			invalidateWorkshop()
+			return
+		end
+		if s.near then
+			hint.Text = t("ownWorkshopAtDoor")
+		elseif workshopStatus == "Ready" and routeIndex >= 1 and routeIndex <= #routePoints then
+			local point = routePoints[routeIndex]
+			local prev = routePoints[math.max(1, routeIndex - 1)]
+			local segX, segZ = point.X - prev.X, point.Z - prev.Z
+			local length = segX * segX + segZ * segZ
+			local u = if length > 0
+				then math.clamp(
+					((current.Position.X - prev.X) * segX + (current.Position.Z - prev.Z) * segZ)
+						/ length,
+					0,
+					1
+				)
+				else 0
+			local deviation = math.sqrt(
+				(current.Position.X - prev.X - u * segX) ^ 2
+					+ (current.Position.Z - prev.Z - u * segZ) ^ 2
+			)
+			if not (deviation <= 3) then
+				routePoints, routeIndex, workshopStatus = {}, 1, "Unavailable"
+				hint.Text = t("ownWorkshopRouteWaiting")
+				return
+			end
+			for i = routeIndex, #routePoints do
+				local p = routePoints[i] - base
+				if not (math.abs(p.X) < 16 and math.abs(p.Z) < 12 and p.Y >= -0.5 and p.Y <= 5) then
+					routePoints, routeIndex, workshopStatus = {}, 1, "Unavailable"
+					hint.Text = t("ownWorkshopRouteWaiting")
+					return
+				end
+			end
+			local tail = routePoints[#routePoints] - goal
+			if not (math.sqrt(tail.X ^ 2 + tail.Z ^ 2) <= 2) then
+				routePoints, routeIndex, workshopStatus = {}, 1, "Unavailable"
+				hint.Text = t("ownWorkshopRouteWaiting")
+				return
+			end
+			local from = current.Position
+			local remaining = 0
+			for i = routeIndex, #routePoints do
+				local to = routePoints[i]
+				local dx, dz = to.X - from.X, to.Z - from.Z
+				remaining += math.sqrt(dx ^ 2 + dz ^ 2)
+				local line = lines[i - routeIndex + 1]
+				if line then
+					local ax, ay = pixel(from)
+					local bx, by = pixel(to)
+					line.Position, line.Size =
+						UDim2.fromOffset((ax + bx) / 2, (ay + by) / 2),
+						UDim2.fromOffset(math.sqrt((bx - ax) ^ 2 + (by - ay) ^ 2), 2)
+					line.Rotation, line.Visible = math.deg(math.atan2(by - ay, bx - ax)), true
+				end
+				from = to
+			end
+			hint.Text = string.format(t("routeDistance"), math.ceil(remaining))
+		else
+			hint.Text = t("ownWorkshopRouteWaiting")
+			return
+		end
+		local marker = view.target
+		if not marker then
+			invalidateWorkshop()
+			for _, line in lines do
+				line.Visible = false
+			end
+			hint.Text = t("ownWorkshopRouteWaiting")
+			return
+		end
+		local expected = base + Vector3.new(-1.9, 3.2, 11.15)
+		if not ((marker.Position - expected).Magnitude <= 0.1) then
+			invalidateWorkshop()
+			for _, line in lines do
+				line.Visible = false
+			end
+			hint.Text = t("ownWorkshopRouteWaiting")
+			return
+		end
+		local tx, ty = pixel(marker.Position)
+		target.Position, target.Visible = UDim2.fromOffset(tx, ty), true
+		follow.Active, follow.AutoButtonColor, follow.BackgroundTransparency = true, true, 0
+	end
 	local function draw(): ()
+		if
+			workshop
+			and workshop.mode == "District"
+			and (not workshop.current or not workshop.current())
+		then
+			invalidateWorkshop()
+		end
+		if workshop and workshop.mode ~= "District" then
+			drawWorkshop(workshop)
+			return
+		end
 		local s, base = state, home
 		for _, line in lines do
 			line.Visible = false
@@ -202,6 +380,23 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 			else t("mapNoJob")
 	end
 	local function resize(): ()
+		if
+			workshop
+			and workshop.mode == "District"
+			and (not workshop.current or not workshop.current())
+		then
+			invalidateWorkshop()
+		end
+		if workshop and workshop.mode ~= "District" then
+			layoutWorkshop()
+			draw()
+			return
+		end
+		board.Visible, road.Visible, youLabel.Visible, playerIcon.Visible, homeLabel.Visible, homeIcon.Visible =
+			true, true, true, true, true, true
+		heading.Position, heading.Size = UDim2.fromOffset(16, 12), UDim2.new(1, -32, 0, 32)
+		body.Position, body.Size = UDim2.fromOffset(0, 54), UDim2.new(1, 0, 1, -122)
+		board.Position = UDim2.fromOffset(16, 6)
 		local layout = Math.layout(body.AbsoluteSize.X, body.AbsoluteSize.Y)
 		width, height = layout.width, layout.height
 		board.Size = UDim2.fromOffset(width, height)
@@ -220,6 +415,9 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 		phone.Visible = true
 	end)
 	follow.Activated:Connect(function()
+		if workshop then
+			draw()
+		end
 		if follow.Active then
 			panel.Visible = false
 			phone.Visible = false
@@ -247,10 +445,30 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 			origin: Vector3?,
 			s: Goals.Goal?,
 			points: { Vector3 },
-			index: number
+			index: number,
+			view: WorkshopView?,
+			status: string?
 		): ()
+			local previous = if workshop then workshop.mode else "District"
+			workshop, workshopStatus = view, status or "Unavailable"
 			routePoints, routeIndex = points, index
 			root, home, state = part, origin, s
+			if view and view.mode ~= "District" then
+				root, home, state = view.root, nil, view.goal
+				if view.mode ~= "WorkshopLocal" or not view.goal then
+					routePoints, routeIndex = {}, 1
+				end
+			end
+			if
+				view
+				and view.mode ~= "WorkshopUnknown"
+				and (not view.current or not view.current())
+			then
+				invalidateWorkshop()
+			end
+			if (if workshop then workshop.mode else "District") ~= previous then
+				resize()
+			end
 			if panel.Visible then
 				draw()
 			end

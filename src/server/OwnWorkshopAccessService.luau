@@ -592,14 +592,33 @@ function Service.start(profiles: ReadAPI, enabled: boolean, scope: Scope?): (() 
 			and markerOK(view.exit, markerFolder, view.origin + vec(Portal.exitMarker))
 			and markerOK(view.insideLanding, markerFolder, view.origin + vec(Portal.insideLanding))
 	end
+	-- A separate replicated UI stamp survives local stock-prompt visibility
+	-- writes. Never read these presentation attributes for server admission.
+	local function present(
+		entry: Entry,
+		prompt: ProximityPrompt,
+		entering: boolean,
+		enabled: boolean
+	)
+		local branch = if entering
+			then entry.facade
+			else if entry.view then entry.view.model else nil
+		local role = if entering then "Entry" else "Exit"
+		local stamp = Access.stamp(role, entry.owned.slot, entry.epoch, enabled)
+		prompt:SetAttribute("AccessStamp", stamp)
+		if branch then
+			branch:SetAttribute("AccessStamp", stamp)
+		end
+		prompt.Enabled = enabled
+	end
 	local function markReclaim(entry: Entry, retire: boolean)
 		entry.phase, entry.retire, entry.held = "Quarantine", entry.retire or retire, nil
-		entry.prompt.Enabled = false
+		present(entry, entry.prompt, true, false)
 		if entry.view then
 			entry.view.model:SetAttribute("AdmittedOwnerId", nil)
 		end
 		if entry.exitPrompt then
-			entry.exitPrompt.Enabled = false
+			present(entry, entry.exitPrompt, false, false)
 		end
 	end
 	local function removeEntry(entry: Entry)
@@ -628,7 +647,7 @@ function Service.start(profiles: ReadAPI, enabled: boolean, scope: Scope?): (() 
 			removeEntry(entry)
 		else
 			entry.phase = "Exterior"
-			entry.prompt.Enabled = false -- refresh checks live eligibility
+			present(entry, entry.prompt, true, false) -- refresh checks live eligibility
 		end
 		return true
 	end
@@ -762,7 +781,7 @@ function Service.start(profiles: ReadAPI, enabled: boolean, scope: Scope?): (() 
 			return
 		end
 		entry.phase, entry.epoch = "Entering", entry.epoch + 1
-		entry.prompt.Enabled = false
+		present(entry, entry.prompt, true, false)
 		local created, view = pcall(function()
 			return Scene.create(entry.owned.slot, entry.owned.layout)
 		end)
@@ -775,6 +794,10 @@ function Service.start(profiles: ReadAPI, enabled: boolean, scope: Scope?): (() 
 		view.model:SetAttribute("OwnerUserId", entry.owner.UserId)
 		view.model:SetAttribute("AccessEpoch", entry.epoch)
 		view.model:SetAttribute("Origin", view.origin)
+		view.model:SetAttribute(
+			"AccessStamp",
+			Access.stamp("Exit", entry.owned.slot, entry.epoch, false)
+		)
 		view.model.Parent = folder
 		table.insert(
 			entry.cellConnections,
@@ -829,7 +852,7 @@ function Service.start(profiles: ReadAPI, enabled: boolean, scope: Scope?): (() 
 		then
 			entry.member, entry.phase = av, "Inside"
 			view.model:SetAttribute("AdmittedOwnerId", entry.owner.UserId) -- presentation only
-			exitPrompt.Enabled = true
+			present(entry, exitPrompt, false, true)
 		else
 			markReclaim(entry, false)
 			cleanup(entry)
@@ -847,7 +870,7 @@ function Service.start(profiles: ReadAPI, enabled: boolean, scope: Scope?): (() 
 		prompt:SetAttribute("Number", 0)
 		prompt.AutoLocalize, prompt.HoldDuration, prompt.MaxActivationDistance, prompt.RequiresLineOfSight =
 			false, 0.35, 7.5, true
-		prompt.Enabled = entering
+		present(entry, prompt, entering, entering)
 		prompt.Parent = marker
 		table.insert(
 			list,
@@ -931,7 +954,7 @@ function Service.start(profiles: ReadAPI, enabled: boolean, scope: Scope?): (() 
 				if entry.held and entry.held.prompt == entry.prompt then
 					entry.held = nil
 				end
-				entry.prompt.Enabled = false
+				present(entry, entry.prompt, true, false)
 				if transient and homeOf(actor) == entry.owned.home then
 					local since = entry.unavailableSince or os.clock()
 					entry.unavailableSince = since
@@ -944,8 +967,12 @@ function Service.start(profiles: ReadAPI, enabled: boolean, scope: Scope?): (() 
 				markReclaim(entry, true)
 			else
 				entry.unavailableSince = nil
-				entry.prompt.Enabled = entry.phase == "Exterior"
-					and #Players:GetPlayers() <= Rules.SLOTS
+				present(
+					entry,
+					entry.prompt,
+					true,
+					entry.phase == "Exterior" and #Players:GetPlayers() <= Rules.SLOTS
+				)
 			end
 			return
 		end

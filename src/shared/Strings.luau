@@ -1457,6 +1457,20 @@ en["homePortalEnter"], ru["homePortalEnter"] = "Enter home", "Войти дом�
 en["homePortalExit"], ru["homePortalExit"] = "Leave room", "Выйти из комнаты"
 en["homePortalDoor"], ru["homePortalDoor"] = "Home entrance", "Вход в дом"
 en["homePortalAtDoor"], ru["homePortalAtDoor"] = "At the door", "У двери"
+en["ownWorkshopEnter"], ru["ownWorkshopEnter"] =
+	"Enter workshop", "Войти в мастерскую"
+en["ownWorkshopExit"], ru["ownWorkshopExit"] =
+	"Leave workshop", "Выйти из мастерской"
+en["ownWorkshopDoor"], ru["ownWorkshopDoor"] = "Workshop", "Мастерская"
+en["ownWorkshopAtDoor"], ru["ownWorkshopAtDoor"] = "At the exit", "У выхода"
+en["ownWorkshopExitLabel"], ru["ownWorkshopExitLabel"] = "Exit", "Выход"
+en["ownWorkshopRouteWaiting"], ru["ownWorkshopRouteWaiting"] =
+	"Exit not ready yet", "Выход пока недоступен"
+en["ownWorkshopRouteExitFirst"], ru["ownWorkshopRouteExitFirst"] =
+	"Leave workshop to continue", "Выйди из мастерской"
+en["ownWorkshopExitHint"], ru["ownWorkshopExitHint"] =
+	"Use the exit door", "Выйди через дверь"
+
 en["offerRouteRetry"], ru["offerRouteRetry"] =
 	"No route\nRetry", "Нет маршрута\nПовторить"
 en["offerAssembleChoices"], ru["offerAssembleChoices"] =

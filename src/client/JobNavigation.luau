@@ -3,6 +3,14 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RouteMath = require(ReplicatedStorage.Shared.RouteMath)
 local Goals = require(ReplicatedStorage.Shared.NavigationGoal)
 local WalkingRoute = require(script.Parent.WalkingRoute)
+type WorkshopView = {
+	mode: string,
+	goal: Goals.Goal?,
+	target: BasePart?,
+	root: BasePart?,
+	current: (() -> Vector3?)?,
+	scope: { origin: Vector3, current: () -> Vector3?, render: () -> Vector3? }?,
+}
 local Navigation = {}
 local ink = Color3.fromRGB(26, 43, 43)
 local gold = Color3.fromRGB(245, 197, 98)
@@ -126,12 +134,14 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 	round(action)
 	action.Activated:Connect(activate)
 	local road: { Vector3 } = {}
+	local routeStatus = "Unavailable"
 	return {
-		route = function(): ({ Vector3 }, number)
+		route = function(): ({ Vector3 }, number, string)
 			if road[1] then
-				return road, 1
+				return road, 1, routeStatus
 			end
-			return route.points()
+			local points, index = route.points()
+			return points, index, routeStatus
 		end,
 		render = function(actionText: string, available: boolean): ()
 			action.Text, action.Active, action.AutoButtonColor = actionText, available, available
@@ -142,8 +152,25 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 			target: BasePart?,
 			root: BasePart?,
 			active: boolean,
-			t: (string) -> string
+			t: (string) -> string,
+			workshop: WorkshopView?
 		): ()
+			local scope: WalkingRoute.LocalScope? = nil
+			if
+				workshop
+				and workshop.mode == "District"
+				and (not workshop.current or not workshop.current())
+			then
+				s, target, root = nil, nil, nil
+			elseif workshop and workshop.mode ~= "District" then
+				s, target, root = workshop.goal, workshop.target, workshop.root
+				scope = workshop.scope
+				local renderer = if workshop.scope then workshop.scope.render else nil
+				local validRender = if renderer then renderer() ~= nil else false
+				if not validRender or workshop.mode ~= "WorkshopLocal" or scope == nil then
+					s, target, root = nil, nil, nil
+				end
+			end
 			local humanoid = if root and root.Parent
 				then root.Parent:FindFirstChildOfClass("Humanoid")
 				else nil
@@ -155,6 +182,7 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 			chip.Visible, marker.Enabled, waypoint.Transparency = visible, false, 1
 			marker.Adornee = waypoint
 			table.clear(road)
+			routeStatus = "Unavailable"
 			if not visible or s == nil or root == nil then
 				route.clear()
 				return
@@ -165,17 +193,22 @@ function Navigation.start(screen: ScreenGui, activate: () -> ())
 			local nextPoint: Vector3? = nil
 			local remaining: number? = nil
 			local status = "Ready"
-			if s.actionKey == "courierPedal" or s.actionKey == "moveRide" then
+			if not scope and (s.actionKey == "courierPedal" or s.actionKey == "moveRide") then
 				route.clear()
 				road[1] = goal
 				nextPoint, remaining = goal, (goal - root.Position).Magnitude
 			elseif near then
 				route.clear()
 			else
-				nextPoint, remaining, status = route.update(root.Position, goal, s.key, os.clock())
+				nextPoint, remaining, status =
+					route.update(root.Position, goal, s.key, os.clock(), scope)
 			end
+			routeStatus = status
 			arrow.Visible = near or nextPoint ~= nil
-			distance.Text = if near
+			distance.Text = if near and scope
+				then t("ownWorkshopAtDoor")
+				elseif
+					near
 					and (s.actionKey == "homePortalEnter" or s.actionKey == "homePortalExit")
 				then t("homePortalAtDoor")
 				else distanceText(t, near, remaining, status, if short then s.address else nil)

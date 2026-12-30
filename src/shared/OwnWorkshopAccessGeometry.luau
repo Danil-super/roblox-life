@@ -41,4 +41,61 @@ function G.inReservedRegion(x: number, y: number, z: number): boolean
 	end
 	return false
 end
+-- Presentation only: a vanishing cell or inter-cell/falling actor is not
+-- evidence of return to the district. Ground: 304 x 576, center 96,224.
+function G.district(x: number, y: number, z: number): boolean
+	return finite(x)
+		and finite(y)
+		and finite(z)
+		and x >= -56
+		and x <= 248
+		and z >= -64
+		and z <= 512
+		and y >= -4
+		and y <= 32
+end
+function G.homeSlot(x: number, y: number, z: number): number?
+	if
+		not finite(x)
+		or not finite(y)
+		or not finite(z)
+		or y ~= 0
+		or x < 0
+		or x > 192
+		or x % 64 ~= 0
+		or z < 0
+		or z > 384
+		or z % 128 ~= 0
+	then
+		return nil
+	end
+	return 1 + x / 64 + 4 * z / 128
+end
+function G.cellOrigin(slot: number): (number?, number?)
+	if not finite(slot) or slot % 1 ~= 0 or slot < 1 or slot > 16 then
+		return nil, nil
+	end
+	return ((slot - 1) % 4) * 48, 640 + math.floor((slot - 1) / 4) * 48
+end
+function G.stamp(role: string, slot: number, epoch: number, open: boolean): string?
+	if
+		(role ~= "Entry" and role ~= "Exit")
+		or not G.cellOrigin(slot)
+		or not finite(epoch)
+		or epoch % 1 ~= 0
+		or epoch < 1
+		or epoch > 9007199254740991
+	then
+		return nil
+	end
+	return string.format("v1:%s:%d:%.0f:%s", role, slot, epoch, if open then "Open" else "Closed")
+end
+function G.openEpoch(value: unknown, role: string, slot: number): number?
+	if type(value) ~= "string" or #value > 64 then
+		return nil
+	end
+	local raw = string.match(value, "^v1:[A-Za-z]+:[0-9]+:([0-9]+):Open$")
+	local epoch = raw and tonumber(raw) or nil
+	return if epoch and G.stamp(role, slot, epoch, true) == value then epoch else nil
+end
 return table.freeze(G)

@@ -50,4 +50,19 @@ function Map.pixel(
 	local v = math.clamp((bounds.front - z) / (bounds.front - bounds.back), 0, 1)
 	return 10 + u * (width - 20), 10 + v * (height - 20)
 end
+-- Fixed local workshop plot, equal pixels per stud even in landscape.
+function Map.workshopLayout(panelWidth: number, panelHeight: number): Layout
+	local height = math.max(44, panelHeight - 134)
+	return {
+		width = math.max(40, panelWidth - 32),
+		height = height,
+		legendY = height,
+		hintY = height + 2,
+		contentHeight = height + 30,
+	}
+end
+function Map.workshopPixel(x: number, z: number, width: number, height: number): (number, number)
+	local scale = math.min((width - 20) / 36, (height - 20) / 28)
+	return width / 2 + x * scale, height / 2 - z * scale
+end
 return table.freeze(Map)
