@@ -287,9 +287,10 @@ local StarterService = (function()
  local OwnerPrompt={}
  function OwnerPrompt.bind(_,owner,_,_,promptName)
   local function near()return owner.Character:FindFirstChildOfClass("Humanoid") end
-  local function prompt(target,key,_,_,cb)
+  local function prompt(target,key,caption,_,cb,number)
    local node=child(target,"ProximityPrompt",promptName)
    node:SetAttribute("Owner",owner.UserId);node:SetAttribute("ActionKey",key)
+   node:SetAttribute("CaptionKey",caption);node:SetAttribute("Number",number or 0)
    node.Triggered:Connect(function(actor)if actor==owner then cb(near()) end end)
    return node
   end
@@ -399,7 +400,7 @@ remote.OnServerEvent=signal()
 local RS={WaitForChild=function(_,key)assert(key=="DistrictJobCommand");return remote end}
 local Scene={}
 function Scene.post(folder,name,position)
- local group=child(folder,"Model",name)
+ local group=child(folder,"Part",name)
  local p=child(group,"Part","Plate");p.CFrame=frame(position);return p
 end
 local function vehicle(folder,pose,van)
@@ -1183,7 +1184,91 @@ print("PASS actual StarterVehicleService + CourierService: docked private-bike/s
 
 
 """
+
+# Execute the actual read-only Career resolver against the actual StarterVehicleService
+# marker transition and the actual HomeService Career DTO field projection.
+home_client = (root / "src/client/HomeController.luau").read_text()
+garage_resolver = home_client[home_client.index("\tlocal function ownedRoom("):home_client.index("\tlocal function districtAvailable(")]
+home_service = (root / "src/server/HomeService.luau").read_text()
+career_start = home_service.index("\t\t\tcareer = if p and experience")
+career_dto = home_service[career_start:home_service.index("\n\t\t\tfinishes =",career_start)]
+career_experience = home_service[home_service.index("\t\tlocal experience ="):home_service.index("\n\t\tlocal snapshot:", home_service.index("\t\tlocal experience ="))]
+garage_cases = r"""
+local function checkActualGarage()
+ local ctx=setup(1,"Bike",nil,false,true)
+ local homes=child(workspace,"Folder","Homes")
+ ctx.home.model.Parent=homes
+ ctx.home.model:SetAttribute("OwnerUserId",ctx.actor.UserId)
+ local player=ctx.actor
+ local garageSnapshot=nil
+ local function planBlocked()return player:GetAttribute("ProfileStatus")~="Ready" end
+ local Strings=require("../src/shared/Strings")
+ local function t(key)return Strings.text("en",key)end
+ ACTUAL_GARAGE_RESOLVER
+ local function snapshot()
+  local p=profiles.read(player)
+  local c={saving=ctx.saving==true}
+  ACTUAL_CAREER_EXPERIENCE
+  return {available=p~=nil,onboarding=if p then p.onboarding.step else "",homeName=ctx.home.model.Name,
+   dollars=if p then p.wallet.dollars else 0,
+   ACTUAL_CAREER_DTO
+  }
+ end
+ local function cue(s)
+  garageSnapshot=s;return garageGoal(s)
+ end
+ local initial=snapshot()
+ assert(initial.career.ownsCompact==false and initial.career.move==0 and cue(initial)==nil
+  and not ctx.home.model:FindFirstChild("PersonalGarage"),"Actual service advertised a van before the first move")
+ assert(Economy.completeMove(ctx.data,1,100),"Actual first completed move fixture failed")
+ profiles.changed:Fire(player)
+ local garage=assert(ctx.home.model:FindFirstChild("PersonalGarage"),"Completed move did not create actual garage")
+ local sale=assert(garage:FindFirstChild("Sale"),"Unlocked garage did not create sale")
+ local plate=assert(sale:FindFirstChild("Plate"),"Actual sale plate missing")
+ local offer=assert(plate:FindFirstChild("TransportAction"),"Actual sale prompt missing")
+ local movePlate=assert(ctx.moving:FindFirstChild("Pickup"):FindFirstChild("Plate"),"Actual MOVE reference marker missing")
+ assert((movePlate.Position-plate.Position).Magnitude==6,"VAN was not beside the actual MOVE depot")
+ local price=offer:GetAttribute("Number")
+ assert(price==Move.compactPrice and offer:GetAttribute("Owner")==player.UserId
+  and offer:GetAttribute("ActionKey")=="garageBuy","Actual StarterVehicleService published wrong quote or owner")
+ local before=snapshot()
+ local untouched=clone(ctx.data);local writeCount=ctx.calls
+ assert(before.career.move==1 and before.career.ownsCompact==false
+  and cue(before)==string.format(t("garagePrice"),price).."\n"..string.format(t("careerGarageNeed"),price-before.dollars).."\n"..t("careerGarageLocation"),
+  "Actual unlocked van and confirmed first-move wallet did not produce the shortfall")
+ assert(ctx.calls==writeCount and equal(ctx.data,untouched),"Career projection changed profile or spent money")
+ ctx.data.wallet.dollars=price
+ local affordable=snapshot()
+ assert(cue(affordable)==string.format(t("garagePrice"),price).."\n"..t("careerGarageAffordable").."\n"..t("careerGarageLocation"),
+  "Exact actual sale affordability boundary did not unlock the optional cue")
+ offer.Triggered:Fire(player)
+ profiles.changed:Fire(player)
+ assert(ctx.calls==writeCount+1 and ctx.data.ownsCompact and ctx.data.wallet.dollars==0 and sale.destroyed,
+  "Actual separate purchase did not transition Sale to owned once")
+ local owned=snapshot()
+ assert(owned.career.ownsCompact==true and owned.dollars==0,"Actual HomeService projection did not reflect the committed purchase")
+ local model=assert(garage:FindFirstChild("CompactVan"),"Actual StarterVehicleService did not spawn purchased compact van")
+ local driver=assert(model:FindFirstChild("Driver"),"Actual compact driver missing")
+ assert(ctx.home.model:GetAttribute("CompactVanReady")==true and driver:GetAttribute("CourierOwner")==player.UserId,
+  "Actual purchased van did not publish the owned driver")
+ assert(cue(affordable)==nil,"Pre-purchase HomeState yielded a stale sale over the purchased van")
+ assert(cue(owned)==t("careerGarageOwned").."\n"..t("careerGarageBenefit"),"Owned model still advertised a purchase or unrestricted availability")
+ local staleSale=Scene.post(garage,"Sale",v(10,0,27),"VAN")
+ assert(cue(owned)==nil,"Confirmed owned profile with stale sale marker yielded a cue")
+ staleSale.Parent:Destroy()
+ driver:SetAttribute("CourierOwner",999);assert(cue(owned)==nil,"Foreign driver was treated as owned transport")
+ driver:SetAttribute("CourierOwner",player.UserId)
+ assert(cue(owned)~=nil,"Coherent restored owned van disappeared")
+ garageSnapshot=nil;assert(garageGoal(owned)==nil,"Old snapshot remained a fresh garage cue")
+ ctx.available=false;assert(cue(snapshot())==nil,"Unavailable profile published an owned goal");ctx.available=true
+ ctx.saving=true;assert(cue(snapshot())==nil,"Saving HomeService Career DTO advertised a van");ctx.saving=false
+ assert(ctx.calls==writeCount+1 and ctx.data.wallet.dollars==0,"Passive garage view initiated a second purchase")
+ print("PASS actual StarterVehicleService and Career DTO: unlock, server quote, shortfall, explicit purchase, stale snapshot and owned driver")
+end
+checkActualGarage()
+"""
+garage_cases = garage_cases.replace("ACTUAL_GARAGE_RESOLVER", garage_resolver).replace("ACTUAL_CAREER_DTO", career_dto).replace("ACTUAL_CAREER_EXPERIENCE", career_experience)
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
-    script.write(abandon_fixture + hands_free + service_body + starter_body + abandon_cases)
+    script.write(abandon_fixture + hands_free + service_body + starter_body + abandon_cases + garage_cases)
     script.flush()
     subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)

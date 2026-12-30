@@ -205,6 +205,9 @@ function Controller.start(
 			careerPositions[row] = row.Position
 		end
 	end
+	local garageSnapshot: Types.Snapshot? = nil
+	local garageRecord = text(careerBody, "GarageGoal", 488, 84, 14)
+	garageRecord.Visible, garageRecord.Active, garageRecord.Selectable = false, false, false
 	local receiptLabel = text(careerBody, "LastDistrict", 0, 52, 14)
 	receiptLabel.ZIndex, receiptLabel.Visible = 11, false
 	local nextWork = button(careerBody, "NextDistrict")
@@ -217,7 +220,7 @@ function Controller.start(
 	nextWork.SelectionOrder, nextAlternative.SelectionOrder = 0, 1
 	local fullRouteSize = nextWork.Size
 	local alternativeRoute: ("Courier" | "Renovation")? = nil
-	local receiptOffset = 0
+	local receiptOffset, garageOffset = 0, 0
 	inventoryTitle.Visible = false
 	inventoryInfo.Position, inventoryInfo.Size = UDim2.fromOffset(16, 52), UDim2.new(1, -32, 0, 54)
 	local filters = Instance.new("Frame")
@@ -585,6 +588,87 @@ function Controller.start(
 		local room = if homes and s then homes:FindFirstChild(s.homeName) else nil
 		return if room and room:GetAttribute("OwnerUserId") == player.UserId then room else nil
 	end
+	-- This is a voluntary investment cue, not another purchase entry point.
+	-- The confirmed profile and actual owner-only sale/model must agree.
+	local function garageGoal(s: Types.Snapshot?): string?
+		local record = if s then s.career else nil
+		if
+			not s
+			or s ~= garageSnapshot
+			or not s.available
+			or s.onboarding ~= "DONE"
+			or planBlocked()
+			or not record
+			or type(record.move) ~= "number"
+			or not (record.move >= 1 and record.move <= 9007199254740991 and record.move % 1 == 0)
+			or type(record.ownsCompact) ~= "boolean"
+			or type(s.dollars) ~= "number"
+			or not (s.dollars >= 0 and s.dollars <= 9007199254740991 and s.dollars % 1 == 0)
+		then
+			return nil
+		end
+		local room = ownedRoom(s)
+		local garage = if room then room:FindFirstChild("PersonalGarage") else nil
+		if not room or not garage or not garage:IsA("Folder") then
+			return nil
+		end
+		local ready = room:GetAttribute("CompactVanReady")
+		local sale = garage:FindFirstChild("Sale")
+		local van = garage:FindFirstChild("CompactVan")
+		if record.ownsCompact then
+			local driver = if van and van:IsA("Model") then van:FindFirstChild("Driver") else nil
+			if
+				ready ~= true
+				or sale
+				or not van
+				or van:GetAttribute("Kind") ~= "Compact"
+				or not driver
+				or not driver:IsA("VehicleSeat")
+				or driver:GetAttribute("CourierOwner") ~= player.UserId
+			then
+				return nil
+			end
+			return t("careerGarageOwned") .. "\n" .. t("careerGarageBenefit")
+		end
+		if (ready ~= nil and ready ~= false) or van or not sale or not sale:IsA("BasePart") then
+			return nil
+		end
+		-- The location hint names MOVE, so do not advertise a missing reference marker.
+		local moving = room:FindFirstChild("Moving")
+		local depot = if moving then moving:FindFirstChild("Pickup") else nil
+		local movePlate = if depot then depot:FindFirstChild("Plate") else nil
+		if not movePlate or not movePlate:IsA("BasePart") then
+			return nil
+		end
+		local plate = sale:FindFirstChild("Plate")
+		local prompt = if plate and plate:IsA("BasePart")
+			then plate:FindFirstChild("TransportAction")
+			else nil
+		if
+			not prompt
+			or not prompt:IsA("ProximityPrompt")
+			or prompt:GetAttribute("Owner") ~= player.UserId
+			or prompt:GetAttribute("ActionKey") ~= "garageBuy"
+			or prompt:GetAttribute("CaptionKey") ~= "garagePrice"
+		then
+			return nil
+		end
+		local price = prompt:GetAttribute("Number")
+		if
+			type(price) ~= "number"
+			or not (price >= 1 and price <= 9007199254740991 and price % 1 == 0)
+		then
+			return nil
+		end
+		local balance = if s.dollars >= price
+			then t("careerGarageAffordable")
+			else string.format(t("careerGarageNeed"), price - s.dollars)
+		return string.format(t("garagePrice"), price)
+			.. "\n"
+			.. balance
+			.. "\n"
+			.. t("careerGarageLocation")
+	end
 	local function districtAvailable(s: Types.Snapshot?, kind: string): boolean
 		if not s or not s.available or s.onboarding ~= "DONE" then
 			return false
@@ -798,17 +882,26 @@ function Controller.start(
 			)
 			nextWork.Size = if choose then splitRouteSize else fullRouteSize
 			local offset = if receipt then 108 else 0
-			if record and receiptOffset ~= offset then
+			local garageCaption = if record then garageGoal(s) else nil
+			local expandedGarage = if garageCaption then 94 else 0
+			garageRecord.Visible = garageCaption ~= nil
+			if garageCaption then
+				garageRecord.Text = garageCaption
+			end
+			if record and (receiptOffset ~= offset or garageOffset ~= expandedGarage) then
 				for entry, position in careerPositions do
 					entry.Position = UDim2.new(
 						position.X.Scale,
 						position.X.Offset,
 						position.Y.Scale,
-						position.Y.Offset + offset
+						position.Y.Offset
+							+ offset
+							+ (if position.Y.Offset >= 488 then expandedGarage else 0)
 					)
 				end
-				receiptOffset = offset
-				careerBody.CanvasSize = UDim2.fromOffset(0, 656 + offset)
+				garageRecord.Position = UDim2.fromOffset(16, 488 + offset)
+				receiptOffset, garageOffset = offset, expandedGarage
+				careerBody.CanvasSize = UDim2.fromOffset(0, 656 + offset + expandedGarage)
 			end
 			if receipt then
 				receiptLabel.Text = string.format(
@@ -1236,6 +1329,9 @@ function Controller.start(
 	end)
 	event.OnClientEvent:Connect(function(s: Types.Snapshot)
 		state = s
+		garageSnapshot = if s.available and player:GetAttribute("ProfileStatus") == "Ready"
+			then s
+			else nil
 		observeRental(s)
 		local nextStore, storeOutcome = StoreFlow.observe(storing, s)
 		storing = nextStore
@@ -1263,6 +1359,8 @@ function Controller.start(
 		render()
 	end)
 	local rentalStatus = player:GetAttributeChangedSignal("ProfileStatus"):Connect(function()
+		garageSnapshot = nil
+		garageRecord.Visible = false
 		rentalObservation = nil
 		renderRentalNotice()
 		if player:GetAttribute("ProfileStatus") == "Ready" then

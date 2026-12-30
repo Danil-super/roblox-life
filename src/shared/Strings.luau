@@ -1680,6 +1680,16 @@ en["careerRepair"] = "Repair · %d XP · doors %d"
 ru["careerRepair"] = "Ремонт · %d XP · двери %d"
 en["careerTransport"] = "Transport · %d XP · parcels %d · moves %d"
 ru["careerTransport"] = "Перевозки · %d XP · посылки %d · переезды %d"
+en["careerGarageAffordable"], ru["careerGarageAffordable"] =
+	"Enough to buy", "Денег достаточно"
+en["careerGarageNeed"], ru["careerGarageNeed"] = "Still need $%d", "Не хватает $%d"
+en["careerGarageLocation"], ru["careerGarageLocation"] =
+	"VAN sign beside MOVE", "Знак VAN рядом с MOVE"
+en["careerGarageOwned"], ru["careerGarageOwned"] =
+	"Personal van purchased", "Личный фургон приобретен"
+en["careerGarageBenefit"], ru["careerGarageBenefit"] =
+	"Use it for suitable loads, without rental",
+	"Для подходящих грузов аренда не нужна"
 en["careerNookDone"] = "Nina’s reading nook · signed off"
 ru["careerNookDone"] = "Читальный уголок Нины · проект сдан"
 en["careerNookOpen"] = "Nina’s reading nook · awaiting handover"

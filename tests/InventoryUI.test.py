@@ -6,7 +6,7 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / "src/client/HomeController.luau").read_text()
-a = source.index("\tlocal careerActions:")
+a = source.index("\tlocal paintRecord = text(")
 construction = source[a:source.index("\n\tlocal returnButton", a)]
 a = source.index("\tlocal function ownedRoom(")
 helper = source[source.index('\tlocal function homeObjective('):source.index('\tlocal function thumbnail(')]
@@ -64,8 +64,9 @@ local function node(name)
  return n
 end
 local Instance={new=function()return node("new")end}
-local function text(parent,name)
- local n=node(name);parent.children[name]=n;return n
+local function text(parent,name,y,height)
+ local n=node(name);n.Position=UDim2.fromOffset(16,y or 0);n.Size=UDim2.new(1,-32,0,height or 0)
+ parent.children[name]=n;return n
 end
 local function button(parent,name)
  local b=text(parent,name);b.Activated={Connect=function(_,fn)b.fire=fn end};return b
@@ -83,13 +84,14 @@ local workToast=button(career,"DistrictReward")
 function workToast:GetAttribute()return true end
 local seenCareer,toastUntil,lastWorkId=false,0,nil
 career.Visible=false
-local paintRecord,assemblyRecord,repairRecord,transportRecord,projectRecord,finishRecord={},{},{},{},{},{}
 local returnButton,routeButton,homePanel=node("return"),node("route"),node("home")
 local lang,status="en","Ready"
 local player={UserId=1,GetAttribute=function()return status end}
 function player:GetAttributeChangedSignal(key)assert(key=="ProfileStatus","Unexpected profile subscription");return profileChanged end
 local roomOwner, lampReady, projectStage=1,false,"Offer"
-local room={GetAttribute=function()return roomOwner end,FindFirstChild=function()return nil end}
+local roomAttrs,roomChildren={},{}
+local room={GetAttribute=function(_,key)return if key=="OwnerUserId" then roomOwner else roomAttrs[key] end,
+ FindFirstChild=function(_,key)return roomChildren[key] end}
 local homes={FindFirstChild=function(_,name)return if name=="Home_1" then room else nil end}
 local workspace={FindFirstChild=function() return homes end}
 local site={CFrame={PointToWorldSpace=function()return {X=2,Y=0,Z=4} end}}
@@ -217,6 +219,104 @@ state.career.lastDistrict={id="parcel:1",kind="Courier",dollars=45,xp=10,next="M
 render()
 assert(not workToast.Visible and receiptLabel.Visible and receiptLabel.Text:find("+$45",1,true),"Rejoin replayed the toast or lost the receipt")
 assert(nextWork.Active and nextWork.Text==t("careerGoMoving") and careerBody.CanvasSize.Y.Offset==764)
+assert(careerBody:FindFirstChild("GarageGoal"),"Career has no optional garage investment goal")
+
+local garageRow=careerBody:FindFirstChild("GarageGoal")
+assert(not garageRow.Visible and not garageRow.Active and not garageRow.Selectable and not garageRow.fire,"Missing ownership field showed a goal or created an action")
+local c=state.career
+local oldReceipt=c.lastDistrict
+local function marker(kind,attrs)
+ local object={kind=kind,attrs=attrs or {},children={}}
+ function object:IsA(class)return self.kind==class or (class=="BasePart" and (self.kind=="Part" or self.kind=="VehicleSeat"))end
+ function object:FindFirstChild(name)return self.children[name]end
+ function object:GetAttribute(key)return self.attrs[key]end
+ return object
+end
+local garage=marker("Folder")
+local moveSite=marker("Folder");local moveDepot=marker("Part")
+moveDepot.children.Plate=marker("Part");moveSite.children.Pickup=moveDepot
+local sale=marker("Part");local plate=marker("Part")
+local offer=marker("ProximityPrompt",{Owner=1,ActionKey="garageBuy",CaptionKey="garagePrice",Number=503})
+plate.children.TransportAction=offer;sale.children.Plate=plate;garage.children.Sale=sale
+local van=marker("Model",{Kind="Compact"});local driver=marker("VehicleSeat",{CourierOwner=1})
+van.children.Driver=driver
+local beforeGarageSync=syncRequests
+local function garageSync()event.OnClientEvent:fire(state)end
+local function noGarage(message)
+ garageSync();assert(not garageRow.Visible,message)
+end
+local function garageLayout(withReceipt)
+ local offset=if withReceipt then 108 else 0
+ assert(garageRow.Visible and garageRow.Position.Y.Offset==488+offset,"Garage cue overlapped transport/receipt controls")
+ assert(projectRecord.Position.Y.Offset==582+offset and finishRecord.Position.Y.Offset==682+offset
+  and careerActions.Renovation.Position.Y.Offset==630+offset
+  and careerActions.Courier.Position.Y.Offset==434+offset and careerActions.Moving.Size.Y.Offset==44,
+  "Garage cue shifted prior controls or clipped later career stages")
+ assert(garageRow.Size.Y.Offset==84 and careerBody.CanvasSize.Y.Offset==750+offset,"Garage cue was not included in scrollable bounds")
+ assert(not garageRow.Active and not garageRow.Selectable and not garageRow.fire,"Garage cue became a purchase or route button")
+end
+roomChildren.PersonalGarage=garage;roomChildren.Moving=moveSite
+c.ownsCompact=false;c.move=0;noGarage("Before first move claimed a garage goal")
+c.move=1;roomChildren.PersonalGarage=nil;noGarage("Missing sale scene invented a goal")
+roomChildren.PersonalGarage=garage
+moveDepot.children.Plate=nil;noGarage("Missing MOVE reference marker advertised a location")
+moveDepot.children.Plate=marker("Part")
+for _,locale in {"en","ru"} do
+ lang=locale;state.dollars=70;garageSync();garageLayout(true)
+ assert(garageRow.Text==string.format(t("garagePrice"),503).."\n"..string.format(t("careerGarageNeed"),433).."\n"..t("careerGarageLocation"),
+   "Garage shortfall/price/location did not come from confirmed wallet and actual quote: "..garageRow.Text)
+ state.dollars=503;garageSync()
+ assert(garageRow.Text==string.format(t("garagePrice"),503).."\n"..t("careerGarageAffordable").."\n"..t("careerGarageLocation"),
+   "Exact affordability boundary incorrectly required another dollar")
+ state.dollars=700;garageSync();assert(garageRow.Text:find(t("careerGarageAffordable"),1,true),"Enough funds were shown as shortfall")
+ assert(t("careerGarageLocation")~="careerGarageLocation" and t("careerGarageNeed")~="careerGarageNeed","Garage cue missing translation")
+end
+c.lastDistrict=nil;garageSync();garageLayout(false)
+c.lastDistrict=oldReceipt;garageSync();garageLayout(true)
+for _,bad in {0,-1,1.5,math.huge,0/0,"503"} do
+ offer.attrs.Number=bad;noGarage("Invalid marker quote remained visible")
+end
+offer.attrs.Number=nil;noGarage("Partial quote invented a price");offer.attrs.Number=503
+offer.attrs.Owner=9;noGarage("Foreign garage offer was exposed");offer.attrs.Owner=1
+offer.attrs.ActionKey="garageRecall";noGarage("Wrong garage action showed a sale");offer.attrs.ActionKey="garageBuy"
+offer.attrs.CaptionKey="garageOwn";noGarage("Wrong garage caption showed a sale");offer.attrs.CaptionKey="garagePrice"
+sale.children.Plate=nil;noGarage("Missing plate showed a sale");sale.children.Plate=plate
+c.ownsCompact=nil;noGarage("Old Career DTO without owned flag exposed a goal")
+c.ownsCompact="false";noGarage("Malformed owned flag exposed a goal");c.ownsCompact=false
+-- Other established HomeState fields require a numeric wallet, so probe the new
+-- resolver itself for malformed values rather than claiming the whole UI decodes them.
+for _,bad in {-1,1.5,math.huge,0/0,"700"}do state.dollars=bad;assert(garageGoal(state)==nil,"Invalid wallet showed affordability") end
+state.dollars=nil;assert(garageGoal(state)==nil,"Unavailable wallet showed affordability");state.dollars=700
+roomOwner=9;noGarage("Foreign home exposed garage");roomOwner=1
+roomAttrs.CompactVanReady=true;noGarage("Partial ready flag was mistaken for a sale")
+garage.children.CompactVan=van;noGarage("Old unowned snapshot plus owned model showed stale sale")
+roomAttrs.CompactVanReady=nil;noGarage("Partially replicated owned model showed stale sale")
+c.ownsCompact=true;noGarage("Owned DTO still had stale sale marker")
+garage.children.Sale=nil;noGarage("Owned DTO without ready flag claimed the van")
+roomAttrs.CompactVanReady=true;garage.children.CompactVan=nil;noGarage("Ready flag without a real owned model")
+garage.children.CompactVan=van;driver.attrs.CourierOwner=9;noGarage("Foreign driver claimed an owned van")
+driver.attrs.CourierOwner=1;van.attrs.Kind="Van";noGarage("Wrong vehicle classified as owned compact");van.attrs.Kind="Compact"
+van.children.Driver=nil;noGarage("Missing driver claimed ownership");van.children.Driver=driver
+for _,locale in {"en","ru"}do
+ lang=locale;garageSync();garageLayout(true)
+ assert(garageRow.Text==t("careerGarageOwned").."\n"..t("careerGarageBenefit"),"Owned cue claimed sale or unrestricted van availability")
+end
+state.available=false;noGarage("Unavailable snapshot retained owned cue")
+state.available=true;garageSync();garageLayout(true)
+profile("Saving");assert(not garageRow.Visible,"Profile Saving left stale garage cue visible")
+profile("Ready");render();assert(not garageRow.Visible,"Ready status re-used an unconfirmed wallet/owned snapshot")
+garageSync();garageLayout(true)
+purchase={requestId="existing-garage-guard",catalogId="floor-plant-v1",retryAt=now+8}
+render();assert(not garageRow.Visible,"Pending purchase showed unconfirmed affordability")
+purchase=nil;render();garageLayout(true)
+assert(syncRequests==beforeGarageSync+1 and routeTarget==nil and exclusives==0,"Passive garage cue added a route/command or bypassed existing profile sync")
+roomChildren.PersonalGarage=nil;roomChildren.Moving=nil;roomAttrs.CompactVanReady=nil;c.ownsCompact=nil;c.move=2;state.dollars=70
+c.lastDistrict=oldReceipt;garageSync()
+assert(not garageRow.Visible and projectRecord.Position.Y.Offset==596 and careerBody.CanvasSize.Y.Offset==764,
+ "Hiding optional garage cue left a blank row or offset")
+seenCareer,toastUntil,lastWorkId=true,0,oldReceipt.id
+lang="en"
+
 modal=true;state.career.lastDistrict={id="door:1",kind="Repair",dollars=65,xp=15,next="Lamp"}
 render()
 assert(not workToast.Visible,"New payout toast covered a modal")
