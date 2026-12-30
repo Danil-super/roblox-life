@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise Nina's actual server prompts and saved stages with a simulated Roblox engine."""
+"""Exercise both solo contracts' actual prompts and checkpoints with a simulated Roblox engine."""
 import ast
 from pathlib import Path
 import subprocess
@@ -31,6 +31,7 @@ local Jobs = require("../src/server/Domain/Jobs")
 local Painting = require("../src/server/Domain/Painting")
 local PaintConfig = require("../src/shared/PaintConfig")
 local Move = require("../src/server/Domain/MovingJob")
+local ProjectPlan = require("../src/shared/ProjectWorkPlan")
 
 local function signal()
     local event = { handlers = {} }
@@ -90,6 +91,7 @@ meta.__index = function(frame,key)
 end
 
 Enum.Material.Fabric, Enum.Material.Metal, Enum.Material.Wood, Enum.Material.Neon = 2,3,4,5
+Enum.Material.WoodPlanks = 6
 Enum.PartType.Cylinder = 2
 Enum.NormalId = { Front=1, Back=2 }
 Enum.Font = { GothamBold=1 }
@@ -97,6 +99,11 @@ Enum.KeyCode, Enum.GamepadKeyCode = { F="F" },{ ButtonY="Y" }
 Enum.RaycastFilterType = { Exclude=1 }
 Enum.EasingStyle, Enum.EasingDirection = { Quad=1 },{ Out=1 }
 local TweenInfo = { new=function(...) return {...} end }
+local TweenService = { Create=function(_, object, _, properties)
+    return { Play=function()
+        for key,value in properties do object[key]=value end
+    end }
+end }
 local Vector2 = { new=function(...) return {...} end }
 local UDim2 = { fromScale=function(...) return {...} end }
 local RaycastParams = { new=function() return {} end }
@@ -118,6 +125,30 @@ Instance.new = function(kind)
     end
     function obj:FindFirstChildOfClass(class)
         for _, child in self:GetChildren() do if child.ClassName == class then return child end end
+    end
+    function obj:GetDescendants()
+        local result = {}
+        local function visit(parent)
+            for _, child in parent:GetChildren() do
+                table.insert(result,child)
+                visit(child)
+            end
+        end
+        visit(self)
+        return result
+    end
+    if kind == "Part" then obj.Transparency = 0 end
+    function obj:PivotTo(frame)
+        local origin=self.WorldPivot or (self.PrimaryPart and self.PrimaryPart.CFrame)
+        if origin then
+            for _,piece in self:GetDescendants() do
+                if piece:IsA("BasePart") then
+                    piece.CFrame=frame*origin:ToObjectSpace(piece.CFrame)
+                end
+            end
+        end
+        self.WorldPivot=frame
+        self.pivot=frame
     end
     function obj:IsDescendantOf(ancestor)
         local parent = self.Parent
@@ -150,8 +181,8 @@ function workspace:Raycast()
 end
 local seen = {}
 local review = Instance.new("RemoteEvent")
-function review:FireClient(player, payload, pieces)
-    table.insert(seen, { owner=player, payload=payload, pieces=pieces })
+function review:FireClient(player, payload, pieces, before, layout)
+    table.insert(seen, { owner=player, payload=payload, pieces=pieces, before=before, layout=layout })
 end
 local serial = 0
 local HttpService = { GenerateGUID=function()
@@ -181,7 +212,7 @@ local function newSession(token)
     return Store.new(adapter,7,token,function() return storageNow end,leaseSeconds)
 end
 
-local function spawn(token,fresh)
+local function spawn(token,fresh,kind)
     local session = newSession(token)
     assert(session.load())
     -- This scenario starts after the tutorial has been completed.
@@ -223,8 +254,9 @@ local function spawn(token,fresh)
             return ok, reason
         end,
     }
-    sync = Renovation.attach(profiles,owner,home,room)
-    site = assert(home.model:FindFirstChild("Renovation"))
+    sync = if kind=="Atelier" then Atelier.attach(profiles,owner,home)
+        else Renovation.attach(profiles,owner,home,room)
+    site = assert(home.model:FindFirstChild(kind or "Renovation"),"Actual project site missing")
     publish()
     local function destroyScene()
         owner.Character:Destroy()
@@ -264,8 +296,35 @@ local function use(server,key,actor)
     p.Triggered:fire(actor or server.owner)
     return p
 end
+local function projectPlan(server)
+    return ProjectPlan.evaluate({
+        kind=server.site.Name,
+        phase=server.site:GetAttribute("Phase"),
+        quote=server.site:GetAttribute("OfferPay"),
+        available=server.session.status()=="Ready",
+    })
+end
 local function phase(server,expected)
     assert(server.site:GetAttribute("Phase") == expected, "Expected phase " .. expected)
+    local current = if server.site.Name=="Atelier"
+        then ({Assemble=1,Pack=2,Pickup=2,Carry=2,Ready=3})[expected]
+        else ({Collect=1,Carry=1,Delivered=2,Busy=2,Painting=2,Painted=3,LightTest=3,Furnished=4})[expected]
+    local p=projectPlan(server)
+    if not current then
+        assert(not p,"Offer/completed service phase exposed an active plan")
+        return
+    end
+    assert(p and p.current==current,"Milestones disagreed with actual replicated service phase "..expected)
+    assert(#p.keys==(if server.site.Name=="Atelier" then 3 else 4),"Unexpected project row count")
+    for i,status in p.states do
+        assert(status==(if i<current then "Done" elseif i==current then "Current" else "Next"),
+            "Plan reported unconfirmed checkpoint at "..expected)
+    end
+    if expected=="Busy" then
+        assert(p.keys[current]=="nookBusy","Other active paint was mistaken for project progress")
+    elseif expected=="Furnished" then
+        assert(p.keys[3]=="nookPlanFurnish","Legacy-compatible furnished state asserted a light check")
+    end
 end
 local player = spawn("first",true)
 phase(player,"Offer")
@@ -287,6 +346,12 @@ assert(oldBox.dead and not prompt(player.site,"nookDeliver"), "Respawn kept the 
 use(player,"nookLift")
 use(player,"nookDeliver")
 phase(player,"Delivered")
+assert(player.session.transact(function(saved) return Jobs.accept(saved,"other-wall") end),
+    "Other painting fixture failed")
+player.publish();phase(player,"Busy")
+assert(player.session.transact(function(saved) return Jobs.cancel(saved,"other-wall") end),
+    "Other paint cancellation failed")
+player.publish();phase(player,"Delivered")
 use(player,"nookStartPaint")
 phase(player,"Painting")
 local profile = assert(player.session.read())
@@ -303,7 +368,13 @@ for row=0,7 do
         assert(Painting.batch(work,seq,{{u=(col+.5)/12,v=(row+.5)/8}},col==0,seq*.5,true))
     end
 end
-assert(Painting.step(work,"review",nil,49,true))
+assert(player.session.transact(function(saved) return Jobs.checkpoint(saved,work,49) end),
+    "Checked wall checkpoint fixture failed")
+player.publish();phase(player,"Painting")
+local checkpoint=assert(player.session.read().jobs.active.checkpoint,"Checked wall was not saved")
+assert(Painting.restore(work,checkpoint),"Actual checked wall could not be restored")
+assert(player.session.read().renovationStage=="Delivered","Checked wall skipped explicit handover")
+phase(player,"Painting")
 assert(player.session.transact(function(saved) return Jobs.submit(saved,work,os.time(),true) end))
 player.publish()
 phase(player,"Painted")
@@ -314,6 +385,7 @@ for _, key in {
     "nookSwitchLight","nookKeepCool","nookMountShelf",
 } do
     use(player,key)
+    if key~="nookMountShelf" then phase(player,"Painted") end
 end
 phase(player,"LightTest")
 profile = player.session.read()
@@ -351,6 +423,7 @@ loseResponse = true
 local submit = use(player,"nookSubmit")
 assert(attempts == previous+1 and player.session.status() == "Uncertain")
 assert(player.session.read() == nil and #seen == 0, "Lost response must not show unconfirmed pay")
+assert(not projectPlan(player),"Uncertain profile exposed a project plan")
 local committed = record.profile
 local operationId = assert(committed.renovationReceipt).operationId
 assert(committed.wallet.dollars == 360 and committed.progression.xp == 90)
@@ -415,9 +488,119 @@ modules = [
     ("NookShelf.luau", "local Shelf = {}", "NookShelf"),
     ("RenovationService.luau", "local Service = {}", "Renovation"),
 ]
+# Reuse the same actual geometry/prompt adapter for Lev, not a second hand-written phase machine.
+prop_source = (ROOT / "src/assets/ClientDecorModels.luau").read_text()
+prop = "\nlocal Prop = (function()\n" + prop_source[prop_source.index("local Models = {}"):]+ "\nend)()\n"
 harness = geometry + fixture + "".join(module(*spec) for spec in modules)
+harness += prop + '\nlocal Cargo = Scene\nlocal RS = game:GetService("ReplicatedStorage")\n'
+harness += module("AtelierService.luau", "local Atelier = {}", "Atelier")
 for abandon_pending in (False, True):
     with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools", encoding="utf-8") as script:
         script.write(harness + f"\nlocal abandonPending = {str(abandon_pending).lower()}\n" + checks)
         script.flush()
         subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
+
+atelier_checks = checks[:checks.index('local player = spawn("first",true)')] + r'''
+local player = spawn("atelier-first",true,"Atelier")
+phase(player,"Offer")
+use(player,"atelierAccept",{})
+phase(player,"Offer")
+use(player,"atelierAccept")
+phase(player,"Assemble")
+for step=1,Assembly.checkStep("cabinet") do
+    local action=Assembly.action(step,"cabinet")
+    use(player,action)
+    phase(player,"Assemble")
+    assert(player.session.read().wallet.dollars==0,"Cabinet assembly paid before project handover")
+end
+assert(prompt(player.site,"atelierFitEasel"),"Checked cabinet did not reach actual layout selection")
+if layout=="Supplies" then
+    use(player,"atelierSwitchLayout")
+    phase(player,"Assemble")
+end
+assert(player.session.read().atelier.layout==nil,"Preview marked a cabinet layout as saved")
+use(player,"atelierFit"..layout)
+phase(player,"Pack")
+assert(player.session.read().atelier.stage=="Collect" and player.session.read().atelier.layout==layout,
+    "Cabinet layout was not persisted at the plan boundary")
+assert(player.session.read().wallet.dollars==0 and not prompt(player.site,"atelierSubmit"),"Mounted cabinet claimed a payout")
+use(player,"atelierPack")
+phase(player,"Pickup")
+use(player,"atelierLift")
+phase(player,"Carry")
+local oldBox=assert(player.site:FindFirstChild("ArtMaterials"),"Actual carried supplies missing")
+player.respawn()
+phase(player,"Pack")
+assert(oldBox.dead and not prompt(player.site,"atelierStock"),"Respawn preserved a stale carried carton")
+use(player,"atelierPack")
+phase(player,"Pickup")
+player.close()
+
+player=spawn("atelier-after-fit",false,"Atelier")
+phase(player,"Pack")
+assert(player.session.read().atelier.layout==layout and player.site:FindFirstChild("ArtCabinet"),
+    "Rejoin did not retain the saved cabinet but restart transient packing")
+use(player,"atelierPack")
+phase(player,"Pickup")
+use(player,"atelierLift")
+phase(player,"Carry")
+use(player,"atelierStock")
+phase(player,"Ready")
+assert(player.session.read().atelier.stage=="Ready" and player.session.read().wallet.dollars==0
+    and player.site:FindFirstChild("StockedSupplies"),"Stocked materials did not unlock unpaid handover")
+local before=attempts
+local submit=use(player,"atelierSubmit")
+phase(player,"Completed")
+local paid=player.session.read()
+assert(paid.wallet.dollars==325 and paid.progression.xp==75 and #seen==1,
+    "Separate final handover did not settle once")
+assert(seen[1].owner==player.owner and seen[1].layout==layout and #seen[1].before>0
+    and #seen[1].pieces>#seen[1].before,"Atelier final comparison lost its chosen layout or reconstructed pieces")
+local receipt=assert(paid.atelier.receipt,"Permanent project receipt missing")
+submit.PromptButtonHoldBegan:fire(player.owner);now+=.4;submit.Triggered:fire(player.owner)
+assert(attempts==before+1 and #seen==1,"Stale completed handover paid again")
+player.close()
+
+player=spawn("atelier-after-pay",false,"Atelier")
+phase(player,"Completed")
+assert(#seen==1 and not prompt(player.site,"atelierSubmit"),"Rejoin issued another paid handover")
+use(player,"atelierReview")
+phase(player,"Completed")
+assert(#seen==2 and seen[2].payload.operationId==receipt.operationId
+    and player.session.read().wallet.dollars==325 and attempts==before+1
+    and seen[2].layout==layout and #seen[2].before==#seen[1].before,
+    "Explicit receipt review was mistaken for a new job/payment")
+player.close()
+print("PASS Lev service: actual prompts, "..layout.." layout, carry reset/rejoin, and one separate payout")
+'''
+
+for layout in ("Easel", "Supplies"):
+    with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools", encoding="utf-8") as script:
+        script.write(harness + f"\nlocal layout = {layout!r}\n" + atelier_checks)
+        script.flush()
+        subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
+
+legacy_checks = checks[:checks.index('local player = spawn("first",true)')] + r'''
+local legacy=Profile.new(7)
+legacy.schemaVersion=13
+legacy.onboarding={completed=true,step="DONE"}
+legacy.renovationStage="Furnished"
+legacy.renovationMask=string.rep("1",96)
+assert(Profile.decode(legacy,7),"Historical furnished profile fixture is invalid")
+record={recordVersion=1,profile=legacy,fence=1,leaseOwner="",leaseUntil=0,commitId="legacy"}
+local player=spawn("legacy-furnished",false)
+phase(player,"Furnished")
+local p=projectPlan(player)
+assert(p.keys[3]=="nookPlanFurnish" and p.states[4]=="Current" and player.session.read().nookLightTested==nil,
+    "Legacy furnishing claimed a light test or completed handover")
+assert(not prompt(player.site,"lampInspect") and prompt(player.site,"nookSubmit"),"Legacy project required a new light check")
+use(player,"nookSubmit")
+phase(player,"Completed")
+assert(player.session.read().wallet.dollars==360 and #seen==1,"Legacy project no longer pays once")
+player.close()
+print("PASS Nina service: valid legacy furnished profile has neutral milestones and separate handover")
+'''
+with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools", encoding="utf-8") as script:
+    script.write(harness + legacy_checks)
+    script.flush()
+    subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)

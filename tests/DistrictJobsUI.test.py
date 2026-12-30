@@ -12,6 +12,7 @@ local Strings=require("../src/shared/Strings")
 local AssemblyPlan=require("../src/shared/AssemblyWorkPlan")
 local RoutePlan=require("../src/shared/RouteWorkPlan")
 local RepairPlan=require("../src/shared/RepairWorkPlan")
+local ProjectPlan=require("../src/shared/ProjectWorkPlan")
 local Config=require("../src/server/Domain/EconomyConfig")
 local nodes={}
 local Instance={new=function(kind)
@@ -21,6 +22,7 @@ local Instance={new=function(kind)
  function node:GetChildren()local children={};for _,item in nodes do if item.Parent==self then table.insert(children,item) end end;return children end
  function node:FindFirstChild(n)for _,item in self:GetChildren() do if item.Name==n then return item end end end
  function node:GetAttribute(k)return self.attrs[k] end
+ function node:IsDescendantOf(ancestor)local parent=self.Parent;while parent do if parent==ancestor then return true end;parent=parent.Parent end;return false end
  function node:SetAttribute(k,v)self.attrs[k]=v end
  function node:GetPropertyChangedSignal()return {Connect=function(_,cb)self.changed=cb end}end
  node.Activated={Connect=function(_,cb)node.click=cb end}
@@ -836,6 +838,107 @@ for _,locale in {"en","ru"} do
   b.click();assert(selected[#selected]=="Atelier")
  end
 end
+
+-- Both solo projects reuse the passive renderer without borrowing ordinary or team state.
+local nookPlan=assert(card("NookPlan"),"Jobs has no reading-nook work plan")
+local atelierPlan=assert(card("AtelierPlan"),"Jobs has no atelier work plan")
+local nookKeys={"nookPlanDeliver","nookPlanPaint","nookPlanFurnish","nookSubmit"}
+local atelierKeys={"atelierPlanCabinet","atelierPlanSupplies","atelierSubmit"}
+local function checkProject(block,kind,keys,current,currentKey)
+ assert(block.Visible and not block.Active and not block.Selectable and not block.click,"Solo plan missing or interactive")
+ assert(block.Position.Y==card(kind).Position.Y+74,"Solo plan detached from its card")
+ local title=assert(block:FindFirstChild("Title"),"Missing solo plan title")
+ assert(title.Text==t("workPlanTitle").." · "..string.format(t("workPlanStep"),current,#keys),"Incorrect solo milestone title")
+ local bottom=title.Position.Y+title.Size.Y
+ for i,key in keys do
+  local row=assert(block:FindFirstChild("Step"..i),"Solo milestone missing")
+  local status=if i<current then "Done" elseif i==current then "Current" else "Next"
+  local label=if i==current then currentKey else key
+  assert(t(label)~=label,"Missing localized solo stage: "..label)
+  assert(row.Text==t("workPlan"..status).." · "..t(label),"Solo project inferred a milestone or wrong action: "..row.Text)
+  assert(row.Visible and not row.Active and not row.Selectable and not row.click,"Solo milestone became a focus/interaction target")
+  assert(row.Position.Y>=bottom,"Solo milestones overlap")
+  bottom=row.Position.Y+row.Size.Y
+ end
+ assert(bottom<=block.Size.Y and list.CanvasSize.Y>=block.Position.Y+block.Size.Y,"Solo plan clipped or inaccessible")
+ assert(card(kind).Size.Y>=44 and not card(kind.."Abandon"),"Solo plan changed route control or gave a complex project a cancel button")
+end
+local selectedBeforeProjects,cancelBeforeProjects,nodesBeforeProjects=#selected,#cancelled,#nodes
+nook.attrs.Phase="Offer";studio.attrs.Phase="Offer";render()
+assert(not nookPlan.Visible and not atelierPlan.Visible,"Unaccepted solo project showed a plan")
+for _,locale in {"en","ru"} do
+ lang=locale
+ for _,case in {
+  {"Collect",1,"nookPlanDeliver"},{"Carry",1,"nookPlanDeliver"},{"Collect",1,"nookPlanDeliver"},
+  {"Delivered",2,"nookPlanPaint"},{"Busy",2,"nookBusy"},{"Painting",2,"nookPlanPaint"},
+  {"Delivered",2,"nookPlanPaint"},{"Painting",2,"nookPlanPaint"},{"Painted",3,"nookPlanShelf"},
+  {"LightTest",3,"nookPlanLight"},{"Furnished",4,"nookSubmit"},
+ } do
+  nook.attrs.Phase=case[1]
+  shelfPoint.attrs.ActionKey=if case[1]=="LightTest" then "lampHigh" else "shelfLeft"
+  render();checkProject(nookPlan,"Renovation",nookKeys,case[2],case[3])
+  assert(card("Renovation").Text:find("$360",1,true),"Current project quote changed")
+  if case[1]=="Busy" then assert(card("Renovation").Text:find(t("nookBusy"),1,true),"Other active painting was not explained") end
+ end
+ assert(nookPlan:FindFirstChild("Step3").Text==t("workPlanDone").." · "..t("nookPlanFurnish"),"Legacy furnished asserted a light check")
+ for _,case in {
+  {"Assemble",1,"atelierPlanCabinet"},{"Pack",2,"atelierPlanSupplies"},{"Pickup",2,"atelierPlanSupplies"},
+  {"Carry",2,"atelierPlanSupplies"},{"Pack",2,"atelierPlanSupplies"},{"Ready",3,"atelierSubmit"},
+ } do
+  studio.attrs.Phase=case[1];render();checkProject(atelierPlan,"Atelier",atelierKeys,case[2],case[3])
+  assert(card("Atelier").Text:find("$325",1,true),"Current atelier quote changed")
+ end
+ assert(nookPlan.Visible and atelierPlan.Visible,"Concurrent solo projects lost one plan")
+end
+assert(#selected==selectedBeforeProjects and #cancelled==cancelBeforeProjects and #nodes==nodesBeforeProjects,"Passive render allocated nodes or issued a command")
+sort.click();checkProject(nookPlan,"Renovation",nookKeys,4,"nookSubmit");checkProject(atelierPlan,"Atelier",atelierKeys,3,"atelierSubmit")
+sort.click();checkProject(atelierPlan,"Atelier",atelierKeys,3,"atelierSubmit")
+local projectScroll={Y=72};list.CanvasPosition=projectScroll
+nook.attrs.OfferPay=nil;render();assert(not nookPlan.Visible and atelierPlan.Visible and not card("Renovation").Active,"Partial quote leaked a solo plan")
+for _,badQuote in {0,-1,1.5,math.huge,0/0,"360"} do
+ nook.attrs.OfferPay=badQuote;render()
+ assert(not nookPlan.Visible and not card("Renovation").Active and atelierPlan.Visible,"Invalid quote remained actionable")
+end
+nook.attrs.OfferPay=360;nook.attrs.Phase="Painted";render()
+assert(nookPlan.Visible and list.CanvasPosition==projectScroll,"Valid project update reset current scrolling")
+shelfPoint.Parent=nil;render();assert(not nookPlan.Visible and not card("Renovation").Active,"Missing current station still rendered plan")
+shelfPoint.Parent=nook;nook.attrs.Phase="LightTest";render();assert(nookPlan.Visible,"Restored current station did not recover plan")
+nook.attrs.Phase=nil;render();assert(not nookPlan.Visible and atelierPlan.Visible,"Partial phase exposed old plan")
+nook.attrs.Phase="Unknown";render();assert(not nookPlan.Visible,"Unknown project phase exposed a plan")
+nook.attrs.Phase="Carry";nook.Parent=nil;render();assert(not nookPlan.Visible and atelierPlan.Visible,"Missing project site exposed plan")
+nook.Parent=room;render();assert(nookPlan.Visible,"Restored own project did not recover plan")
+room.attrs.OwnerUserId=9;render();assert(not nookPlan.Visible and not atelierPlan.Visible,"Another player's project exposed a plan")
+room.attrs.OwnerUserId=1;render()
+-- Five ordinary confirmations, plans and two solo projects coexist without changing route flow.
+planState("stool",6,"projects-work",0,75)
+routeState(courier,"Courier","projects-post","Loaded","Ride",{false,false},false)
+routeState(moving,"Moving","projects-van","Handover","Handover",{false,false},false)
+repairState(door,"Door","Diagnose","projects-door",1,true,100)
+repairState(lamp,"Lamp","High","projects-lamp",1,nil,90)
+now=220;local sentProjects=#cancelled
+abandon.click();confirm.click();lampAbandon.click();lampConfirm.click();workAbandon.click();workConfirm.click()
+courierAbandon.click();courierConfirm.click();movingAbandon.click();movingConfirm.click()
+assert(#cancelled==sentProjects+5 and nookPlan.Visible and atelierPlan.Visible and workshopPlan.Visible and doorPlan.Visible and lampPlan.Visible and courierPlan.Visible and movingPlan.Visible,"Independent ordinary or solo plans/confirmations were lost")
+studio.attrs.Phase="Completed";render()
+assert(not atelierPlan.Visible and card("Atelier").Active and not card("Atelier").Text:find("$",1,true),"Completed studio lost receipt route or kept active plan")
+for _,control in {keep,lampKeep,workKeep,courierKeep,movingKeep} do assert(control.Text==t("abandonClose"),"Project update cleared ordinary pending confirmation") end
+studio.attrs.Phase="Pack";render()
+assert(atelierPlan.Visible and not confirm.Active and #cancelled==sentProjects+5,"Project update bypassed ordinary retry cooldown")
+jobs.Visible=false;jobs.changed();assert(not nookPlan.Visible and not atelierPlan.Visible and not page.Visible,"Closing phone left solo plan visible")
+jobs.Visible=true;render();open.click();assert(nookPlan.Visible and atelierPlan.Visible,"Reopening did not restore actual solo plans")
+ready=false;render();assert(not nookPlan.Visible and not atelierPlan.Visible and not page.Visible,"Profile Saving left project plans visible")
+ready=true;render();open.click()
+page:FindFirstChild("Back").click();assert(not nookPlan.Visible and not atelierPlan.Visible,"Back left solo plan visible")
+open.click()
+nook.attrs.Phase="Completed";studio.attrs.Phase="Completed";render()
+assert(not nookPlan.Visible and not atelierPlan.Visible and card("Renovation").Active and card("Atelier").Active,"Receipts became new active project plans")
+assert(#cancelled==sentProjects+5,"Project render issued an abandon command")
+door.attrs.Phase="Offer";door.attrs.CancelToken=nil;door.attrs.RepairRound=nil;door.attrs.RepairPlan=nil
+lamp.attrs.Phase="Offer";lamp.attrs.RouteAction=nil;lamp.attrs.CancelToken=nil;lamp.attrs.RepairRound=nil;lamp.attrs.RepairPlan=nil
+bench.attrs.Phase="Offer";bench.attrs.Step=0;bench.attrs.CancelToken=nil;bench.attrs.Quote=nil;bench.attrs.RouteAction=nil;bench.attrs.AssemblyPlan=nil
+courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";courier.attrs.CancelToken=nil;courier.attrs.RoutePlan=nil
+moving.attrs.Phase="Offer";moving.attrs.RouteStage="Offer";moving.attrs.CancelToken=nil;moving.attrs.RoutePlan=nil
+render()
 count=#selected
 room.attrs.OwnerUserId=9;card("Repair").click();render();assert(not card("Repair").Active)
 room.attrs.OwnerUserId=1;door.attrs.OfferPay=nil;card("Repair").click();assert(#selected==count)

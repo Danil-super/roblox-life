@@ -3,6 +3,7 @@ local Sites = require("./DistrictSites")
 local AssemblyPlan = require(game:GetService("ReplicatedStorage").Shared.AssemblyWorkPlan)
 local RoutePlan = require(game:GetService("ReplicatedStorage").Shared.RouteWorkPlan)
 local RepairPlan = require(game:GetService("ReplicatedStorage").Shared.RepairWorkPlan)
+local ProjectPlan = require(game:GetService("ReplicatedStorage").Shared.ProjectWorkPlan)
 local District = {}
 type AbandonKind = "Repair" | "Lamp" | "Workshop" | "Courier" | "Moving"
 type PassiveProgress = {
@@ -274,12 +275,47 @@ function District.start(
 	local lampPlan = passivePlan("LampPlan", 6, function()
 		return repairProgress("Lamp")
 	end, true)
+	local function projectProgress(kind: "Renovation" | "Atelier"): PassiveProgress?
+		local homes = workspace:FindFirstChild("Homes")
+		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
+		if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
+			return nil
+		end
+		local site = room:FindFirstChild(kind)
+		local part, phase = Sites.station(room, kind)
+		if
+			not site
+			or not site:IsA("Folder")
+			or not part
+			or not part:IsDescendantOf(site)
+			or phase ~= site:GetAttribute("Phase")
+		then
+			return nil
+		end
+		local progress = ProjectPlan.evaluate({
+			kind = kind,
+			phase = phase,
+			quote = site:GetAttribute("OfferPay"),
+			available = true,
+		})
+		return if progress
+			then { keys = progress.keys, states = progress.states, current = progress.current }
+			else nil
+	end
+	local nookPlan = passivePlan("NookPlan", 4, function()
+		return projectProgress("Renovation")
+	end)
+	local atelierPlan = passivePlan("AtelierPlan", 3, function()
+		return projectProgress("Atelier")
+	end)
 	local function hidePlans()
 		workshopPlan.Visible = false
 		courierPlan.hide()
 		movingPlan.hide()
 		doorPlan.hide()
 		lampPlan.hide()
+		nookPlan.hide()
+		atelierPlan.hide()
 	end
 	local render: () -> ()
 	local function abandonControls(kind: AbandonKind, stationName: string)
@@ -488,7 +524,15 @@ function District.start(
 				end
 				return nil, nil, nil, false
 			end
-			if (kind == "Renovation" or kind == "Atelier") and info and part and depot then
+			if
+				(kind == "Renovation" or kind == "Atelier")
+				and info
+				and part
+				and depot
+				and depot:IsA("Folder")
+				and part:IsDescendantOf(depot)
+				and stage == depot:GetAttribute("Phase")
+			then
 				if stage == "Completed" then
 					return t(if kind == "Atelier" then "atelierProject" else "nookProject"),
 						t(info.action),
@@ -496,7 +540,12 @@ function District.start(
 						false
 				end
 				local pay = depot:GetAttribute("OfferPay")
-				if type(pay) == "number" then
+				if
+					type(pay) == "number"
+					and pay >= 1
+					and pay <= 9007199254740991
+					and pay % 1 == 0
+				then
 					return "$" .. pay, t(info.action), pay, hasActiveStep(stage, info)
 				end
 			end
@@ -656,6 +705,18 @@ function District.start(
 					movingPlan.hide()
 				end
 				y, selection = movingAbandon.place(y, selection)
+			elseif kind == "Renovation" then
+				if active[index] then
+					y = nookPlan.place(y)
+				else
+					nookPlan.hide()
+				end
+			elseif kind == "Atelier" then
+				if active[index] then
+					y = atelierPlan.place(y)
+				else
+					atelierPlan.hide()
+				end
 			end
 		end
 		workshopPlan.Visible = planVisible
