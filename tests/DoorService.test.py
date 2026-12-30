@@ -9,6 +9,7 @@ body = source[source.index("local Service = {}"):].removesuffix("return Service\
 fixture = """
 local Profile=require("../src/server/Domain/Profile")
 local Repair=require("../src/server/Domain/DoorRepair")
+local WorkPlan=require("../src/shared/RepairWorkPlan")
 local Economy=require("../src/server/Domain/Economy")
 local Config=require("../src/server/Domain/EconomyConfig")
 local Plans=require("../src/server/Domain/DistrictPlan")
@@ -46,7 +47,7 @@ local aim={Position=point(2),ClearAllChildren=function()
 end}
 local Scene={create=function()
  model={Parent=home.model,SetAttribute=function(self,key,value) self[key]=value end}
- return model,aim,function(s)phase=s.phase end,function()return {Stand=true,Hinge=true,Latch=true,Guide=true,Scale=true} end
+ return model,aim,function(s)phase=s.phase;model.Phase=s.phase;model.Position=s.position end,function()return {Stand=true,Hinge=true,Latch=true,Guide=true,Scale=true} end
 end}
 local data=Profile.new(18)
 local uncertain,calls=false,0
@@ -65,8 +66,15 @@ Service.start(profiles)
 assert(not model,"Door appeared before tutorial completion")
 data.onboarding={completed=true,step="DONE"}
 attach(owner)
+local function checkPlan()
+ if phase=="Offer" or phase=="Paid" then
+  assert(not model.RepairPlan and not model.RepairRound,"Terminal door retained repair plan");return
+ end
+ return assert(WorkPlan.evaluate({raw=model.RepairPlan,token=model.CancelToken,kind="Door",phase=model.Phase,
+  round=model.RepairRound,paired=model.Paired,quote=model.OfferPay,action=nil}),"Active door snapshot disagrees with actual station")
+end
 local function use(key)
- local input=shown[key];input.begin(owner);now+=.3;input.fire(owner)
+ local input=shown[key];input.begin(owner);now+=.3;input.fire(owner);checkPlan()
 end
 local accept=shown.doorAccept
 accept.begin(owner);now+=.01;accept.fire(owner)
@@ -84,6 +92,7 @@ end
 cancel(owner,"stale");assert(phase=="Offer","Inactive door was abandoned")
 use("doorAccept");accept.fire(owner)
 local firstToken,firstOrder,firstSeed=assert(model.CancelToken),model.OrderId,model.Seed
+assert(type(model.RepairPlan)=="string","Active door has no coherent repair plan")
 use("doorInspect");local oldPrompt=shown.doorHinge
 oldPrompt.begin(owner)
 cancel(other,firstToken);cancel(owner,"bogus")
@@ -93,6 +102,7 @@ assert(phase=="Diagnose","Unready profile cancelled an order")
 hum.Health=0;cancel(owner,firstToken);hum.Health=100
 assert(phase=="Diagnose","Dead character cancelled an order")
 cancel(owner,firstToken)
+assert(not model.RepairPlan and not model.RepairRound,"Reset retained old door plan")
 assert(phase=="Offer" and not model.CancelToken and calls==0 and data.wallet.dollars==0 and data.progression.xp==0,
  "Abandonment changed profile or failed to reset the repair")
 assert(model.OrderId==firstOrder and model.Seed==firstSeed and model.OfferPay==65,"Abandonment changed the offer")
@@ -103,7 +113,13 @@ local secondToken=assert(model.CancelToken)
 assert(secondToken~=firstToken,"Same-order retry reused its cancellation token")
 cancel(owner,firstToken)
 assert(phase=="Inspect" and model.CancelToken==secondToken and calls==0,"Replay abandoned a new attempt")
-for _,key in {"doorInspect","doorHinge","doorPin","doorAdjust","doorAdjust","doorFasten","doorOpen","doorClose"} do use(key)end
+use("doorInspect")
+local diagnosisPlan=model.RepairPlan;use("doorLatch");assert(model.RepairPlan==diagnosisPlan,"Wrong diagnosis advanced repair plan")
+use("doorHinge")
+local partPlan=model.RepairPlan;use("doorPlate");assert(model.RepairPlan==partPlan,"Wrong part advanced repair plan")
+use("doorPin")
+local alignPlan=model.RepairPlan;use("doorFasten");assert(model.RepairPlan==alignPlan,"Wrong fastening advanced repair plan")
+for _,key in {"doorAdjust","doorAdjust","doorFasten","doorOpen","doorClose"} do use(key)end
 assert(phase=="Submit" and calls==0,"Functional test paid early")
 use("doorSubmit")
 assert(phase=="Submit" and uncertain and data.wallet.dollars==65,"Uncertain response lost the order")
@@ -111,6 +127,7 @@ cancel(owner,secondToken)
 assert(phase=="Submit" and uncertain,"Abandonment closed an uncertain payout")
 uncertain=false;cancel(owner,secondToken)
 assert(phase=="Paid" and calls==1 and data.doorsRepaired==1 and data.wallet.dollars==65,"Abandonment changed confirmed payment")
+assert(not model.RepairPlan and not model.RepairRound,"Paid reconciliation retained an active plan")
 cancel(owner,secondToken)
 assert(phase=="Paid" and not model.CancelToken and calls==1,"Replay reset a paid repair")
 local function steps(keys)for _,k in keys do use(k)end end
@@ -119,6 +136,15 @@ steps({"doorAccept","doorInspect"});steps(latch);use("doorSubmit");uncertain=fal
 assert(model.OfferPay==100 and model.Paired and data.wallet.dollars==130,"Wrong terms for the third call")
 steps({"doorAccept","doorInspect","doorHinge","doorPin","doorAdjust","doorAdjust","doorFasten","doorOpen","doorClose"})
 assert(not shown.doorSubmit and phase=="Diagnose" and shown.doorLatch.ObjectText=="doorStillSticks","Early handover after hinge")
+local cycleTwo=checkPlan()
+assert(cycleTwo.current==2 and cycleTwo.checked==1 and cycleTwo.counts[6]==1 and cycleTwo.states[7]=="Next",
+ "First paired close was treated as complete repair")
+local pairToken,pairOrder,pairSeed=model.CancelToken,model.OrderId,model.Seed
+cancel(owner,pairToken)
+assert(phase=="Offer" and not model.RepairPlan and not model.RepairRound and model.OrderId==pairOrder and model.Seed==pairSeed)
+steps({"doorAccept","doorInspect","doorHinge","doorPin","doorAdjust","doorAdjust","doorFasten","doorOpen","doorClose"})
+assert(model.CancelToken~=pairToken and checkPlan().checked==1 and model.RepairRound==2)
+cancel(owner,pairToken);assert(phase=="Diagnose" and model.RepairRound==2)
 use("doorHinge");assert(phase=="Diagnose" and calls==2 and data.wallet.dollars==130,"Fixed hinge diagnosed again")
 steps(latch);assert(phase=="Submit" and calls==2 and data.progression.xp==30)
 use("doorSubmit");uncertain=false;use("doorSubmit")
@@ -130,6 +156,30 @@ use("doorFasten");assert(phase=="Align" and calls==3,"Bad precision setting pass
 for _=2,Repair.generated(owner.UserId,4).target do use("doorAdjust") end
 steps({"doorFasten","doorOpen","doorClose","doorSubmit"});uncertain=false;use("doorSubmit")
 assert(calls==4 and data.wallet.dollars==315 and data.doorsRepaired==4,"Precision repair was not paid once")
+-- Cancel from every ordinary phase using the true next template, without financial changes.
+local nextWork=Repair.generated(owner.UserId,5)
+local nextOrder,nextSeed,nextPay=model.OrderId,model.Seed,model.OfferPay
+for _,target in {"Inspect","Diagnose","Parts","Align","Open","Close","Submit"} do
+ use("doorAccept")
+ if phase~=target then use("doorInspect") end
+ if phase~=target then use(if nextWork.hinge then "doorHinge" else "doorLatch") end
+ if phase~=target then use(if nextWork.hinge then "doorPin" else "doorPlate") end
+ if phase~=target then
+  for _=1,nextWork.notches do
+   if model.Position==nextWork.target then break end
+   use("doorAdjust")
+  end
+  assert(model.Position==nextWork.target,"The actual adjustment did not reach the quoted template mark")
+  use("doorFasten")
+ end
+ if phase~=target then use("doorOpen") end
+ if phase~=target then use("doorClose") end
+ assert(phase==target and checkPlan(),"Failed to reach real repair phase before abandon")
+ local token=model.CancelToken
+ cancel(owner,token)
+ assert(phase=="Offer" and not model.RepairPlan and not model.RepairRound and model.OrderId==nextOrder and model.Seed==nextSeed and model.OfferPay==nextPay)
+ assert(calls==4 and data.wallet.dollars==315,"Voluntary reset changed a paid profile")
+end
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
     script.write(fixture + body + checks)

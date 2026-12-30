@@ -2,8 +2,17 @@
 local Sites = require("./DistrictSites")
 local AssemblyPlan = require(game:GetService("ReplicatedStorage").Shared.AssemblyWorkPlan)
 local RoutePlan = require(game:GetService("ReplicatedStorage").Shared.RouteWorkPlan)
+local RepairPlan = require(game:GetService("ReplicatedStorage").Shared.RepairWorkPlan)
 local District = {}
 type AbandonKind = "Repair" | "Lamp" | "Workshop" | "Courier" | "Moving"
+type PassiveProgress = {
+	keys: { string },
+	states: { RoutePlan.Status },
+	current: number,
+	title: string?,
+	labels: { string }?,
+	summary: string?,
+}
 function District.start(
 	jobs: Frame,
 	heading: TextLabel,
@@ -115,7 +124,12 @@ function District.start(
 	end
 	-- Fixed, passive rows can also describe other district work without adding
 	-- focus targets, route commands, or a render subscription.
-	local function passivePlan(name: string, maxRows: number, resolve: () -> RoutePlan.Progress?)
+	local function passivePlan(
+		name: string,
+		maxRows: number,
+		resolve: () -> PassiveProgress?,
+		withSummary: boolean?
+	)
 		local block = Instance.new("Frame")
 		block.Name, block.BackgroundColor3 = name, workshopPlan.BackgroundColor3
 		block.Active, block.Selectable, block.Visible = false, false, false
@@ -127,6 +141,9 @@ function District.start(
 		for i = 1, maxRows do
 			rows[i] = planLabel(block, "Step" .. i, 38 + (i - 1) * rowHeight, rowHeight, 14)
 		end
+		local summary = if withSummary
+			then planLabel(block, "Summary", 38 + maxRows * rowHeight, 38, 14)
+			else nil
 		local function hide()
 			block.Visible = false
 		end
@@ -136,27 +153,39 @@ function District.start(
 				hide()
 				return y
 			end
-			headingLabel.Text = t("workPlanTitle")
-				.. " · "
-				.. string.format(t("workPlanStep"), progress.current, #progress.keys)
+			headingLabel.Text = progress.title
+				or (
+					t("workPlanTitle")
+					.. " · "
+					.. string.format(t("workPlanStep"), progress.current, #progress.keys)
+				)
 			for i, row in rows do
 				local key, status = progress.keys[i], progress.states[i]
 				row.Visible = key ~= nil and status ~= nil
 				if key and status then
-					row.Text = t("workPlan" .. status) .. " · " .. t(key)
+					local label = if progress.labels then progress.labels[i] else t(key)
+					row.Text = t("workPlan" .. status) .. " · " .. label
 					row.Font = if status == "Current"
 						then Enum.Font.GothamBold
 						else Enum.Font.GothamMedium
 				end
 			end
 			local height = 42 + #progress.keys * rowHeight
+			if summary then
+				summary.Visible = progress.summary ~= nil
+				if progress.summary then
+					summary.Position, summary.Text =
+						UDim2.fromOffset(8, height - 4), progress.summary
+					height += 38
+				end
+			end
 			block.Position, block.Size = UDim2.fromOffset(8, y), UDim2.new(1, -16, 0, height)
 			block.Visible = true
 			return y + height + 6
 		end
 		return { place = place, hide = hide }
 	end
-	local function routeProgress(kind: "Courier" | "Moving"): RoutePlan.Progress?
+	local function routeProgress(kind: "Courier" | "Moving"): PassiveProgress?
 		local homes = workspace:FindFirstChild("Homes")
 		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
 		if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
@@ -167,7 +196,7 @@ function District.start(
 		if not route or not part then
 			return nil
 		end
-		return RoutePlan.evaluate({
+		local progress = RoutePlan.evaluate({
 			raw = route:GetAttribute("RoutePlan"),
 			token = route:GetAttribute("CancelToken"),
 			kind = kind,
@@ -183,6 +212,9 @@ function District.start(
 			strapsRequired = route:GetAttribute("StrapsRequired"),
 			template = route:GetAttribute("Template"),
 		})
+		return if progress
+			then { keys = progress.keys, states = progress.states, current = progress.current }
+			else nil
 	end
 	local courierPlan = passivePlan("CourierPlan", 7, function()
 		return routeProgress("Courier")
@@ -190,10 +222,64 @@ function District.start(
 	local movingPlan = passivePlan("MovingPlan", 7, function()
 		return routeProgress("Moving")
 	end)
+	local function repairProgress(kind: "Door" | "Lamp"): PassiveProgress?
+		local homes = workspace:FindFirstChild("Homes")
+		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
+		if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
+			return nil
+		end
+		local station = room:FindFirstChild(if kind == "Door" then "RepairDoor" else "LampBench")
+		local part, phase = Sites.station(room, if kind == "Door" then "Repair" else "Lamp")
+		if not station or not part then
+			return nil
+		end
+		local progress = RepairPlan.evaluate({
+			raw = station:GetAttribute("RepairPlan"),
+			token = station:GetAttribute("CancelToken"),
+			kind = kind,
+			phase = phase,
+			round = station:GetAttribute("RepairRound"),
+			paired = if kind == "Door" then station:GetAttribute("Paired") else nil,
+			quote = station:GetAttribute("OfferPay"),
+			action = if kind == "Lamp" then station:GetAttribute("RouteAction") else nil,
+		})
+		if not progress then
+			return nil
+		end
+		local labels = {}
+		for i, key in progress.keys do
+			local caption = t(key)
+			if progress.totals[i] > 1 then
+				caption ..= string.format(" · %d/%d", progress.counts[i], progress.totals[i])
+			end
+			labels[i] = caption
+		end
+		return {
+			keys = progress.keys,
+			states = progress.states,
+			current = progress.current,
+			title = t(progress.titleKey),
+			labels = labels,
+			summary = string.format(
+				t(progress.summaryKey),
+				progress.checked,
+				progress.checkTotal,
+				progress.quote
+			),
+		}
+	end
+	local doorPlan = passivePlan("DoorPlan", 7, function()
+		return repairProgress("Door")
+	end, true)
+	local lampPlan = passivePlan("LampPlan", 6, function()
+		return repairProgress("Lamp")
+	end, true)
 	local function hidePlans()
 		workshopPlan.Visible = false
 		courierPlan.hide()
 		movingPlan.hide()
+		doorPlan.hide()
+		lampPlan.hide()
 	end
 	local render: () -> ()
 	local function abandonControls(kind: AbandonKind, stationName: string)
@@ -536,8 +622,18 @@ function District.start(
 			card.Position, card.SelectionOrder = UDim2.fromOffset(8, y), selection
 			y, selection = y + 74, selection + 1
 			if kind == "Repair" then
+				if active[index] then
+					y = doorPlan.place(y)
+				else
+					doorPlan.hide()
+				end
 				y, selection = doorAbandon.place(y, selection)
 			elseif kind == "Lamp" then
+				if active[index] then
+					y = lampPlan.place(y)
+				else
+					lampPlan.hide()
+				end
 				y, selection = lampAbandon.place(y, selection)
 			elseif kind == "Workshop" then
 				if active[index] and showWorkshopPlan() then

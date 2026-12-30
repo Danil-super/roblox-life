@@ -7,6 +7,7 @@ local OwnerPrompt = require("./OwnerPrompt")
 local Lamp = require("./Domain/LampRepair")
 local Economy = require("./Domain/Economy")
 local Config = require("./Domain/EconomyConfig")
+local WorkPlan = require(RS.Shared.RepairWorkPlan)
 
 local Service = {}
 function Service.start(profiles: Profiles.API)
@@ -71,6 +72,21 @@ function Service.start(profiles: Profiles.API)
 			model:SetAttribute(
 				"RouteAction",
 				if stage == "Offer" or stage == "Paid" then nil else Lamp.actions[stage]
+			)
+			local round = if attempt and stage ~= "Offer" and stage ~= "Paid" then 1 else nil
+			model:SetAttribute("RepairRound", round)
+			model:SetAttribute(
+				"RepairPlan",
+				WorkPlan.encode({
+					raw = nil,
+					token = attempt,
+					kind = "Lamp",
+					phase = stage,
+					round = round,
+					paired = nil,
+					quote = Config.lampPay.dollars,
+					action = Lamp.actions[stage],
+				})
 			)
 			local tested = stage == "High" or stage == "Submit" or stage == "Paid"
 			cartridge.Color = if stage == "Low" or tested

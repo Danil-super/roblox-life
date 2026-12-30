@@ -7,6 +7,7 @@ local Repair = require("./Domain/DoorRepair")
 local Economy = require("./Domain/Economy")
 local Scene = require("./DoorScene")
 local Plans = require("./Domain/DistrictPlan")
+local WorkPlan = require(RS.Shared.RepairWorkPlan)
 local Service = {}
 function Service.start(profiles: Profiles.API)
 	local remote = RS:WaitForChild("DistrictJobCommand")
@@ -75,6 +76,8 @@ function Service.start(profiles: Profiles.API)
 			local quote = if phase == "Offer" or phase == "Paid" then offer(nextOrder) else work
 			if not quote then
 				model:SetAttribute("OfferPay", nil)
+				model:SetAttribute("RepairRound", nil)
+				model:SetAttribute("RepairPlan", nil)
 				return
 			end
 			local quotePay = Repair.pay(nextOrder, quote.notches == 4).dollars
@@ -84,6 +87,27 @@ function Service.start(profiles: Profiles.API)
 			model:SetAttribute("Template", Repair.template(quote))
 			model:SetAttribute("OrderId", "door:" .. owner.UserId .. ":" .. nextOrder)
 			model:SetAttribute("Seed", Plans.seed(owner.UserId, nextOrder))
+			-- A paired door returns to Diagnose after the first functional check.
+			-- Publish only the round number, not the diagnosed fitting or spare.
+			local round = if attempt
+					and phase ~= "Offer"
+					and phase ~= "Paid"
+				then (if work.paired and not work.hinge then 2 else 1)
+				else nil
+			model:SetAttribute("RepairRound", round)
+			model:SetAttribute(
+				"RepairPlan",
+				WorkPlan.encode({
+					raw = nil,
+					token = attempt,
+					kind = "Door",
+					phase = phase,
+					round = round,
+					paired = quote.paired,
+					quote = quotePay,
+					action = nil,
+				})
+			)
 			local hint = feedback
 				or (
 					if phase == "Paid"

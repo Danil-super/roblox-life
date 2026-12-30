@@ -11,6 +11,7 @@ fixture = """
 local Strings=require("../src/shared/Strings")
 local AssemblyPlan=require("../src/shared/AssemblyWorkPlan")
 local RoutePlan=require("../src/shared/RouteWorkPlan")
+local RepairPlan=require("../src/shared/RepairWorkPlan")
 local Config=require("../src/server/Domain/EconomyConfig")
 local nodes={}
 local Instance={new=function(kind)
@@ -688,6 +689,137 @@ assert(not movingPlan.Visible and not movingAbandon.Visible,"Paid/next offer sho
 courier.attrs.RoutePlan=nil;moving.attrs.RoutePlan=nil;moving.attrs.Phase="Offer";moving.attrs.RouteStage="Offer"
 door.attrs.Phase="Offer";door.attrs.CancelToken=nil;lamp.attrs.Phase="Offer";lamp.attrs.RouteAction=nil;lamp.attrs.CancelToken=nil
 bench.attrs.Phase="Offer";bench.attrs.Step=0;bench.attrs.CancelToken=nil;bench.attrs.Quote=nil;bench.attrs.RouteAction=nil;bench.attrs.AssemblyPlan=nil
+render()
+local doorPlan=assert(card("DoorPlan"),"Jobs has no passive door plan")
+local lampPlan=assert(card("LampPlan"),"Jobs has no passive lamp plan")
+assert(not doorPlan.Visible and not lampPlan.Visible,"Repair plan shown on Offer")
+local lampActions={Inspect="lampInspect",Diagnose="lampDiagnose",Replace="lampReplace",Low="lampLow",High="lampHigh",Submit="lampSubmit"}
+local function repairState(f,kind,phase,token,round,paired,quote)
+ f.attrs.Phase=phase;f.attrs.CancelToken=token;f.attrs.RepairRound=round
+ f.attrs.Paired=paired;f.attrs.OfferPay=quote
+ f.attrs.RouteAction=if kind=="Lamp" then lampActions[phase] else nil
+ f.attrs.RepairPlan=assert(RepairPlan.encode({token=token,kind=kind,phase=phase,round=round,
+  paired=paired,quote=quote,action=f.attrs.RouteAction}),"Fixture repair snapshot invalid")
+ render()
+end
+local doorKeys={"doorPlanInspect","doorPlanDiagnose","doorPlanPart","doorPlanFasten","doorPlanOpen","doorPlanClose","doorPlanSubmit"}
+local lampKeys={"lampPlanInspect","lampPlanDiagnose","lampPlanReplace","lampPlanLow","lampPlanHigh","lampPlanSubmit"}
+local function checkRepair(block,kind,current,checked,checkTotal,quote,round,total)
+ local isDoor=kind=="Repair"
+ local keys=if isDoor then doorKeys else lampKeys
+ assert(block.Visible and not block.Active and not block.Selectable and not block.click,"Repair plan unavailable or interactive")
+ assert(block.Position.Y==card(kind).Position.Y+74)
+ local title=assert(block:FindFirstChild("Title"))
+ assert(title.Text==t(if isDoor then "doorRepairPlanTitle" else "lampRepairPlanTitle"))
+ local bottom=title.Position.Y+title.Size.Y
+ for i,key in keys do
+  local row=assert(block:FindFirstChild("Step"..i))
+  local repeated=isDoor and i>=2 and i<=6
+  local required=if repeated then total else 1
+  local done=(if repeated then round-1 else 0)+(if i<current then 1 else 0)
+  local status=if i==current then "Current" elseif done==required then "Done" else "Next"
+  local suffix=if required>1 then string.format(" · %d/%d",done,required) else ""
+  assert(row.Text==t("workPlan"..status).." · "..t(key)..suffix,"Repair plan has a wrong or prematurely finished stage")
+  assert(not row.Active and not row.Selectable and not row.click and row.Visible)
+  assert(row.Position.Y>=bottom,"Repair rows overlap")
+  bottom=row.Position.Y+row.Size.Y
+  local caption=string.lower(row.Text)
+  for _,answer in {"hinge","latch","emitter","control module","amber","blue","петл","защёлк","янтар","синий","управляющ","световой модуль"} do
+   assert(not caption:find(answer,1,true),"Passive plan revealed the diagnosed fitting/module")
+  end
+ end
+ local summary=assert(block:FindFirstChild("Summary"))
+ assert(summary.Text==string.format(t(if isDoor then "doorRepairPlanSummary" else "lampRepairPlanSummary"),checked,checkTotal,quote))
+ assert(summary.Position.Y>=bottom and summary.Position.Y+summary.Size.Y<=block.Size.Y,"Repair summary clipped")
+ local cancel=card(kind.."Abandon")
+ assert(cancel.Position.Y==block.Position.Y+block.Size.Y+6 and cancel.SelectionOrder==card(kind).SelectionOrder+1)
+ assert(cancel.Size.Y>=44 and list.CanvasSize.Y>=cancel.Position.Y+44,"Repair plan broke cancellation or scroll extent")
+end
+local selectedBeforeRepair,cancelBeforeRepair,nodeBeforeRepair=#selected,#cancelled,#nodes
+for _,locale in {"en","ru"} do
+ lang=locale
+ for _,quote in {65,85} do
+  for i,phase in {"Inspect","Diagnose","Parts","Align","Open","Close","Submit"} do
+   repairState(door,"Door",phase,"door-plan",1,false,quote)
+   checkRepair(doorPlan,"Repair",i,if i==7 then 1 else 0,1,quote,1,1)
+  end
+ end
+ for i,phase in {"Inspect","Diagnose","Parts","Align","Open","Close"} do
+  repairState(door,"Door",phase,"door-pair",1,true,100)
+  checkRepair(doorPlan,"Repair",i,0,2,100,1,2)
+ end
+ for i,phase in {"Diagnose","Parts","Align","Open","Close","Submit"} do
+  repairState(door,"Door",phase,"door-pair",2,true,100)
+  checkRepair(doorPlan,"Repair",i+1,if phase=="Submit" then 2 else 1,2,100,2,2)
+ end
+ for i,phase in {"Inspect","Diagnose","Replace","Low","High","Submit"} do
+  repairState(lamp,"Lamp",phase,"lamp-plan",1,nil,90)
+  checkRepair(lampPlan,"Lamp",i,if i<5 then 0 elseif i==5 then 1 else 2,2,90,1,1)
+ end
+end
+assert(#nodes==nodeBeforeRepair and #selected==selectedBeforeRepair and #cancelled==cancelBeforeRepair)
+card("Repair").click();card("Lamp").click()
+assert(#selected==selectedBeforeRepair+2 and selected[#selected-1]=="Repair" and selected[#selected]=="Lamp")
+sort.click();assert(doorPlan.Visible and lampPlan.Visible and doorPlan.Position.Y==card("Repair").Position.Y+74)
+sort.click()
+-- The same paired token and Diagnose phase can represent two different rounds.
+repairState(door,"Door","Diagnose","repair-shared",1,true,100)
+local oldRound=door.attrs.RepairPlan
+repairState(door,"Door","Diagnose","repair-shared",2,true,100)
+local newRound=door.attrs.RepairPlan
+local currentScroll3={Y=91};list.CanvasPosition=currentScroll3
+door.attrs.RepairPlan=oldRound;render()
+assert(not doorPlan.Visible and lampPlan.Visible and list.CanvasPosition==currentScroll3,"Old paired round leaked")
+door.attrs.RepairPlan=newRound;door.attrs.RepairRound=nil;render();assert(not doorPlan.Visible)
+door.attrs.RepairRound=2;render();assert(doorPlan.Visible and list.CanvasPosition==currentScroll3)
+door.attrs.OfferPay=65;render();assert(not doorPlan.Visible)
+door.attrs.OfferPay=100;door.attrs.Paired=false;render();assert(not doorPlan.Visible)
+door.attrs.Paired=true;render();assert(doorPlan.Visible)
+door.attrs.CancelToken="repair-fresh";render();assert(not doorPlan.Visible,"Old token leaked repair plan")
+repairState(door,"Door","Inspect","repair-fresh",1,true,100)
+repairState(lamp,"Lamp","High","lamp-shared",1,nil,90)
+lamp.attrs.RouteAction="lampLow";render();assert(not lampPlan.Visible and doorPlan.Visible)
+lamp.attrs.RouteAction="lampHigh";render();assert(lampPlan.Visible)
+lamp.attrs.RepairPlan=nil;render();assert(not lampPlan.Visible)
+repairState(lamp,"Lamp","High","lamp-shared",1,nil,90)
+room.attrs.OwnerUserId=9;render();assert(not lampPlan.Visible and not doorPlan.Visible,"Foreign room leaked repair plan")
+room.attrs.OwnerUserId=1;render()
+-- All five pending requests remain independent while valid plans are refreshed or hidden.
+planState("stool",6,"repair-work",0,75)
+routeState(courier,"Courier","repair-post","Loaded","Ride",{false,false},false)
+routeState(moving,"Moving","repair-van","Handover","Handover",{false,false},false)
+local sentRepair=#cancelled
+now=140
+abandon.click();confirm.click();lampAbandon.click();lampConfirm.click();workAbandon.click();workConfirm.click()
+courierAbandon.click();courierConfirm.click();movingAbandon.click();movingConfirm.click()
+assert(#cancelled==sentRepair+5 and doorPlan.Visible and lampPlan.Visible)
+repairState(door,"Door","Diagnose","repair-fresh",2,true,100)
+assert(keep.Text==t("abandonClose") and not confirm.Active and doorPlan.Visible)
+door.attrs.RepairRound=nil;render()
+assert(not doorPlan.Visible and keep.Text==t("abandonClose") and lampPlan.Visible)
+door.attrs.RepairRound=2;render();assert(doorPlan.Visible)
+lampKeep.click();assert(not page.Visible and not doorPlan.Visible and not lampPlan.Visible and not courierPlan.Visible and not movingPlan.Visible and not workshopPlan.Visible)
+open.click();lampConfirm.click();confirm.click()
+assert(#cancelled==sentRepair+5 and doorPlan.Visible and lampPlan.Visible)
+for _,control in {keep,lampKeep,workKeep,courierKeep,movingKeep} do assert(control.Text==t("abandonClose"))end
+jobs.Visible=false;jobs.changed();assert(not doorPlan.Visible and not lampPlan.Visible)
+jobs.Visible=true;render();open.click();assert(doorPlan.Visible and lampPlan.Visible)
+ready=false;render();assert(not doorPlan.Visible and not lampPlan.Visible and not page.Visible)
+ready=true;render();open.click()
+page:FindFirstChild("Back").click();assert(not doorPlan.Visible and not lampPlan.Visible)
+open.click()
+-- Offer/Paid and replacement tokens never show the old repair as completed.
+door.attrs.Phase="Offer";door.attrs.CancelToken=nil;render()
+assert(not doorPlan.Visible and not abandon.Visible and lampKeep.Visible)
+repairState(door,"Door","Inspect","repair-restarted",1,true,100)
+assert(not confirm.Visible and doorPlan.Visible)
+lamp.attrs.Phase="Paid";lamp.attrs.CancelToken=nil;render()
+assert(not lampPlan.Visible and not lampAbandon.Visible and doorPlan.Visible and courierKeep.Visible)
+door.attrs.Phase="Offer";door.attrs.CancelToken=nil;door.attrs.RepairRound=nil;door.attrs.RepairPlan=nil
+lamp.attrs.Phase="Offer";lamp.attrs.RouteAction=nil;lamp.attrs.CancelToken=nil;lamp.attrs.RepairRound=nil;lamp.attrs.RepairPlan=nil
+bench.attrs.Phase="Offer";bench.attrs.Step=0;bench.attrs.CancelToken=nil;bench.attrs.Quote=nil;bench.attrs.RouteAction=nil;bench.attrs.AssemblyPlan=nil
+courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";courier.attrs.CancelToken=nil;courier.attrs.RoutePlan=nil
+moving.attrs.Phase="Offer";moving.attrs.RouteStage="Offer";moving.attrs.CancelToken=nil;moving.attrs.RoutePlan=nil
 render()
 local studio=child(room,"Folder","Atelier")
 local sign=child(studio,"BasePart","Brief")

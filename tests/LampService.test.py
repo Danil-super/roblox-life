@@ -19,6 +19,7 @@ local Profile = require("../src/server/Domain/Profile")
 local Economy = require("../src/server/Domain/Economy")
 local Config = require("../src/server/Domain/EconomyConfig")
 local Lamp = require("../src/server/Domain/LampRepair")
+local WorkPlan = require("../src/shared/RepairWorkPlan")
 local Strings = require("../src/shared/Strings")
 local locale = "en"
 local function language() return locale end
@@ -121,9 +122,19 @@ local function findPrompt(key)
     end
     error("Missing lamp action: "..key)
 end
+local function checkPlan()
+    local phase=bench:GetAttribute("Phase")
+    if phase=="Offer" or phase=="Paid" then
+        assert(not bench:GetAttribute("RepairPlan") and not bench:GetAttribute("RepairRound"),"Terminal lamp retained an active plan");return
+    end
+    return assert(WorkPlan.evaluate({raw=bench:GetAttribute("RepairPlan"),token=bench:GetAttribute("CancelToken"),
+        kind="Lamp",phase=phase,round=bench:GetAttribute("RepairRound"),paired=nil,quote=bench:GetAttribute("OfferPay"),
+        action=bench:GetAttribute("RouteAction")}),"Active lamp snapshot disagrees with actual station")
+end
 local function use(key)
     local prompt=findPrompt(key)
     prompt.PromptButtonHoldBegan:fire(owner);now+=0.4;prompt.Triggered:fire(owner)
+    checkPlan()
     return prompt
 end
 local function cue(first,second,cause,signalName,reason)
@@ -151,21 +162,28 @@ for sequence=1,2 do
     local first=sequence==1
     local cause=if first then {"light module","световой модуль"} else {"control module","модуль управления"}
     local signalName=if first then {"Amber","Янтарный"} else {"Blue","Синий"}
-    use("lampAccept");use("lampInspect")
+    use("lampAccept");assert(type(bench:GetAttribute("RepairPlan"))=="string","Active lamp has no coherent repair plan");use("lampInspect")
     assert(bench:GetAttribute("Phase")=="Diagnose", "Lamp did not reach diagnosis")
     cue("lampTraceEmitter","lampTraceControl",cause,signalName)
+    local diagnosisPlan=bench:GetAttribute("RepairPlan")
     use(if first then "lampTraceControl" else "lampTraceEmitter")
+    assert(bench:GetAttribute("RepairPlan")==diagnosisPlan,"Wrong signal advanced plan")
     assert(bench:GetAttribute("Phase")=="Diagnose", "Wrong check advanced work")
     cue("lampTraceEmitter","lampTraceControl",cause,signalName,{"Wrong check","Не та проверка"})
     use(if first then "lampTraceEmitter" else "lampTraceControl")
+    local partPlan=bench:GetAttribute("RepairPlan")
     use(if first then "lampFitControl" else "lampFitEmitter")
+    assert(bench:GetAttribute("RepairPlan")==partPlan,"Wrong module advanced plan")
     assert(bench:GetAttribute("Phase")=="Replace", "Wrong part advanced work")
     cue("lampFitEmitter","lampFitControl",cause,signalName,{"Wrong part","Не та деталь"})
     use(if first then "lampFitEmitter" else "lampFitControl")
     assert(not light.Enabled and bench:GetAttribute("Phase")=="Low", "Lamp skipped low test")
+    assert(checkPlan().checked==0,"Fitting module was counted as light test")
     use("lampLow")
+    assert(checkPlan().checked==1 and checkPlan().current==5,"Low test must not complete high test")
     assert(light.Enabled and light.Brightness==0.7 and bench:GetAttribute("Phase")=="High", "Low test failed")
     use("lampHigh")
+    assert(checkPlan().checked==2 and checkPlan().current==6,"Two light tests still require separate handover")
     assert(light.Enabled and light.Brightness==2 and bench:GetAttribute("Phase")=="Submit", "High test failed")
     assert(data.wallet.dollars==before and data.progression.xp==xp and calls==sequence-1, "Tests paid before handover")
     local submit=use("lampSubmit")
@@ -214,6 +232,7 @@ for target,stage in stages do
     -- The phone intentionally works away from the workbench, not from a prompt.
     root.Position=station.Position+Vector3.new(25,0,0)
     abandon(owner,token)
+    assert(not bench:GetAttribute("RepairPlan") and not bench:GetAttribute("RepairRound"),"Canceled lamp retained old plan")
     assert(bench:GetAttribute("Phase")=="Offer" and bench:GetAttribute("CancelToken")==nil
         and bench:GetAttribute("RouteAction")==nil and findPrompt("lampAccept") and not light.Enabled
         and bench:FindFirstChild("Lens").Material==Enum.Material.Metal,
@@ -241,6 +260,7 @@ abandon(owner,token)
 assert(bench:GetAttribute("Phase")=="Submit", "Missing acknowledgement was treated as a failed payment")
 available=true
 abandon(owner,token)
+assert(not bench:GetAttribute("RepairPlan") and not bench:GetAttribute("RepairRound"),"Recovered paid lamp retained plan")
 assert(bench:GetAttribute("Phase")=="Paid" and bench:GetAttribute("CancelToken")==nil
     and data.wallet.dollars==baseline.wallet.dollars+90 and data.progression.xp==baseline.progression.xp+22
     and #data.recentOperations==#baseline.recentOperations+1 and calls==3,

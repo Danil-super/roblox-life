@@ -1447,6 +1447,37 @@ en["assemblyPlanCheck-cabinet"], ru["assemblyPlanCheck-cabinet"] =
 en["assemblyPlanHandover"], ru["assemblyPlanHandover"] = "Hand over order", "Сдать заказ"
 en["assemblyPlanQuote"], ru["assemblyPlanQuote"] =
 	"Errors: %d · Current quote $%d", "Ошибок: %d · К выплате сейчас $%d"
+en["doorRepairPlanTitle"], ru["doorRepairPlanTitle"] =
+	"Door repair plan", "План ремонта двери"
+en["lampRepairPlanTitle"], ru["lampRepairPlanTitle"] =
+	"Lamp repair plan", "План ремонта светильника"
+en["doorPlanInspect"], ru["doorPlanInspect"] = "Inspect door", "Осмотреть дверь"
+en["doorPlanDiagnose"], ru["doorPlanDiagnose"] =
+	"Find the fault", "Определить неисправность"
+en["doorPlanPart"], ru["doorPlanPart"] = "Select a spare part", "Подобрать деталь"
+en["doorPlanFasten"], ru["doorPlanFasten"] =
+	"Align and fasten", "Совместить и закрепить"
+en["doorPlanOpen"], ru["doorPlanOpen"] = "Test opening", "Проверить открывание"
+en["doorPlanClose"], ru["doorPlanClose"] = "Test closing", "Проверить закрывание"
+en["doorPlanSubmit"], ru["doorPlanSubmit"] = "Hand over order", "Сдать заказ"
+en["lampPlanInspect"], ru["lampPlanInspect"] =
+	"Run diagnostic", "Запустить диагностику"
+en["lampPlanDiagnose"], ru["lampPlanDiagnose"] =
+	"Identify fault from signal",
+	"Определить неисправность по сигналу"
+en["lampPlanReplace"], ru["lampPlanReplace"] =
+	"Fit replacement module", "Установить сменный модуль"
+en["lampPlanLow"], ru["lampPlanLow"] =
+	"Test low brightness", "Проверить слабый свет"
+en["lampPlanHigh"], ru["lampPlanHigh"] =
+	"Test high brightness", "Проверить яркий свет"
+en["lampPlanSubmit"], ru["lampPlanSubmit"] = "Hand over order", "Сдать заказ"
+en["doorRepairPlanSummary"], ru["doorRepairPlanSummary"] =
+	"Fault checks: %d/%d · Current quote $%d",
+	"Проверено: %d/%d · К выплате сейчас $%d"
+en["lampRepairPlanSummary"], ru["lampRepairPlanSummary"] =
+	"Light tests: %d/%d · Current quote $%d",
+	"Проверки света: %d/%d · К выплате сейчас $%d"
 en["kitSelectTool"] = "Choose the tool from the plan"
 ru["kitSelectTool"] = "Выбери инструмент по схеме"
 en["kitSelectPart"] = "Match the part to the diagram"
