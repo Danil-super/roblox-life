@@ -358,6 +358,46 @@ for _,kind in {"collision","color","position"}do
  root:Destroy();view.model:Destroy()
 end
 print("PASS OwnWorkshopDecorator: full static canonical base, foreign nested subtree quarantine, intended-transform verification")
+-- R4b pure proposed snapshots do not touch the actual detached stage. Only this
+-- synthetic host explicitly feeds a predicted snapshot as an externally confirmed
+-- fixture after checking the renderer remains unchanged. No Store/entry integration.
+local Edit=require("../src/server/Domain/OwnWorkshopEditPlan")
+local p,root,hf,view,s,h=setup()
+local owned=render(view,s,h,p);local original=owned:FindFirstChild("a");local originalFrame=original.PrimaryPart.CFrame
+local editor=assert(Edit.open(p.userId,"fixture-edit-1",F.history,F.templateId,1,"Assembly",p),"Pure fixture editor failed")
+local count=#pool
+local probe={action="probe",editorId=editor.context.editorId,itemId="a",profileRevision=p.revision,workshopRevision=F.workshop(p).revision,sequence=1,pose={x=9,z=7.5,rotationY=-26.125,mode="Free"}}
+local next,reply=Edit.evaluate(editor,editor.context,p.userId,probe,p)
+assert(reply.kind=="ProbeAllowed" and next==editor and not reply.proposal,"Probe falsely proposed mutation")
+local packet={action="place",editorId=editor.context.editorId,requestId="move",itemId="a",profileRevision=p.revision,workshopRevision=F.workshop(p).revision,pose=probe.pose}
+local movedState,move=Edit.evaluate(editor,editor.context,p.userId,packet,p)
+assert(move.kind=="Proposed" and movedState.pending and move.proposal,"Pure change proposal failed")
+assert(#pool==count and view.model:FindFirstChild("OwnedWorkshopFurniture")==owned and owned:FindFirstChild("a")==original and original.PrimaryPart.CFrame==originalFrame and not original.dead,"Synthetic proposal moved/allocated actual model before confirmation")
+assert(F.workshop(p).placements.a.x==8.125 and p.revision==10 and F.workshop(p).revision==3,"Original profile advanced before confirmation")
+local rp,repeatReply=Edit.evaluate(movedState,movedState.context,p.userId,packet,p)
+assert(rp==movedState and repeatReply.kind=="ReplayPending" and not repeatReply.proposal and #pool==count,"Pending retry altered actual model")
+-- This is deliberately not a real Store transaction. The synthetic host alone
+-- supplies its explicit confirmed profile after the preceding no-mutation assertions.
+local moved=Profile.copy(move.proposal.profile,F.history)
+local replacement=render(view,s,h,moved)
+assert(owned.dead and original.dead and #replacement:GetChildren()==1 and replacement:FindFirstChild("a"):GetAttribute("CatalogId")==p.inventory.a.catalogItemId,"Confirmed same-ID move duplicated/mismatched model")
+verify(view,replacement,moved)
+local movedObserved,status=Edit.evaluate(movedState,movedState.context,p.userId,packet,moved)
+assert(status.kind=="CurrentState" and movedObserved.pending,"Observation falsely unlocked unresolved pure intent")
+-- Host explicitly models terminal settlement outside reducer, opens new epoch.
+local second=assert(Edit.open(p.userId,"fixture-edit-2",F.history,F.templateId,1,"Assembly",moved))
+local store={action="store",editorId=second.context.editorId,requestId="withdraw",itemId="a",profileRevision=moved.revision,workshopRevision=F.workshop(moved).revision}
+count=#pool
+local nextStored,withdraw=Edit.evaluate(second,second.context,p.userId,store,moved)
+assert(nextStored.pending and withdraw.kind=="Proposed" and withdraw.proposal and #pool==count and not replacement.dead,"Withdrawal proposal altered stage before confirmed")
+local verifiedStored=Profile.copy(withdraw.proposal.profile,F.history)
+assert(Plan.equal(verifiedStored.inventory,moved.inventory) and Plan.equal(verifiedStored.recentOperations,moved.recentOperations),"Withdrawal changed owned inventory/receipt")
+local emptyOwned=render(view,s,h,verifiedStored)
+assert(replacement.dead and #emptyOwned:GetChildren()==0 and render(view,s,h,verifiedStored)==emptyOwned,"Confirmed withdrawal retained model or duplicate folder")
+assert(hf:FindFirstChild("home") and not hf:FindFirstChild("home").dead,"Workshop edit touched actual home model")
+retire(root,view,s,h)
+print("PASS OwnWorkshopEditPlan: actual detached stage unchanged through probe/proposal/retry, exact same-ID move and stored withdrawal only after external synthetic confirmed read")
+
 '''
 
 with tempfile.NamedTemporaryFile("w",suffix=".luau",dir=ROOT/".tools") as script:
