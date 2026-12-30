@@ -139,11 +139,11 @@ for leg=1,4 do
  else assert(not model.FirstJoint,"First-time hint leaked into a later joint") end
  use("kitFit");assert(not model.FirstJoint,"First-joint hint survived a fit");use("kitHex")
 end
-assert(data.wallet.dollars==0 and model.Step==15,"Checking parts paid early")
+assert(data.wallet.dollars==0 and data.progression.reputation==0 and model.Step==15,"Checking parts paid early")
 use("kitCheck");loseReply=true;use("kitHandover")
-assert(calls==1 and data.wallet.dollars==60 and model.Step==16,"Lost receipt was treated as confirmed")
+assert(calls==1 and data.wallet.dollars==60 and data.progression.reputation==1 and model.Step==16,"Confirmed corrected stool must earn reputation once, even with lost acknowledgement")
 available=true;use("kitHandover")
-assert(calls==1 and data.wallet.dollars==60 and model.Step==17,"Retry wrote a second payment")
+assert(calls==1 and data.wallet.dollars==60 and data.progression.reputation==1 and model.Step==17,"Retry wrote a second payment/reputation award")
 assert(shown.shelfAccept.attrs.Number==55 and shown.shelfAccept.attrs.Extra==15)
 local stale=shown.kitAccept;use("shelfAccept");now+=1;stale.trigger(actor)
 assert(model.Kit=="shelf" and model.Step==1 and model.Mistakes==0)
@@ -155,7 +155,7 @@ use("shelfTest");assert(model.Step==13 and data.wallet.dollars==60)
 local handover=shown.shelfHandover
 use("shelfHandover");assert(not available and model.Step==13 and data.wallet.dollars==115)
 available=true;use("shelfHandover");now+=1;handover.trigger(actor)
-assert(model.RouteAction==nil and model.Quote==nil and model.Step==14 and calls==2 and data.stoolsBuilt==1 and data.shelvesBuilt==1)
+assert(model.RouteAction==nil and model.Quote==nil and model.Step==14 and calls==2 and data.stoolsBuilt==1 and data.shelvesBuilt==1 and data.progression.reputation==2,"Corrected shelf lost or duplicated reputation")
 assert(shown.cabinetAccept.KeyboardKeyCode=="R" and shown.cabinetAccept.attrs.Number==70)
 use("cabinetAccept");use("kitUnpack");use("cabinetPlan")
 use("cabinetSides");use("cabinetCase");use("kitHex");use("cabinetReversed")
@@ -165,7 +165,7 @@ assert(model.Step==12 and not shown.cabinetHandover and data.wallet.dollars==115
 use("cabinetOpen");assert(model.Step==13 and not shown.cabinetHandover)
 use("cabinetClose");assert(model.Step==14 and data.wallet.dollars==115)
 use("cabinetHandover");assert(model.Step==14 and not available and data.wallet.dollars==185)
-available=true;use("cabinetHandover");assert(model.Step==15 and calls==3 and data.cabinetsBuilt==1)
+available=true;use("cabinetHandover");assert(model.Step==15 and calls==3 and data.cabinetsBuilt==1 and data.progression.reputation==3,"Cabinet lost or duplicated reputation")
 use("kitAccept");assert(model.Kit=="stool" and model.Step==1 and model.Mistakes==0)
 use("kitUnpack");use("kitPlan")
 assert(not model.FirstJoint and model.RouteAction=="kitSelectPart","Experienced stool order received starter guidance")
@@ -178,7 +178,7 @@ data.shelvesBuilt=1;use("kitPress");assert(model.Step==6 and model.Mistakes==0 a
 press.begin(actor);now+=1;press.trigger(actor);assert(model.Step==6,"Stale press")
 for leg=2,4 do use("kitLeg");use("kitPress") end
 assert(model.Step==15 and not shown.kitPress and not shown.kitHandover and data.wallet.dollars==185)
-use("kitCheck");loseReply=false;use("kitHandover");assert(data.wallet.dollars==260 and data.stoolsBuilt==2)
+use("kitCheck");loseReply=false;use("kitHandover");assert(data.wallet.dollars==260 and data.stoolsBuilt==2 and data.progression.reputation==4)
 
 -- A complete snapshot must survive a voluntary reset, including paid commission
 -- sequences, XP, earlier home items, and receipts, not only wallet balance.
@@ -297,7 +297,7 @@ abandon(retry)
 assert(model.CancelToken==retry,"Reset an uncertain settlement")
 available=true
 local paid=clone(data)
-assert(data.wallet.dollars==initial.wallet.dollars+offer.CommissionQuote and calls==initialCalls+1)
+assert(data.wallet.dollars==initial.wallet.dollars+offer.CommissionQuote and data.progression.reputation==initial.progression.reputation+1 and calls==initialCalls+1,"Commission reconciliation lost or duplicated reputation")
 abandon(retry)
 assert(model.AssemblyPlan==nil,"Reconciled paid work retained a stale plan")
 assert(model.Phase=="Paid" and model.Step==Assembly.checkStep(featured)+2 and model.CancelToken==nil,
@@ -310,7 +310,7 @@ loseReply=false
 local next=accept("stool")
 local nextQuote=model.Quote
 progress(16);use("kitHandover")
-assert(model.Phase=="Paid" and model.CancelToken==nil and data.wallet.dollars==paid.wallet.dollars+nextQuote)
+assert(model.Phase=="Paid" and model.CancelToken==nil and data.wallet.dollars==paid.wallet.dollars+nextQuote and data.progression.reputation==paid.progression.reputation+1)
 local final=clone(data)
 abandon(next);abandon(retry);assert(equal(data,final) and calls==initialCalls+2)
 local last=accept("shelf")

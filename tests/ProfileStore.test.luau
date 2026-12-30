@@ -375,6 +375,78 @@ test("economy commits dollars, item and replay proof together across sessions", 
 	)
 end)
 
+test(
+	"ordinary settlements preserve reputation with the same uncertain commit and rejoin",
+	function()
+		local f = fixture()
+		local session = f.new("district-a")
+		assert(session.load(), "District profile must load")
+		assert(
+			session.transact(function(p)
+				p.onboarding = { step = "DONE", completed = true }
+				return true
+			end),
+			"Existing training completed fixture must be preserved"
+		)
+
+		local settlements: { (Profile.Profile) -> boolean } = {
+			function(p)
+				return Economy.deliverAssembly(p, "stool", 1, 1, 100)
+			end,
+			function(p)
+				return Economy.repairDoor(p, 1, 101)
+			end,
+			function(p)
+				return Economy.repairLamp(p, 1, 102)
+			end,
+			function(p)
+				return Economy.deliverParcel(p, 1, 103)
+			end,
+			function(p)
+				return Economy.completeMove(p, 1, 104)
+			end,
+		}
+		for index, settle in settlements do
+			local calls = 0
+			f.after(true)
+			assert(not session.transact(function(p)
+				calls += 1
+				return settle(p)
+			end) and session.read() == nil, "Unconfirmed reward became visible")
+			f.after(false)
+			assert(session.retry(), "Uncertain district settlement must reconcile")
+			local confirmed =
+				assert(session.read(), "Reconciled district profile must become visible")
+			assert(
+				confirmed.progression.reputation == index and calls == 1,
+				"Ordinary settlement must commit reputation exactly once"
+			)
+			assert(not session.transact(settle), "Confirmed order accepted a duplicate")
+			assert(
+				(assert(session.read(), "Profile lost after rejected replay")).progression.reputation
+					== index,
+				"Rejected replay changed reputation"
+			)
+		end
+		assert(session.close(), "District lease must release before rejoin")
+		local reopened = f.new("district-b")
+		assert(reopened.load(), "District profile must load on a new lease")
+		local p = assert(reopened.read(), "Reopened district profile must be visible")
+		assert(
+			p.progression.reputation == 5 and p.wallet.dollars == 380 and p.progression.xp == 82,
+			"Rejoin must preserve exactly the original rewards and reputation"
+		)
+		for _, settle in settlements do
+			assert(not reopened.transact(settle), "Historical district order accepted a replay")
+		end
+		assert(
+			(assert(reopened.read(), "Reopened profile disappeared after rejected replays")).progression.reputation
+				== 5,
+			"Historical replays changed reputation"
+		)
+	end
+)
+
 test("stale data revisions are fenced without overwriting newer data", function()
 	local f = fixture()
 	local session = f.new("server-a")

@@ -38,7 +38,12 @@ for _, layout: Profile.AtelierLayout in { "Easel", "Supplies" } do
 		"Delivery could commit more than once"
 	)
 	profile = Profile.copy(profile)
-	assert(profile.wallet.dollars == 0 and profile.progression.xp == 0, "Intermediate work paid")
+	assert(
+		profile.wallet.dollars == 0
+			and profile.progression.xp == 0
+			and profile.progression.reputation == 0,
+		"Intermediate work paid"
+	)
 	local capped = Profile.copy(profile)
 	capped.wallet.dollars = 1000000000
 	assert(
@@ -46,6 +51,24 @@ for _, layout: Profile.AtelierLayout in { "Easel", "Supplies" } do
 			and capped.atelier
 			and capped.atelier.stage == "Ready",
 		"Capped payment changed the project"
+	)
+	local limit = Profile.copy(profile)
+	limit.progression.reputation = 1000000000
+	assert(
+		not Economy.completeAtelier(limit, 50)
+			and limit.atelier
+			and limit.atelier.stage == "Ready"
+			and not limit.atelier.receipt
+			and limit.wallet.dollars == 0
+			and limit.progression.xp == 0
+			and #limit.recentOperations == 0
+			and limit.revision == profile.revision,
+		"Reputation limit partially settled the project"
+	)
+	limit.progression.reputation -= 1
+	assert(
+		Economy.completeAtelier(limit, 50) and limit.progression.reputation == 1000000000,
+		"Last reputation point did not permit a valid project"
 	)
 	local saved: unknown = {
 		recordVersion = 1,
@@ -87,6 +110,7 @@ for _, layout: Profile.AtelierLayout in { "Easel", "Supplies" } do
 		profile.schemaVersion == 21
 			and profile.wallet.dollars == 325
 			and profile.progression.xp == 75
+			and profile.progression.reputation == 1
 			and profile.progression.paintingXP == 0
 			and profile.cabinetsBuilt == nil
 			and profile.jobs.active
@@ -104,7 +128,9 @@ for _, layout: Profile.AtelierLayout in { "Easel", "Supplies" } do
 	table.clear(profile.recentOperations)
 	profile = Profile.copy(profile)
 	assert(
-		not Economy.completeAtelier(profile, 52) and profile.wallet.dollars == 325,
+		not Economy.completeAtelier(profile, 52)
+			and profile.wallet.dollars == 325
+			and profile.progression.reputation == 1,
 		"Evicted receipt reopened payment"
 	)
 	if profile.atelier then
@@ -130,6 +156,25 @@ assert(
 		and returning.nookLightTested == false
 		and not Economy.completeNook(returning, 60),
 	"v21 lost the reading nook light gate"
+)
+
+returning.nookLightTested = true
+local limit = Profile.copy(returning)
+limit.progression.reputation = 1000000000
+assert(
+	not Economy.completeNook(limit, 60)
+		and limit.renovationStage == "Furnished"
+		and not limit.renovationReceipt
+		and limit.wallet.dollars == 0
+		and limit.progression.xp == 0
+		and #limit.recentOperations == 0
+		and limit.revision == returning.revision,
+	"Reputation limit partially settled the reading nook"
+)
+limit.progression.reputation -= 1
+assert(
+	Economy.completeNook(limit, 60) and limit.progression.reputation == 1000000000,
+	"Last reputation point did not permit the valid reading nook"
 )
 
 print(

@@ -45,8 +45,10 @@ test("one accepted completion awards configured dollars and progression", functi
 		"Expected duplicate ~= nil and duplicate.dollarsDelta == 250 and duplicate.at == 100"
 	)
 	assert(
-		profile.wallet.dollars == 250 and profile.progression.xp == 50,
-		"Expected profile.wallet.dollars == 250 and profile.progression.xp == 50"
+		profile.wallet.dollars == 250
+			and profile.progression.xp == 50
+			and profile.progression.reputation == 1,
+		"Repeated painting completion must preserve its one reputation award"
 	)
 end)
 
@@ -285,9 +287,84 @@ test("professional experience follows paid career counters of existing profiles"
 		"Tier or replay changed the trade totals"
 	)
 	assert(
-		reloaded.progression.paintingXP == 50 and reloaded.progression.xp == 175,
-		"Trade experience changed general or painting rewards"
+		reloaded.progression.paintingXP == 50
+			and reloaded.progression.xp == 175
+			and reloaded.wallet.dollars == 850,
+		"Trade experience changed money or general/painting rewards"
 	)
+	assert(
+		reloaded.progression.reputation == 9,
+		"Every confirmed ordinary job should earn the existing reputation award once"
+	)
+	-- Historical profiles keep their stored reputation; never infer past awards from counters.
+	local legacy = Profile.copy(reloaded)
+	legacy.progression.reputation = 1
+	local old = assert(Profile.decode(legacy, 21), "Historical district profile could not reload")
+	assert(
+		old.progression.reputation == 1 and not Economy.deliverParcel(old, 2, 11),
+		"Reload/replay retroactively credited a past job"
+	)
+	assert(
+		Economy.deliverParcel(old, 3, 12) and old.progression.reputation == 2,
+		"Only a newly settled job may change historic reputation"
+	)
+	local capped = Profile.copy(old)
+	capped.progression.reputation = 1000000000
+	local before = Profile.copy(capped)
+	assert(
+		not Economy.deliverParcel(capped, 4, 13)
+			and capped.progression.reputation == before.progression.reputation
+			and capped.wallet.dollars == before.wallet.dollars
+			and capped.progression.xp == before.progression.xp
+			and capped.revision == before.revision
+			and capped.parcelsDelivered == before.parcelsDelivered,
+		"Reputation overflow must not partially settle a job"
+	)
+end)
+
+test("reputation capacity is checked before any ordinary settlement", function()
+	local payments: { (Profile.Profile) -> boolean } = {
+		function(p)
+			return Economy.deliverAssembly(p, "stool", 1, 0, 100)
+		end,
+		function(p)
+			return Economy.repairDoor(p, 1, 100)
+		end,
+		function(p)
+			return Economy.deliverParcel(p, 1, 100)
+		end,
+		function(p)
+			return Economy.completeMove(p, 1, 100)
+		end,
+	}
+	for index, pay in payments do
+		local p = Profile.new(100 + index)
+		p.onboarding = { step = "DONE", completed = true }
+		p.progression.reputation = 999999999
+		local capped = Profile.copy(p)
+		capped.progression.reputation = 1000000000
+		assert(
+			not pay(capped)
+				and capped.wallet.dollars == 0
+				and capped.progression.xp == 0
+				and capped.progression.reputation == 1000000000
+				and capped.revision == p.revision
+				and capped.schemaVersion == p.schemaVersion
+				and #capped.recentOperations == 0
+				and capped.stoolsBuilt == nil
+				and capped.doorsRepaired == nil
+				and capped.parcelsDelivered == nil
+				and capped.movesCompleted == nil,
+			"Reputation limit left a partially settled order"
+		)
+		assert(
+			pay(p)
+				and p.progression.reputation == 1000000000
+				and p.wallet.dollars > 0
+				and p.progression.xp > 0,
+			"One remaining reputation point and valid order must settle"
+		)
+	end
 end)
 
 test("district result follows the latest confirmed reward through reload", function()

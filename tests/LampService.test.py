@@ -168,7 +168,7 @@ local function cue(first,second,cause,signalName,reason)
     assert(n==2, "Diagnosis or module selection lost one of its choices")
 end
 for sequence=1,2 do
-    local before,xp=data.wallet.dollars,data.progression.xp
+    local before,xp,reputation=data.wallet.dollars,data.progression.xp,data.progression.reputation
     local first=sequence==1
     local cause=if first then {"light module","световой модуль"} else {"control module","модуль управления"}
     local signalName=if first then {"Amber","Янтарный"} else {"Blue","Синий"}
@@ -195,12 +195,12 @@ for sequence=1,2 do
     use("lampHigh")
     assert(checkPlan().checked==2 and checkPlan().current==6,"Two light tests still require separate handover")
     assert(light.Enabled and light.Brightness==2 and bench:GetAttribute("Phase")=="Submit", "High test failed")
-    assert(data.wallet.dollars==before and data.progression.xp==xp and calls==sequence-1, "Tests paid before handover")
+    assert(data.wallet.dollars==before and data.progression.xp==xp and data.progression.reputation==reputation and calls==sequence-1, "Tests paid before handover")
     local submit=use("lampSubmit")
     submit.PromptButtonHoldBegan:fire(owner);now+=0.4;submit.Triggered:fire(owner)
     assert(bench:GetAttribute("Phase")=="Paid" and calls==sequence and data.lampsRepaired==sequence,
         "Lamp was not handed over exactly once")
-    assert(data.wallet.dollars==before+90 and data.progression.xp==xp+22, "Unexpected payout for lamp")
+    assert(data.wallet.dollars==before+90 and data.progression.xp==xp+22 and data.progression.reputation==reputation+1, "Lamp must award reputation with confirmed payout, without penalizing corrected diagnosis")
 end
 print("PASS lamp service: unlock, bilingual retry cues on both faults, low/high and one payout each")
 
@@ -273,10 +273,10 @@ abandon(owner,token)
 assert(not bench:GetAttribute("RepairPlan") and not bench:GetAttribute("RepairRound"),"Recovered paid lamp retained plan")
 assert(bench:GetAttribute("Phase")=="Paid" and bench:GetAttribute("CancelToken")==nil
     and data.wallet.dollars==baseline.wallet.dollars+90 and data.progression.xp==baseline.progression.xp+22
-    and #data.recentOperations==#baseline.recentOperations+1 and calls==3,
+    and data.progression.reputation==baseline.progression.reputation+1 and #data.recentOperations==#baseline.recentOperations+1 and calls==3,
     "Cancel raced a confirmed payout instead of reconciling Paid")
 paidPrompt.PromptButtonHoldBegan:fire(owner);now+=0.4;paidPrompt.Triggered:fire(owner)
-assert(calls==3 and bench:GetAttribute("Phase")=="Paid", "Old payout prompt ran again")
+assert(calls==3 and bench:GetAttribute("Phase")=="Paid" and data.progression.reputation==baseline.progression.reputation+1, "Old payout prompt ran again")
 use("lampAccept");local fourth=bench:GetAttribute("CancelToken")
 assert(fourth~=token and bench:GetAttribute("Phase")=="Inspect")
 Players.PlayerRemoving:fire(owner);abandon(owner,fourth)

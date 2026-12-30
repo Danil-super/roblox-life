@@ -1,13 +1,14 @@
 --!strict
 -- P0 test values from GDD §17.4, not final release balance.
+local reputationPerOrder = 1
 local rewards: { [string]: { dollars: number, xp: number, reputation: number } } = {
-	["paint-tutorial-v1"] = { dollars = 250, xp = 50, reputation = 1 },
-	["paint-room-v1"] = { dollars = 250, xp = 50, reputation = 1 },
-	["paint-mint-v1"] = { dollars = 300, xp = 70, reputation = 1 },
-	["paint-rose-v1"] = { dollars = 350, xp = 90, reputation = 1 },
-	["paint-duo-v1"] = { dollars = 550, xp = 120, reputation = 1 },
-	["paint-sunroom-v1"] = { dollars = 600, xp = 140, reputation = 1 },
-	["paint-atelier-v1"] = { dollars = 650, xp = 160, reputation = 1 },
+	["paint-tutorial-v1"] = { dollars = 250, xp = 50, reputation = reputationPerOrder },
+	["paint-room-v1"] = { dollars = 250, xp = 50, reputation = reputationPerOrder },
+	["paint-mint-v1"] = { dollars = 300, xp = 70, reputation = reputationPerOrder },
+	["paint-rose-v1"] = { dollars = 350, xp = 90, reputation = reputationPerOrder },
+	["paint-duo-v1"] = { dollars = 550, xp = 120, reputation = reputationPerOrder },
+	["paint-sunroom-v1"] = { dollars = 600, xp = 140, reputation = reputationPerOrder },
+	["paint-atelier-v1"] = { dollars = 650, xp = 160, reputation = reputationPerOrder },
 }
 local contracts: {
 	[string]: {
@@ -141,7 +142,7 @@ for _, commission in commissions do
 		minXP = neighborhoodXP,
 		offered = false,
 	}
-	rewards[id] = { dollars = commission.pay, xp = 65, reputation = 1 }
+	rewards[id] = { dollars = commission.pay, xp = 65, reputation = reputationPerOrder }
 end
 local catalog: {
 	[string]: {
@@ -218,6 +219,7 @@ end
 local parcel = table.freeze({ dollars = 45, xp = 10, fragile = false })
 local ceramics = table.freeze({ dollars = 65, xp = 15, fragile = true })
 return table.freeze({
+	reputationPerOrder = reputationPerOrder,
 	perfectTipPercent = 20,
 	neighborhood = table.freeze(neighborhood),
 	neighborhoodXP = neighborhoodXP,

@@ -113,7 +113,7 @@ hum.Health=0;cancel(owner,firstToken);hum.Health=100
 assert(phase=="Diagnose","Dead character cancelled an order")
 cancel(owner,firstToken)
 assert(not model.RepairPlan and not model.RepairRound,"Reset retained old door plan")
-assert(phase=="Offer" and not model.CancelToken and calls==0 and data.wallet.dollars==0 and data.progression.xp==0,
+assert(phase=="Offer" and not model.CancelToken and calls==0 and data.wallet.dollars==0 and data.progression.xp==0 and data.progression.reputation==0,
  "Abandonment changed profile or failed to reset the repair")
 assert(model.OrderId==firstOrder and model.Seed==firstSeed and model.OfferPay==65,"Abandonment changed the offer")
 now+=.4;oldPrompt.fire(owner)
@@ -130,13 +130,13 @@ local partPlan=model.RepairPlan;use("doorPlate");assert(model.RepairPlan==partPl
 use("doorPin")
 local alignPlan=model.RepairPlan;use("doorFasten");assert(model.RepairPlan==alignPlan,"Wrong fastening advanced repair plan")
 for _,key in {"doorAdjust","doorAdjust","doorFasten","doorOpen","doorClose"} do use(key)end
-assert(phase=="Submit" and calls==0,"Functional test paid early")
+assert(phase=="Submit" and calls==0 and data.progression.reputation==0,"Functional test paid early")
 use("doorSubmit")
-assert(phase=="Submit" and uncertain and data.wallet.dollars==65,"Uncertain response lost the order")
+assert(phase=="Submit" and uncertain and data.wallet.dollars==65 and data.progression.reputation==1,"Confirmed door with lost acknowledgement must award reputation once")
 cancel(owner,secondToken)
 assert(phase=="Submit" and uncertain,"Abandonment closed an uncertain payout")
 uncertain=false;cancel(owner,secondToken)
-assert(phase=="Paid" and calls==1 and data.doorsRepaired==1 and data.wallet.dollars==65,"Abandonment changed confirmed payment")
+assert(phase=="Paid" and calls==1 and data.doorsRepaired==1 and data.wallet.dollars==65 and data.progression.reputation==1,"Abandonment changed confirmed payment or reputation")
 assert(not model.RepairPlan and not model.RepairRound,"Paid reconciliation retained an active plan")
 cancel(owner,secondToken)
 assert(phase=="Paid" and not model.CancelToken and calls==1,"Replay reset a paid repair")
@@ -160,13 +160,13 @@ use("doorHinge");assert(phase=="Diagnose" and calls==2 and data.wallet.dollars==
 steps(latch);assert(phase=="Submit" and calls==2 and data.progression.xp==30)
 use("doorSubmit");uncertain=false;use("doorSubmit")
 local restored=Profile.copy(data)
-assert(calls==3 and restored.doorsRepaired==3 and restored.wallet.dollars==230 and restored.progression.xp==55 and restored.progression.paintingXP==0,"Dual repair lost or duplicated its payment")
+assert(calls==3 and restored.doorsRepaired==3 and restored.wallet.dollars==230 and restored.progression.xp==55 and restored.progression.paintingXP==0 and restored.progression.reputation==3,"Dual repair lost or duplicated its payment")
 assert(model.OfferPay==85 and not model.Paired and model.Precision and shown.doorAccept.ObjectText=="doorNextOffer","Next precision offer quoted incorrectly")
 steps({"doorAccept","doorInspect","doorLatch","doorPlate"})
 use("doorFasten");assert(phase=="Align" and calls==3,"Bad precision setting passed")
 for _=2,Repair.generated(owner.UserId,4).target do use("doorAdjust") end
 steps({"doorFasten","doorOpen","doorClose","doorSubmit"});uncertain=false;use("doorSubmit")
-assert(calls==4 and data.wallet.dollars==315 and data.doorsRepaired==4,"Precision repair was not paid once")
+assert(calls==4 and data.wallet.dollars==315 and data.doorsRepaired==4 and data.progression.reputation==4,"Precision repair was not paid once")
 -- Cancel from every ordinary phase using the true next template, without financial changes.
 local nextWork=Repair.generated(owner.UserId,5)
 local nextOrder,nextSeed,nextPay=model.OrderId,model.Seed,model.OfferPay
@@ -190,7 +190,7 @@ for _,target in {"Inspect","Diagnose","Parts","Align","Open","Close","Submit"} d
  cancel(owner,token)
  assert(phase=="Offer" and not model.RepairPlan and not model.RepairRound and model.OrderId==nextOrder and model.Seed==nextSeed and model.OfferPay==nextPay)
  checkPlan()
- assert(calls==4 and data.wallet.dollars==315,"Voluntary reset changed a paid profile")
+ assert(calls==4 and data.wallet.dollars==315 and data.progression.reputation==4,"Voluntary reset changed a paid profile")
 end
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
