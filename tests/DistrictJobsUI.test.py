@@ -59,11 +59,12 @@ checks += "\nlocal EconomyConfig=Config\n" + rates + """
 moving.attrs.Rent=require("../src/server/Domain/MovingJob").rent;nook.attrs.OfferPay=Config.nookPay.dollars;moving.attrs.OfferPay=120;courier.attrs.OfferPay=45
 local player=Instance.new("Player");player.UserId=1;player.attrs.OnboardingStep="PLACE"
 local lang,ready,selected="en",true,{}\nlocal cancelled,cancelledKinds={},{}
+local actions={abandonDoor="Repair",abandonLamp="Lamp",abandonWorkshop="Workshop"}
+local districtCommand={FireServer=function(_,action,token)
+ table.insert(cancelled,token);table.insert(cancelledKinds,(assert(actions[action],"Unexpected district command: "..action)))
+end}
 local function t(k)return Strings.text(lang,k) end
-local render=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end,function(kind,token)
- if token==nil then token,kind=kind,"Repair" end
- table.insert(cancelled,token);table.insert(cancelledKinds,kind)
-end)
+local render=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end,__ABANDON_CALLBACK__)
 local open=jobs:FindFirstChild("District");local page=jobs:FindFirstChild("DistrictPage")
 local list=page:FindFirstChild("List");local function card(k)return list:FindFirstChild(k)end
 render();open.click();assert(not open.Visible and not page.Visible,"Directory opened before DONE")
@@ -284,6 +285,58 @@ lamp.attrs.CancelToken=nil;lamp.attrs.RouteAction=nil;lamp.attrs.Phase="Paid";re
 assert(not lampAbandon.Visible and not lampConfirm.Visible and keep.Text==t("abandonClose"))
 door.attrs.CancelToken=nil;door.attrs.Phase="Offer";render()
 assert(not keep.Visible and not confirm.Visible)
+local workAbandon,workKeep,workConfirm=card("WorkshopAbandon"),card("KeepWorkshop"),card("ConfirmWorkshop")
+assert(workAbandon and workKeep and workConfirm,"Active workshop has no explicit reset controls")
+assert(not workAbandon.Visible)
+bench.attrs.Phase="Active";bench.attrs.Step=4;bench.attrs.RouteAction="kitFit";bench.attrs.Quote=75
+render();assert(not workAbandon.Visible,"Workshop reset available without attempt token")
+bench.attrs.CancelToken="work-one"
+door.attrs.Phase="Inspect";door.attrs.CancelToken="door-active"
+lamp.attrs.Phase="Replace";lamp.attrs.RouteAction="lampSelectModule";lamp.attrs.CancelToken="lamp-active"
+render()
+assert(workAbandon.Visible and abandon.Visible and lampAbandon.Visible)
+assert(workAbandon.Position.Y==card("Workshop").Position.Y+74 and workAbandon.SelectionOrder==card("Workshop").SelectionOrder+1)
+local alreadyWork=#cancelled
+for _,locale in {"en","ru"} do
+ lang=locale;render();workAbandon.click()
+ assert(workConfirm.Visible and workAbandon.Text==t("districtWorkshopAbandonWarning") and #cancelled==alreadyWork)
+ workKeep.click();assert(not workConfirm.Visible and #cancelled==alreadyWork)
+end
+workAbandon.click();bench.attrs.CancelToken="work-two";workConfirm.click();render()
+assert(#cancelled==alreadyWork and not workConfirm.Visible)
+now=50;workAbandon.click();workConfirm.click();workConfirm.click()
+assert(#cancelled==alreadyWork+1 and cancelled[#cancelled]=="work-two" and cancelledKinds[#cancelled]=="Workshop")
+assert(workAbandon.Text==t("districtWorkshopAbandonPending") and not workConfirm.Active)
+abandon.click();confirm.click();lampAbandon.click();lampConfirm.click()
+assert(#cancelled==alreadyWork+3 and cancelledKinds[#cancelled-1]=="Repair" and cancelledKinds[#cancelled]=="Lamp")
+assert(workAbandon.Text==t("districtWorkshopAbandonPending") and not workConfirm.Active)
+workKeep.click();open.click();workConfirm.click()
+assert(#cancelled==alreadyWork+3 and workKeep.Text==t("abandonClose") and not workConfirm.Active)
+-- A specialized kit may be replaced during replication. Absence or partial model isn't acknowledgement.
+bench.Parent=nil;render()
+assert(workAbandon.Visible and not workConfirm.Active and workKeep.Text==t("abandonClose"))
+bench.Parent=room;bench.attrs.Phase=nil;bench.attrs.CancelToken=nil;render()
+assert(workAbandon.Visible and not workConfirm.Active and workKeep.Text==t("abandonClose"))
+bench.attrs.Phase="Active";bench.attrs.CancelToken="work-two";bench.attrs.Step=nil;render()
+assert(workAbandon.Visible and not workConfirm.Active and workKeep.Text==t("abandonClose"))
+bench.attrs.Step=5
+ready=false;render();workConfirm.click()
+ready=true;render();open.click()
+now=51.99;workConfirm.click();render();assert(#cancelled==alreadyWork+3 and not workConfirm.Active)
+now=52;render();assert(workConfirm.Active and workConfirm.Text==t("abandonRetry"))
+workConfirm.click();workConfirm.click()
+assert(#cancelled==alreadyWork+4 and cancelled[#cancelled]=="work-two" and cancelledKinds[#cancelled]=="Workshop")
+bench.attrs.Phase="Offer";bench.attrs.CancelToken=nil;bench.attrs.Step=0;bench.attrs.RouteAction=nil;bench.attrs.Quote=nil;render()
+assert(not workAbandon.Visible and not workConfirm.Visible and keep.Visible and lampKeep.Visible,
+ "Workshop reset changed other active kinds")
+bench.attrs.Phase="Active";bench.attrs.Step=16;bench.attrs.RouteAction="kitHandover";bench.attrs.Quote=75;bench.attrs.CancelToken="work-three"
+render();workAbandon.click();workConfirm.click()
+assert(cancelled[#cancelled]=="work-three","New workshop attempt inherited old pending state")
+bench.attrs.Phase="Paid";bench.attrs.Step=17;bench.attrs.RouteAction=nil;bench.attrs.Quote=nil;bench.attrs.CancelToken=nil
+render();assert(not workAbandon.Visible and not workConfirm.Visible)
+bench.attrs.Phase="Offer";bench.attrs.Step=0
+door.attrs.Phase="Offer";door.attrs.CancelToken=nil;lamp.attrs.Phase="Offer";lamp.attrs.CancelToken=nil;lamp.attrs.RouteAction=nil
+render()
 bench.attrs.CommissionKit="shelf";bench.attrs.CommissionQuote=88
 door.attrs.Paired=false;door.attrs.Precision=true;door.attrs.OfferPay=85;door.attrs.Phase="Offer"
 moving.attrs.RouteStage="Offer";moving.attrs.StrapsRequired=true;moving.attrs.OfferPay=145;moving.attrs.Tall=false
@@ -317,6 +370,11 @@ ready=false;card("Workshop").click();render();assert(not page.Visible and #selec
 ready=true;render();open.click();page:FindFirstChild("Back").click();card("Workshop").click();assert(#selected==count)
 open.click();jobs.Visible=false;jobs.changed();assert(not page.Visible)
 """
+# Execute the actual client command mapper too; tests must not hide a wrong remote action.
+job_client = (root / "src/client/JobController.luau").read_text()
+callback_start = job_client.index("function(kind:", job_client.index('require("./DistrictJobsController").start('))
+callback_end = job_client.index("\n\t\tend\n\t)", callback_start) + len("\n\t\tend")
+checks = checks.replace("__ABANDON_CALLBACK__", job_client[callback_start:callback_end])
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
     script.write(fixture + sites + "\n" + ui + "\n" + checks)
     script.flush()

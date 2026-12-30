@@ -288,9 +288,12 @@ function Controller.start(
 				and not (abandon and abandon.pending())
 		end,
 		homeAction,
-		function(kind: "Repair" | "Lamp", token: string)
+		function(kind: "Repair" | "Lamp" | "Workshop", token: string)
 			districtCommand:FireServer(
-				if kind == "Lamp" then "abandonLamp" else "abandonDoor",
+				if kind == "Lamp"
+					then "abandonLamp"
+					elseif kind == "Workshop" then "abandonWorkshop"
+					else "abandonDoor",
 				token
 			)
 		end

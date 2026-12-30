@@ -1,5 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local Http = game:GetService("HttpService")
 local Profiles = require("./ProfileService")
 local Economy = require("./Domain/Economy")
 local Config = require("./Domain/EconomyConfig")
@@ -9,6 +11,9 @@ local Bench = require("./StoolBench")
 local Plans = require("./Domain/DistrictPlan")
 local Service = {}
 function Service.start(profiles: Profiles.API): ()
+	local remote = RS:WaitForChild("DistrictJobCommand")
+	assert(remote:IsA("RemoteEvent"), "District job command missing")
+	local abandon: { [Player]: (string) -> () } = {}
 	local function attach(owner: Player): ()
 		local home, profile = profiles.home(owner), profiles.read(owner)
 		if
@@ -26,6 +31,7 @@ function Service.start(profiles: Profiles.API): ()
 		local view = Bench.create(desk)
 		local work: Assembly.State = { step = 0, mistakes = 0 }
 		local sequence, generation = 0, 0
+		local attempt: string? = nil
 		local commissioned = false
 		local busy = false
 		local prompts: { ProximityPrompt } = {}
@@ -83,6 +89,11 @@ function Service.start(profiles: Profiles.API): ()
 			view.model:SetAttribute("Kit", current)
 			local action, wrong = Assembly.action(work.step, work.kit)
 			local offer = action == "kitAccept"
+			view.model:SetAttribute(
+				"Phase",
+				if offer then (if work.step == 0 then "Offer" else "Paid") else "Active"
+			)
+			view.model:SetAttribute("CancelToken", if offer then nil else attempt)
 			local featured: Assembly.Kit?, order = nil, 0
 			if offer and currentProfile then
 				featured, order = Economy.assemblyCommission(currentProfile)
@@ -228,20 +239,29 @@ function Service.start(profiles: Profiles.API): ()
 					end
 					if work.step == check + 1 then
 						local character = actor.Character
+						local submitting = attempt
+						local order = sequence
+						if not submitting then
+							return
+						end
 						busy = true
 						local kit = work.kit or "stool"
-						if Economy.assemblyCount(p, kit) < sequence then
+						if Economy.assemblyCount(p, kit) < order then
 							profiles.change(actor, function(candidate)
 								return Economy.deliverAssembly(
 									candidate,
 									kit,
-									sequence,
+									order,
 									work.mistakes,
 									os.time(),
 									commissioned
 								)
 							end, function()
-								return actor.Character == character and near(actor)
+								return attempt == submitting
+									and generation == epoch
+									and work.step == check + 1
+									and actor.Character == character
+									and near(actor)
 							end)
 						end
 						busy = false
@@ -249,11 +269,11 @@ function Service.start(profiles: Profiles.API): ()
 						if view.model.Parent ~= home.model then
 							return
 						end
-						if not confirmed or Economy.assemblyCount(confirmed, kit) ~= sequence then
+						if not confirmed or Economy.assemblyCount(confirmed, kit) ~= order then
 							draw("kitRetry")
 							return
 						end
-						work.step = check + 2
+						work.step, attempt = check + 2, nil
 					else
 						if
 							special
@@ -274,6 +294,7 @@ function Service.start(profiles: Profiles.API): ()
 						end
 						if offer then
 							commissioned = special
+							attempt = Http:GenerateGUID(false)
 							local kit = work.kit or "stool"
 							sequence = Economy.assemblyCount(p, kit) + 1
 							if chosen ~= current then
@@ -297,8 +318,62 @@ function Service.start(profiles: Profiles.API): ()
 				prompt.Parent = aim
 			end
 		end
+		abandon[owner] = function(token)
+			local kit = work.kit or "stool"
+			local check = Assembly.checkStep(work.kit)
+			if
+				busy
+				or attempt == nil
+				or token ~= attempt
+				or work.step < 1
+				or work.step > check + 1
+				or owner.Parent ~= Players
+				or profiles.home(owner) ~= home
+				or view.model.Parent ~= home.model
+				or home.model:FindFirstChild("Desk") ~= desk
+				or owner:GetAttribute("ProfileStatus") ~= "Ready"
+			then
+				return
+			end
+			local character = owner.Character
+			local hum = if character and character:IsDescendantOf(workspace)
+				then character:FindFirstChildOfClass("Humanoid")
+				else nil
+			local saved = profiles.read(owner)
+			if not hum or hum.Health <= 0 or not saved or not saved.onboarding.completed then
+				return
+			end
+			local paid = Economy.assemblyCount(saved, kit)
+			if paid >= sequence then
+				-- A confirmed handover is never discarded, even if its reply was lost.
+				work.step, attempt = check + 2, nil
+			elseif paid == sequence - 1 then
+				-- Only the current unpacked kit is transient. A qualified press and the
+				-- featured commission are derived from the unchanged, confirmed profile.
+				attempt = nil
+				work = { step = 0, mistakes = 0 }
+				commissioned = false
+				if kit ~= "stool" then
+					generation += 1
+					view.model:Destroy()
+					view = Bench.create(desk)
+				end
+			else
+				return
+			end
+			draw(nil)
+		end
 		draw(nil)
 	end
+	remote.OnServerEvent:Connect(function(owner: Player, action: unknown, token: unknown)
+		local handler = abandon[owner]
+		if handler and action == "abandonWorkshop" and type(token) == "string" and #token <= 36 then
+			handler(token)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(owner: Player)
+		abandon[owner] = nil
+	end)
 	profiles.changed:Connect(attach)
 	for _, player in Players:GetPlayers() do
 		attach(player)

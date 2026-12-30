@@ -14,6 +14,11 @@ local Config=require("../src/server/Domain/EconomyConfig")
 local Rules=require("../src/server/Domain/RoomRules")
 local Plans=require("../src/server/Domain/DistrictPlan")
 local now=0
+local tokens=0
+local Http={GenerateGUID=function(_,braces)assert(not braces);tokens+=1;return "attempt-"..tokens end}
+local remoteHandler, removeHandler
+local remote={IsA=function(_,kind)return kind=="RemoteEvent" end,OnServerEvent={Connect=function(_,cb)remoteHandler=cb end}}
+local RS={WaitForChild=function(_,name)assert(name=="DistrictJobCommand");return remote end}
 local os={clock=function() return now end,time=function()return 100 end}
 local mt={}
 local function point(x,y,z)
@@ -36,14 +41,21 @@ local Instance={new=function()
 end}
 local desk={Position=point(10,3,-8),IsA=function()return true end}
 local model
-local room={FindFirstChild=function(_,n)return if n=="Desk" then desk else model end}
+local room={FindFirstChild=function(_,n)return if n=="Desk" then desk elseif n=="StoolBench" and model and model.Parent then model else nil end}
 local home={origin=point(0,0,0),model=room}
-local Bench={create=function()model={Parent=room,Destroy=function(self)self.Parent=nil end,SetAttribute=function(self,k,v)self[k]=v end,FindFirstChild=function(_,key)return if key=="HexKey" then {} else nil end};return{model=model,draw=function(_,_,_,firstJoint)model.FirstJoint=firstJoint;return{}end}end}
+local workpoints=0
+local Bench={create=function(_,kit)
+ local made={Parent=room,ViewKit=kit or "stool",SetAttribute=function(self,k,v)self[k]=v end,FindFirstChild=function(_,key)return if key=="HexKey" then {} else nil end}
+ workpoints+=1
+ function made:Destroy()self.Parent=nil;self.Destroyed=true;workpoints-=1 end
+ model=made
+ return {model=made,draw=function(step,hasPress,pressed,firstJoint)assert(not made.Destroyed);made.FirstJoint=firstJoint;made.Press=hasPress;made.Pressed=pressed;made.DrawStep=step;return{}end}
+end}
 local root={Position=point(8,3,-6),IsA=function()return true end}
 local hum={Health=100}
 local char={IsDescendantOf=function()return true end,FindFirstChild=function()return root end,FindFirstChildOfClass=function()return hum end}
 local actor={UserId=5,Character=char}
-local Players={GetPlayers=function()return{actor}end}
+local Players={GetPlayers=function()return{actor}end,PlayerRemoving={Connect=function(_,cb)removeHandler=cb end}}
 actor.Parent=Players
 local status="Ready"
 function actor:GetAttribute()return status end
@@ -54,9 +66,12 @@ local available=true
 local attachment
 local calls=0
 local loseReply=false
-local profiles={changed={Connect=function(_,cb)attachment=cb end},home=function()return home end,
+local duringSave=nil
+local homeAvailable=true
+local profiles={changed={Connect=function(_,cb)attachment=cb end},home=function()return if homeAvailable then home else nil end,
  read=function()return if available then data else nil end,change=function(_,mutate,guard)
  calls+=1
+ if duringSave then duringSave() end
  assert(guard() and mutate(data),"Payout failed authorized commit guard")
  if loseReply then available=false;return false,"Uncertain" end
  return true
@@ -75,6 +90,18 @@ blocked=true;use("kitAccept");blocked=false
 root.Position=point(0,3,8);use("kitAccept");root.Position=point(8,3,-6)
 status="Saving";use("kitAccept");status="Ready"
 assert(model.Step==0 and calls==0,"Unavailable or unreachable bench accepted work")
+-- New players can cancel before their first leg fit and see the same teaching cues again.
+assert(remoteHandler and removeHandler,"No ordinary workshop abandon command")
+use("kitAccept");use("kitUnpack");use("kitPlan");use("kitLeg")
+local starterToken=assert(model.CancelToken,"First-time assembly has no attempt token")
+local starterFit=shown.kitFit;starterFit.begin(actor)
+assert(model.FirstJoint and not model.Press and not shown.kitPress)
+remoteHandler(actor,"abandonWorkshop",starterToken)
+assert(model.Step==0 and model.Phase=="Offer" and model.CancelToken==nil and not model.FirstJoint
+ and not model.Press and not model.CommissionKit and Economy.assemblyCount(data,"stool")==0 and calls==0)
+-- The held prompt was invalidated, even though its trigger is still queued.
+now+=1;starterFit.trigger(actor)
+assert(model.Step==0)
 use("kitAccept");now+=1;old.trigger(actor)
 assert(model.Step==1,"Stale prompt advanced a new step")
 use("kitUnpack");shown.kitPlan.trigger(actor)
@@ -131,13 +158,148 @@ for leg=2,4 do use("kitLeg");use("kitPress") end
 assert(model.Step==15 and not shown.kitPress and not shown.kitHandover and data.wallet.dollars==185)
 use("kitCheck");loseReply=false;use("kitHandover");assert(data.wallet.dollars==260 and data.stoolsBuilt==2)
 
+-- A complete snapshot must survive a voluntary reset, including paid commission
+-- sequences, XP, earlier home items, and receipts, not only wallet balance.
+local function clone(value)
+ if type(value)~="table" then return value end
+ local copy={}
+ for k,v in value do copy[k]=clone(v) end
+ return copy
+end
+local function equal(a,b)
+ if type(a)~="table" or type(b)~="table" then return a==b end
+ for k,v in a do if not equal(v,b[k]) then return false end end
+ for k in b do if a[k]==nil then return false end end
+ return true
+end
+local actions={stool="kitAccept",shelf="shelfAccept",cabinet="cabinetAccept"}
+local function accept(kit)
+ use(actions[kit])
+ assert(model.Step==1 and model.Kit==kit and model.Phase=="Active")
+ local token=model.CancelToken
+ assert(type(token)=="string" and #token>0,"Every active kit must publish a new attempt token")
+ return token
+end
+local function abandon(token,who,action)
+ remoteHandler(who or actor,action or "abandonWorkshop",token)
+end
+local function progress(target)
+ while model.Step<target do use(Assembly.action(model.Step,model.Kit)) end
+end
+local function commissionOffer()
+ local featured,number=Economy.assemblyCommission(data)
+ return {CommissionKit=featured,CommissionQuote=Economy.assemblyDollars(featured,0,true),CommissionId="assembly:"..actor.UserId..":"..number,CommissionSeed=Plans.seed(actor.UserId,number)}
+end
+local function offerRestored(offer)
+ assert(model.Step==0 and model.Phase=="Offer" and model.CancelToken==nil and model.Kit=="stool")
+ assert(model.ViewKit=="stool" and not model.FirstJoint and not model.Pressed and model.DrawStep==0 and model.Press,"Reset left an old kit, first-joint guide or press cycle")
+ assert(model.Quote==nil and model.RouteAction==nil and model.Mistakes==0 and workpoints==1,"Reset left transient quote, progress or work point")
+ for k,v in offer do assert(model[k]==v,"Cancellation changed commission metadata "..k) end
+ for _,key in actions do assert(shown[key] and shown[key].attrs.Owner==actor.UserId) end
+end
+local initial=clone(data)
+local initialCalls=calls
+local offer=commissionOffer()
+-- Explicitly ignore wrong-kind, foreign, malformed, missing-profile or dead-owner requests.
+local first=accept("stool")
+local modelBefore=model
+abandon(first,{});abandon(first,nil,"abandonLamp");abandon(first,nil,"abandonDoor")
+abandon(nil);abandon({});abandon(string.rep("x",37));abandon("stale")
+status="Saving";abandon(first);status="Ready"
+available=false;abandon(first);available=true
+hum.Health=0;abandon(first);hum.Health=100
+homeAvailable=false;abandon(first);homeAvailable=true
+actor.Parent=nil;abandon(first);actor.Parent=Players
+assert(model==modelBefore and model.Step==1 and model.CancelToken==first and calls==initialCalls)
+local paidStools=data.stoolsBuilt
+data.stoolsBuilt=nil;abandon(first);data.stoolsBuilt=paidStools
+assert(model.Step==1 and model.CancelToken==first,"Attempt reset against a stale paid sequence")
+-- A legitimate reset is allowed from the owner's directory away from the workbench.
+root.Position=point(0,3,8);abandon(first);root.Position=point(8,3,-6)
+offerRestored(offer)
+assert(equal(data,initial) and calls==initialCalls)
+-- All ordinary phases, including both quality checks, handover-ready and press.
+local seen={[first]=true}
+for _,kit in {"stool","shelf","cabinet"} do
+ for target=1,Assembly.checkStep(kit)+1 do
+  local token=accept(kit)
+  assert(not seen[token],"Reaccepted unpaid sequence reused the old attempt")
+  seen[token]=true
+  progress(target)
+  local activeStep=model.Step
+  local key,wrong=Assembly.action(activeStep,kit)
+  if wrong then use(wrong);assert(model.Mistakes==1) end
+  local stale=shown[key];stale.begin(actor)
+  local previous=model
+  abandon(token)
+  if kit~="stool" then assert(previous.Destroyed and previous~=model,"Old specialized kit survived reset") end
+  offerRestored(offer)
+  abandon(token);now+=1;stale.trigger(actor)
+  assert(model.Step==0,"Queued prompt resurrected an abandoned order")
+  local replacement=accept(kit)
+  assert(not seen[replacement],"New attempt reused canceled token")
+  seen[replacement]=true
+  abandon(token);stale.trigger(actor);assert(model.Step==1,"Stale command affected replacement order")
+  abandon(replacement)
+  offerRestored(offer)
+  assert(equal(data,initial) and calls==initialCalls,"Cancellation touched a durable profile field")
+ end
+end
+for _,kit in {"stool","shelf","cabinet"} do
+ local token=accept(kit)
+ while not shown.kitPress do
+  use(Assembly.action(model.Step,kit))
+ end
+ use("kitPress")
+ assert(model.Press and model.Pressed,"Qualified press did not animate")
+ abandon(token);offerRestored(offer)
+ assert(equal(data,initial) and calls==initialCalls)
+end
+-- Select and restart the exact featured commission, retaining the net clean quote.
+local featured=offer.CommissionKit
+local token=accept(featured)
+assert(model.Quote==offer.CommissionQuote)
+progress(3);abandon(token);offerRestored(offer)
+local retry=accept(featured)
+assert(retry~=token and model.Quote==offer.CommissionQuote)
+progress(Assembly.checkStep(featured)+1)
+-- While the real save callback is in flight, reject even a forged Ready-state cancellation.
+duringSave=function()abandon(retry);assert(model.CancelToken==retry and model.Phase=="Active") end
+loseReply=true
+local handover=shown[Assembly.action(model.Step,featured)]
+use(Assembly.action(model.Step,featured))
+duringSave=nil
+assert(not available and model.CancelToken==retry and model.Phase=="Active")
+abandon(retry)
+assert(model.CancelToken==retry,"Reset an uncertain settlement")
+available=true
+local paid=clone(data)
+assert(data.wallet.dollars==initial.wallet.dollars+offer.CommissionQuote and calls==initialCalls+1)
+abandon(retry)
+assert(model.Phase=="Paid" and model.Step==Assembly.checkStep(featured)+2 and model.CancelToken==nil,
+ "Confirmed payment was treated as abandonment after reply loss")
+assert(equal(data,paid) and calls==initialCalls+1)
+now+=1;handover.trigger(actor);abandon(retry)
+assert(equal(data,paid) and calls==initialCalls+1,"Old handover/cancel duplicated a reward")
+-- A fresh normal completion likewise cannot be cancelled by any previous token.
+loseReply=false
+local next=accept("stool")
+local nextQuote=model.Quote
+progress(16);use("kitHandover")
+assert(model.Phase=="Paid" and model.CancelToken==nil and data.wallet.dollars==paid.wallet.dollars+nextQuote)
+local final=clone(data)
+abandon(next);abandon(retry);assert(equal(data,final) and calls==initialCalls+2)
+local last=accept("shelf")
+removeHandler(actor);abandon(last)
+assert(model.Step==1 and model.CancelToken==last,"Disconnected owner retained a callable command")
+
 
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as f:
     f.write(fixture + body + checks)
     f.flush()
     subprocess.run([str(root / ".tools/bin/luau"), f.name], check=True)
-print("PASS stool workbench: owner, living character, visibility, ordered actions, stale prompts and uncertain payment")
+print("PASS stool workbench: all three kits, owner/hold, all active phases, abandonment, press/commission and uncertain payment")
 
 
 # Run the real model projection, with minimal stand-ins for Instance and transforms.
@@ -157,10 +319,17 @@ frameMeta.__mul=frame
 local CFrame={new=frame,Angles=frame}
 local Color3={fromRGB=function(...)return {...}end}
 local Enum={Material={},SurfaceType={},HighlightDepthMode={Occluded="Occluded"}}
-local highlights={}
+local highlights,attachments,parts={}, {}, {}
 local Instance={new=function(kind)
- local item={Destroying={Once=function()end},Destroy=function(self) self.destroyed=true end}
- if kind=="Highlight" then table.insert(highlights,item) end
+ local item={}
+ item.Destroying={Once=function(_,cb)item.destroying=cb end}
+ function item:Destroy()
+  self.destroyed=true
+  if self.destroying then self.destroying() end
+ end
+ if kind=="Highlight" then table.insert(highlights,item)
+ elseif kind=="Attachment" then table.insert(attachments,item)
+ elseif kind=="Part" then table.insert(parts,item) end
  return item
 end}
 local function otherKit() return function()return Vector3.zero end end
@@ -189,6 +358,21 @@ for _,kit in {"shelf","cabinet"}do
  other.draw(3,false,false,true)
 end
 assert(#highlights==1,"Non-stool order allocated a stool outline")
+view.draw(3,true,false,true)
+local resetGuide=assert(highlights[2])
+view.draw(4,true,true,true)
+view.draw(0,true,false,false)
+assert(resetGuide.destroyed,"Abandon left the first-joint guide")
+for _,p in parts do
+ if p.Parent==view.model then
+  if p.Name=="KitBox" then assert(p.Transparency==0) end
+  if p.Name=="Blueprint" or p.Name=="Seat" or string.match(p.Name,"^Leg%d") then
+   assert(p.Transparency==1,"Reset left visible assembled parts")
+  end
+ end
+end
+view.model:Destroy()
+assert(attachments[1].destroyed,"Replaced view left its desk attachment alive")
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as f:
     f.write(visual_fixture + bench + visual_checks)
