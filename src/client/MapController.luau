@@ -243,8 +243,8 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 			hint.Text = t("ownWorkshopRouteWaiting")
 			return
 		end
-		local marker = view.target
-		if not marker then
+		local exitMarker = view.target
+		if not exitMarker then
 			invalidateWorkshop()
 			for _, line in lines do
 				line.Visible = false
@@ -253,7 +253,7 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 			return
 		end
 		local expected = base + Vector3.new(-1.9, 3.2, 11.15)
-		if not ((marker.Position - expected).Magnitude <= 0.1) then
+		if not ((exitMarker.Position - expected).Magnitude <= 0.1) then
 			invalidateWorkshop()
 			for _, line in lines do
 				line.Visible = false
@@ -261,7 +261,7 @@ function Controller.start(screen: ScreenGui, phone: Frame, language: () -> strin
 			hint.Text = t("ownWorkshopRouteWaiting")
 			return
 		end
-		local tx, ty = pixel(marker.Position)
+		local tx, ty = pixel(exitMarker.Position)
 		target.Position, target.Visible = UDim2.fromOffset(tx, ty), true
 		follow.Active, follow.AutoButtonColor, follow.BackgroundTransparency = true, true, 0
 	end

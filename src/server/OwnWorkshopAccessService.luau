@@ -598,18 +598,18 @@ function Service.start(profiles: ReadAPI, enabled: boolean, scope: Scope?): (() 
 		entry: Entry,
 		prompt: ProximityPrompt,
 		entering: boolean,
-		enabled: boolean
+		displayEnabled: boolean
 	)
 		local branch = if entering
 			then entry.facade
 			else if entry.view then entry.view.model else nil
 		local role = if entering then "Entry" else "Exit"
-		local stamp = Access.stamp(role, entry.owned.slot, entry.epoch, enabled)
+		local stamp = Access.stamp(role, entry.owned.slot, entry.epoch, displayEnabled)
 		prompt:SetAttribute("AccessStamp", stamp)
 		if branch then
 			branch:SetAttribute("AccessStamp", stamp)
 		end
-		prompt.Enabled = enabled
+		prompt.Enabled = displayEnabled
 	end
 	local function markReclaim(entry: Entry, retire: boolean)
 		entry.phase, entry.retire, entry.held = "Quarantine", entry.retire or retire, nil
