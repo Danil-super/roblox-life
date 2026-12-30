@@ -1,0 +1,51 @@
+--!strict
+local Types = require("./JobTypes")
+local Config = require("./PaintConfig")
+local Geometry = require("./PaintGeometry")
+local Plan = {}
+export type Stage = { key: string, wall: number? }
+function Plan.steps(raw: unknown): { Stage }?
+	if type(raw) ~= "table" then
+		return nil
+	end
+	local offer = raw :: Types.Offer
+	if
+		type(offer.id) ~= "string"
+		or type(offer.needsCleaning) ~= "boolean"
+		or type(offer.colorId) ~= "string"
+		or Config.palette[offer.colorId] == nil
+	then
+		return nil
+	end
+	local layout = Geometry.layout(offer.id)
+	if layout == nil then
+		return nil
+	end
+	local total = #layout
+	local secondary = offer.secondaryColorId
+	if
+		(total ~= 1 and total ~= 2)
+		or (total == 1 and secondary ~= nil)
+		or (total == 2 and (type(secondary) ~= "string" or Config.palette[secondary] == nil))
+	then
+		return nil
+	end
+	local rows: { Stage } = {
+		{ key = "offerPaintInspect" },
+		{ key = if offer.needsCleaning then "offerPaintClean" else "offerPaintProtect" },
+	}
+	if total == 2 then
+		for wall = 1, total do
+			table.insert(rows, { key = "offerPaintChooseWall", wall = wall })
+			table.insert(rows, { key = "offerPaintRollWall", wall = wall })
+			table.insert(rows, { key = "offerPaintCheckWall", wall = wall })
+		end
+	else
+		table.insert(rows, { key = "offerPaintChoose" })
+		table.insert(rows, { key = "offerPaintRoll" })
+		table.insert(rows, { key = "offerPaintCheck" })
+	end
+	table.insert(rows, { key = "offerPaintHandover" })
+	return rows
+end
+return table.freeze(Plan)
