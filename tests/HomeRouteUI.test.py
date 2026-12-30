@@ -113,7 +113,8 @@ local workAction
 local bench = {GetAttribute=function(_,k) return if k=="Step" then step else workAction end}
 local phase="Offer"
 local post={FindFirstChild=function(_,k)return if k=="Plate" then desk else nil end}
-local station={GetAttribute=function()return phase end,FindFirstChild=function(_,k)return if k=="Pickup" or k=="Recipient" then post elseif k=="CargoBike" then {FindFirstChild=function()return desk end} elseif k=="WorkPoint" then desk else nil end}
+local across=false
+local station={GetAttribute=function(_,k)return if k=="AcrossStreet" then across else phase end,FindFirstChild=function(_,k)return if k=="Pickup" or k=="Recipient" then post elseif k=="CargoBike" then {FindFirstChild=function()return desk end} elseif k=="WorkPoint" then desk else nil end}
 local room = {GetAttribute=function() return owner end,FindFirstChild=function(_,name)
  if name=="Courier" or name=="RepairDoor" then return station end
  return if name=="Desk" then desk elseif name=="StoolBench" then bench else nil end}
@@ -153,5 +154,9 @@ for _,kind in {"Courier","Repair"} do
  end
  updateWorkshop(s);assert(not routeTarget and not workshopGoal)
 end
+routeTarget,phase="Courier","Ride";across=nil
+updateWorkshop(s);assert(not workshopGoal and not routeTarget,"A partially replicated destination must not direct to the near post")
+across=false;routeTarget="Courier";updateWorkshop(s)
+assert(workshopGoal and workshopGoal.kind=="Courier" and not workshopGoal.near,"Known destination did not restore the normal route")
 routeTarget="Shop";updateWorkshop(s);assert(routeTarget=="Shop" and not workshopGoal)
 ''')

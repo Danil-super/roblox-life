@@ -165,7 +165,21 @@ function Service.start(profiles: Profiles.API)
 		end, updateMount)
 		home.model:SetAttribute("PersonalRideReady", true)
 		local respawn = owner.CharacterAdded:Connect(function()
-			seat.CFrame = start
+			-- Like the compact van, a private ride leased to a delivery stays
+			-- where it was parked. Recalling it would silently move the loaded
+			-- rack away from the server-verified recipient/docking state.
+			if
+				owner.Parent == Players
+				and profiles.home(owner) == home
+				and seat.Parent == model
+				and model.Parent == folder
+				and folder.Parent == home.model
+				and seat:GetAttribute("CourierOwner") == owner.UserId
+				and not seat.Occupant
+				and not seat:FindFirstChild("ParcelTravel")
+			then
+				seat.CFrame = start
+			end
 		end)
 		folder.Destroying:Once(function()
 			respawn:Disconnect()

@@ -10,6 +10,7 @@ ui = ui[ui.index("local District ="):ui.rindex("\nreturn District")]
 fixture = """
 local Strings=require("../src/shared/Strings")
 local AssemblyPlan=require("../src/shared/AssemblyWorkPlan")
+local RoutePlan=require("../src/shared/RouteWorkPlan")
 local Config=require("../src/server/Domain/EconomyConfig")
 local nodes={}
 local Instance={new=function(kind)
@@ -441,6 +442,7 @@ for _,locale in {"en","ru"} do
  assert(card("Moving").Text:find("$145",1,true) and card("Moving").Text:find(t("moveStrapsOrder"),1,true))
 end
 local workshopPlan=assert(card("WorkshopPlan"),"Jobs has no visible workshop plan")
+assert(card("CourierPlan") and card("MovingPlan"),"Jobs has no passive logistics plans")
 assert(not workshopPlan.Visible,"Plan visible for an unaccepted offer")
 local function planChild(key)return assert(workshopPlan:FindFirstChild(key),key) end
 local function planState(kit,step,token,errors,quote)
@@ -542,6 +544,150 @@ door.attrs.Phase="Offer";door.attrs.CancelToken=nil
 lamp.attrs.Phase="Offer";lamp.attrs.RouteAction=nil;lamp.attrs.CancelToken=nil
 courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";courier.attrs.CancelToken=nil
 moving.attrs.Phase="Offer";moving.attrs.RouteStage="Offer";moving.attrs.CancelToken=nil
+render()
+local courierPlan=assert(card("CourierPlan"),"Missing passive courier frame")
+local movingPlan=assert(card("MovingPlan"),"Missing passive moving frame")
+assert(not courierPlan.Visible and not movingPlan.Visible,"Offer must not display an old route plan")
+local function routeState(f,kind,token,phase,stage,flags,own)
+ f.attrs.CancelToken=token;f.attrs.Phase=phase;f.attrs.RouteStage=stage
+ f.attrs.Address=if kind=="Courier" then 104 else 201
+ f.attrs.OfferPay=if kind=="Courier" then 45 else 120
+ if kind=="Courier" then
+  f.attrs.SortRequired=flags[1];f.attrs.Fragile=flags[2];f.attrs.AcrossStreet=false
+ else
+  f.attrs.Tall=flags[1];f.attrs.StrapsRequired=flags[2];f.attrs.Rent=if own then 0 else 30
+  f.attrs.Template=if flags[1] then "move-wardrobe-v1" elseif flags[2] then "move-secured-v1" else "move-cabinet-v1"
+ end
+ f.attrs.RoutePlan=assert(RoutePlan.encode({
+  token=token,kind=kind,phase=phase,stage=stage,address=f.attrs.Address,quote=f.attrs.OfferPay,
+  rent=f.attrs.Rent,across=f.attrs.AcrossStreet,sortRequired=f.attrs.SortRequired,fragile=f.attrs.Fragile,
+  tall=f.attrs.Tall,strapsRequired=f.attrs.StrapsRequired,template=f.attrs.Template,
+ }),"Fixture route snapshot invalid")
+ render()
+end
+local function checkPlan(block,kind,expected,count,current)
+ assert(block.Visible and not block.Active and not block.Selectable and not block.click,"Route plan is unavailable or interactive")
+ assert(block.Position.Y==card(kind).Position.Y+74,kind.." plan not attached to its card")
+ local title=assert(block:FindFirstChild("Title"),"Missing plan title")
+ assert(title.Text==t("workPlanTitle").." · "..string.format(t("workPlanStep"),current,count),"Wrong current step title")
+ local bottom=title.Position.Y+title.Size.Y
+ for i=1,7 do
+  local row=assert(block:FindFirstChild("Step"..i),"Missing fixed plan row")
+  assert(not row.Active and not row.Selectable and not row.click and row.Visible==(i<=count),"Row became interactive or was mis-sized")
+  if i<=count then
+   assert(row.Position.Y>=bottom,"Route rows overlap")
+   bottom=row.Position.Y+row.Size.Y
+   local status=if i<current then "Done" elseif i==current then "Current" else "Next"
+   assert(row.Text:find(t("workPlan"..status),1,true)==1,"Wrong route milestone status")
+   if i==current then assert(row.Text==t("workPlanCurrent").." · "..t(expected),"Wrong translated current route action") end
+  end
+ end
+ assert(bottom<=block.Size.Y,"Plan clipped visible rows")
+ local cancel=card(kind.."Abandon")
+ assert(cancel.Position.Y==block.Position.Y+block.Size.Y+6 and cancel.SelectionOrder==card(kind).SelectionOrder+1,"Route plan overlaps cancellation or steals gamepad order")
+ assert(cancel.Size.Y>=44 and list.CanvasSize.Y>=cancel.Position.Y+44,"Plan broke cancellation target/scroll extent")
+end
+local originalSelected,originalCancelled=#selected,#cancelled
+local originalNodes=#nodes
+for _,locale in {"en","ru"} do
+ lang=locale
+ for _,case in {
+  {"Sort","Sort",{true,false},"courierPlanSortLift",5,1},
+  {"Carry","Carry",{true,false},"courierStrap",5,2},
+  {"Pickup","Pickup",{true,false},"courierPlanSortLift",5,1},
+  {"Sort","Sort",{true,true},"courierSort",7,1},
+  {"Pack","Pack",{true,true},"courierPack",7,2},
+  {"Pickup","Pickup",{true,true},"courierPickup",7,3},
+  {"Carry","OwnCarry",{true,true},"courierStrap",7,4},
+  {"Loaded","OwnMount",{true,true},"courierPedal",7,5},
+  {"Loaded","Ride",{true,true},"courierPedal",7,5},
+  {"Loaded","Unload",{true,true},"courierUnload",7,6},
+  {"Handover","Handover",{true,true},"courierSubmit",7,7},
+ } do
+  routeState(courier,"Courier","plan-post",case[1],case[2],case[3],false)
+  checkPlan(courierPlan,"Courier",case[4],case[5],case[6])
+ end
+ for _,case in {
+  {"Rent","Rent",{false,false},false,"moveSelect",6,1},
+  {"Pickup","Pickup",{false,false},false,"movePickup",6,2},
+  {"Carry","Carry",{false,false},false,"moveLoad",6,3},
+  {"Loaded","Ride",{false,false},false,"moveRide",6,4},
+  {"Loaded","Unload",{false,false},false,"moveUnload",6,5},
+  {"Handover","Handover",{false,false},false,"moveSubmit",6,6},
+  {"Carry","Tilt",{true,false},false,"moveTilt",7,3},
+  {"Carry","Carry",{true,false},false,"moveLoad",7,4},
+  {"Carry","Carry",{false,true},false,"moveLoad",7,3},
+  {"Secure","Secure",{false,true},false,"moveSecure",7,4},
+  {"Loaded","Mount",{false,true},false,"moveRide",7,5},
+  {"Loaded","Unload",{false,true},false,"moveUnload",7,6},
+  {"Handover","Handover",{false,true},false,"moveSubmit",7,7},
+ } do
+  routeState(moving,"Moving","plan-van",case[1],case[2],case[3],case[4])
+  checkPlan(movingPlan,"Moving",case[5],case[6],case[7])
+ end
+end
+assert(#nodes==originalNodes and #selected==originalSelected and #cancelled==originalCancelled,
+ "Plan rendering created nodes or sent an interaction")
+-- Personal Moving directions remain valid only when the actual garage asset exists.
+local garage=child(room,"Folder","PersonalGarage")
+local ownVan=child(garage,"Model","CompactVan")
+local ownBay=child(ownVan,"BasePart","Bay");local ownDriver=child(ownVan,"BasePart","Driver")
+for _,case in {{"Carry","OwnTilt","moveTilt",3},{"Carry","OwnCarry","moveLoad",4},{"Loaded","OwnMount","moveRide",5}} do
+ routeState(moving,"Moving","own-plan",case[1],case[2],{true,false},true)
+ checkPlan(movingPlan,"Moving",case[3],7,case[4])
+end
+ownDriver.Parent=nil;render();assert(not movingPlan.Visible and not card("Moving").Active,"Unavailable personal driver showed a plan/route")
+ownDriver.Parent=ownVan;render();assert(movingPlan.Visible,"Personal driver recovery hid valid plan")
+-- All three active plans can coexist with cancellation and sort controls.
+planState("stool",6,"work-shared",0,75)
+routeState(courier,"Courier","post-shared","Loaded","Ride",{false,false},false)
+routeState(moving,"Moving","move-shared","Handover","Handover",{true,false},true)
+sort.click();assert(workshopPlan.Visible and courierPlan.Visible and movingPlan.Visible,"Sorting lost one active plan")
+sort.click();assert(courierPlan.Position.Y==card("Courier").Position.Y+74 and movingPlan.Position.Y==card("Moving").Position.Y+74,"Sort detached plans")
+local previousPlan=courier.attrs.RoutePlan
+local currentScroll2={Y=83};list.CanvasPosition=currentScroll2
+courier.attrs.AcrossStreet=nil;render()
+assert(not courierPlan.Visible and not card("Courier").Active and Sites.station(room,"Courier")==nil,"Missing across flag yielded wrong near recipient or plan")
+courier.attrs.AcrossStreet=false;render();assert(courierPlan.Visible,"Correct public destination did not restore plan")
+courier.attrs.AcrossStreet=true;render();assert(not courierPlan.Visible,"Mixed destination snapshot showed old route plan")
+courier.attrs.AcrossStreet=false;render()
+courier.attrs.RouteStage="Unload";render();assert(not courierPlan.Visible,"Mixed route-stage advanced plan")
+courier.attrs.RouteStage="Ride";courier.attrs.OfferPay=nil;render();assert(not courierPlan.Visible,"Partial quote showed a plan")
+courier.attrs.OfferPay=45;render();assert(courierPlan.Visible and list.CanvasPosition==currentScroll2,"Restored plan reset scroll")
+courier.attrs.CancelToken="new-post";courier.attrs.RoutePlan=previousPlan;render()
+assert(not courierPlan.Visible,"Old attempt snapshot leaked into new one")
+routeState(courier,"Courier","post-shared","Loaded","Ride",{false,false},false)
+room.attrs.OwnerUserId=9;render();assert(not courierPlan.Visible and not movingPlan.Visible and not workshopPlan.Visible,"Foreign room leaked route plans")
+room.attrs.OwnerUserId=1;render()
+-- Keep pending identities independent of both valid and absent snapshots.
+door.attrs.Phase="Inspect";door.attrs.CancelToken="shared-door"
+lamp.attrs.Phase="Inspect";lamp.attrs.RouteAction="lampInspect";lamp.attrs.CancelToken="shared-lamp"
+render()
+local beforePending=#cancelled
+now=120
+abandon.click();confirm.click();lampAbandon.click();lampConfirm.click();workAbandon.click();workConfirm.click()
+courierAbandon.click();courierConfirm.click();movingAbandon.click();movingConfirm.click()
+assert(#cancelled==beforePending+5 and courierPlan.Visible and movingPlan.Visible,"Plan changed the five independent confirmations")
+moving.attrs.RoutePlan=nil;render()
+assert(not movingPlan.Visible and movingKeep.Text==t("abandonClose") and not movingConfirm.Active,"Absent plan revoked pending request")
+movingKeep.click();assert(not page.Visible and not courierPlan.Visible and not movingPlan.Visible,"Pending Close left plan on hidden list")
+open.click();movingConfirm.click()
+assert(#cancelled==beforePending+5 and courierPlan.Visible and movingKeep.Text==t("abandonClose"),"Plan bypassed retry cooldown")
+routeState(moving,"Moving","move-shared","Handover","Handover",{true,false},true)
+for _,control in {keep,lampKeep,workKeep,courierKeep,movingKeep} do assert(control.Text==t("abandonClose"),"Another pending state was cleared") end
+jobs.Visible=false;jobs.changed();assert(not courierPlan.Visible and not movingPlan.Visible,"Phone close left logistics plans visible")
+jobs.Visible=true;render();open.click();assert(courierPlan.Visible and movingPlan.Visible,"Reopening coherent active plans lost state")
+ready=false;render();assert(not page.Visible and not movingPlan.Visible and not courierPlan.Visible,"Profile Saving left route plans active")
+ready=true;render();open.click()
+page:FindFirstChild("Back").click();assert(not courierPlan.Visible and not movingPlan.Visible,"Back left passive plans visible")
+open.click()
+courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";courier.attrs.CancelToken=nil;render()
+assert(not courierPlan.Visible and not courierAbandon.Visible and movingPlan.Visible,"Cancelled route showed old plan")
+moving.attrs.Phase="Paid";moving.attrs.RouteStage="Paid";moving.attrs.CancelToken=nil;render()
+assert(not movingPlan.Visible and not movingAbandon.Visible,"Paid/next offer showed old plan")
+courier.attrs.RoutePlan=nil;moving.attrs.RoutePlan=nil;moving.attrs.Phase="Offer";moving.attrs.RouteStage="Offer"
+door.attrs.Phase="Offer";door.attrs.CancelToken=nil;lamp.attrs.Phase="Offer";lamp.attrs.RouteAction=nil;lamp.attrs.CancelToken=nil
+bench.attrs.Phase="Offer";bench.attrs.Step=0;bench.attrs.CancelToken=nil;bench.attrs.Quote=nil;bench.attrs.RouteAction=nil;bench.attrs.AssemblyPlan=nil
 render()
 local studio=child(room,"Folder","Atelier")
 local sign=child(studio,"BasePart","Brief")

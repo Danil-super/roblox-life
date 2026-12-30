@@ -137,9 +137,18 @@ function Sites.station(room: Instance, kind: string): (BasePart?, (number | stri
 					)
 					else depot
 				local groupName = if info then info.group else "Pickup"
+				local destination = depot:GetAttribute("AcrossStreet")
+				-- During replication nil does not mean the nearer recipient.
+				if
+					kind == "Courier"
+					and groupName == "Recipient"
+					and type(destination) ~= "boolean"
+				then
+					return nil, if type(step) == "string" then step else nil, nil
+				end
 				local across = kind == "Courier"
 					and groupName == "Recipient"
-					and depot:GetAttribute("AcrossStreet") == true
+					and destination == true
 				local group = if parent
 					then parent:FindFirstChild(if across then "AcrossRecipient" else groupName)
 					else nil

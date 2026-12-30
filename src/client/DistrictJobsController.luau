@@ -1,6 +1,7 @@
 --!strict
 local Sites = require("./DistrictSites")
 local AssemblyPlan = require(game:GetService("ReplicatedStorage").Shared.AssemblyWorkPlan)
+local RoutePlan = require(game:GetService("ReplicatedStorage").Shared.RouteWorkPlan)
 local District = {}
 type AbandonKind = "Repair" | "Lamp" | "Workshop" | "Courier" | "Moving"
 function District.start(
@@ -46,26 +47,32 @@ function District.start(
 	workshopPlan.Name, workshopPlan.BackgroundColor3 = "WorkshopPlan", Color3.fromRGB(36, 83, 73)
 	workshopPlan.Active, workshopPlan.Selectable, workshopPlan.Visible = false, false, false
 	workshopPlan.ZIndex, workshopPlan.Parent = 12, list
-	local function planLabel(name: string, y: number, height: number, size: number): TextLabel
+	local function planLabel(
+		parent: Frame,
+		name: string,
+		y: number,
+		height: number,
+		size: number
+	): TextLabel
 		local label = Instance.new("TextLabel")
 		label.Name, label.Position, label.Size =
 			name, UDim2.fromOffset(8, y), UDim2.new(1, -16, 0, height)
 		label.Font, label.TextSize = Enum.Font.GothamMedium, size
 		label.TextWrapped, label.TextXAlignment = true, Enum.TextXAlignment.Left
 		label.TextColor3, label.BackgroundTransparency = Color3.fromRGB(244, 239, 224), 1
-		label.Active, label.Selectable, label.ZIndex, label.Parent = false, false, 13, workshopPlan
+		label.Active, label.Selectable, label.ZIndex, label.Parent = false, false, 13, parent
 		return label
 	end
-	local planTitle = planLabel("Title", 4, 34, 15)
+	local planTitle = planLabel(workshopPlan, "Title", 4, 34, 15)
 	planTitle.Font = Enum.Font.GothamBold
 	local planRows: { TextLabel } = {}
 	local planHeight = 38
 	-- Build and functional verification can wrap in the narrow phone layout.
 	for i, height in { 24, 24, 36, 36, 24 } do
-		planRows[i] = planLabel("Step" .. i, planHeight, height, 14)
+		planRows[i] = planLabel(workshopPlan, "Step" .. i, planHeight, height, 14)
 		planHeight += height
 	end
-	local planSummary = planLabel("Summary", planHeight, 34, 14)
+	local planSummary = planLabel(workshopPlan, "Summary", planHeight, 34, 14)
 	planHeight += 38
 	workshopPlan.Size = UDim2.new(1, -16, 0, planHeight)
 	local function showWorkshopPlan(): boolean
@@ -105,6 +112,88 @@ function District.start(
 		end
 		planSummary.Text = string.format(t("assemblyPlanQuote"), plan.mistakes, plan.quote)
 		return true
+	end
+	-- Fixed, passive rows can also describe other district work without adding
+	-- focus targets, route commands, or a render subscription.
+	local function passivePlan(name: string, maxRows: number, resolve: () -> RoutePlan.Progress?)
+		local block = Instance.new("Frame")
+		block.Name, block.BackgroundColor3 = name, workshopPlan.BackgroundColor3
+		block.Active, block.Selectable, block.Visible = false, false, false
+		block.ZIndex, block.Parent = 12, list
+		local headingLabel = planLabel(block, "Title", 4, 34, 15)
+		headingLabel.Font = Enum.Font.GothamBold
+		local rows: { TextLabel } = {}
+		local rowHeight = 36
+		for i = 1, maxRows do
+			rows[i] = planLabel(block, "Step" .. i, 38 + (i - 1) * rowHeight, rowHeight, 14)
+		end
+		local function hide()
+			block.Visible = false
+		end
+		local function place(y: number): number
+			local progress = resolve()
+			if not progress or #progress.keys > maxRows then
+				hide()
+				return y
+			end
+			headingLabel.Text = t("workPlanTitle")
+				.. " · "
+				.. string.format(t("workPlanStep"), progress.current, #progress.keys)
+			for i, row in rows do
+				local key, status = progress.keys[i], progress.states[i]
+				row.Visible = key ~= nil and status ~= nil
+				if key and status then
+					row.Text = t("workPlan" .. status) .. " · " .. t(key)
+					row.Font = if status == "Current"
+						then Enum.Font.GothamBold
+						else Enum.Font.GothamMedium
+				end
+			end
+			local height = 42 + #progress.keys * rowHeight
+			block.Position, block.Size = UDim2.fromOffset(8, y), UDim2.new(1, -16, 0, height)
+			block.Visible = true
+			return y + height + 6
+		end
+		return { place = place, hide = hide }
+	end
+	local function routeProgress(kind: "Courier" | "Moving"): RoutePlan.Progress?
+		local homes = workspace:FindFirstChild("Homes")
+		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
+		if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
+			return nil
+		end
+		local route = room:FindFirstChild(kind)
+		local part, stage = Sites.station(room, kind)
+		if not route or not part then
+			return nil
+		end
+		return RoutePlan.evaluate({
+			raw = route:GetAttribute("RoutePlan"),
+			token = route:GetAttribute("CancelToken"),
+			kind = kind,
+			phase = route:GetAttribute("Phase"),
+			stage = stage,
+			address = route:GetAttribute("Address"),
+			quote = route:GetAttribute("OfferPay"),
+			rent = route:GetAttribute("Rent"),
+			across = route:GetAttribute("AcrossStreet"),
+			sortRequired = route:GetAttribute("SortRequired"),
+			fragile = route:GetAttribute("Fragile"),
+			tall = route:GetAttribute("Tall"),
+			strapsRequired = route:GetAttribute("StrapsRequired"),
+			template = route:GetAttribute("Template"),
+		})
+	end
+	local courierPlan = passivePlan("CourierPlan", 7, function()
+		return routeProgress("Courier")
+	end)
+	local movingPlan = passivePlan("MovingPlan", 7, function()
+		return routeProgress("Moving")
+	end)
+	local function hidePlans()
+		workshopPlan.Visible = false
+		courierPlan.hide()
+		movingPlan.hide()
 	end
 	local render: () -> ()
 	local function abandonControls(kind: AbandonKind, stationName: string)
@@ -405,7 +494,7 @@ function District.start(
 		courierAbandon.refresh()
 		movingAbandon.refresh()
 		if not page.Visible then
-			workshopPlan.Visible = false
+			hidePlans()
 			return
 		end
 		title.Text, back.Text = t("districtJobs"), t("districtBack")
@@ -458,8 +547,18 @@ function District.start(
 				end
 				y, selection = workshopAbandon.place(y, selection)
 			elseif kind == "Courier" then
+				if active[index] then
+					y = courierPlan.place(y)
+				else
+					courierPlan.hide()
+				end
 				y, selection = courierAbandon.place(y, selection)
 			elseif kind == "Moving" then
+				if active[index] then
+					y = movingPlan.place(y)
+				else
+					movingPlan.hide()
+				end
 				y, selection = movingAbandon.place(y, selection)
 			end
 		end
@@ -483,13 +582,13 @@ function District.start(
 	back.Activated:Connect(function()
 		dismissConfirmation()
 		page.Visible = false
-		workshopPlan.Visible = false
+		hidePlans()
 	end)
 	jobs:GetPropertyChangedSignal("Visible"):Connect(function()
 		if not jobs.Visible then
 			dismissConfirmation()
 			page.Visible = false
-			workshopPlan.Visible = false
+			hidePlans()
 		end
 	end)
 	return render

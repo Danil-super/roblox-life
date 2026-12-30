@@ -10,6 +10,7 @@ local Scene = require("./CourierScene")
 local Profile = require("./Domain/Profile")
 local Move = require("./Domain/MovingJob")
 local Plans = require("./Domain/DistrictPlan")
+local RoutePlan = require(RS.Shared.RouteWorkPlan)
 local Service = {}
 type AbandonHandler = (string) -> ()
 type AbandonMap = { [Player]: AbandonHandler? }
@@ -192,7 +193,8 @@ function Service.start(profiles: Profiles.API)
 		end
 		local draw: () -> ()
 		local lastStage: string? = nil
-		local function publishStage()
+		local lastPlan: string? = nil
+		local function publishStage(refreshPlan: boolean?)
 			local stage = if phase == "Carry"
 					and moving
 					and load.tall
@@ -204,9 +206,33 @@ function Service.start(profiles: Profiles.API)
 				elseif rider() then "Ride"
 				elseif trip then "OwnMount"
 				else "Mount"
-			if stage ~= lastStage then
+			local changed = stage ~= lastStage
+			if changed then
 				lastStage = stage
 				folder:SetAttribute("RouteStage", stage)
+			end
+			if not changed and not refreshPlan then
+				return
+			end
+			local snapshot = RoutePlan.encode({
+				raw = nil,
+				token = attempt,
+				kind = kind,
+				phase = phase,
+				stage = stage,
+				address = folder:GetAttribute("Address"),
+				quote = folder:GetAttribute("OfferPay"),
+				rent = folder:GetAttribute("Rent"),
+				across = folder:GetAttribute("AcrossStreet"),
+				sortRequired = folder:GetAttribute("SortRequired"),
+				fragile = folder:GetAttribute("Fragile"),
+				tall = folder:GetAttribute("Tall"),
+				strapsRequired = folder:GetAttribute("StrapsRequired"),
+				template = folder:GetAttribute("Template"),
+			})
+			if snapshot ~= lastPlan then
+				lastPlan = snapshot
+				folder:SetAttribute("RoutePlan", snapshot)
 			end
 		end
 		local function prompt(
@@ -342,7 +368,7 @@ function Service.start(profiles: Profiles.API)
 					)
 				end
 			end
-			publishStage()
+			publishStage(true)
 			if phase == "Offer" or phase == "Paid" then
 				releaseRide()
 				local labels: { number }? = nil

@@ -12,6 +12,7 @@ callback = service[start:service.index("\n\t\t\tend\n\t\tend", start)]
 fixture = """
 local Profile=require("../src/server/Domain/Profile")
 local Economy=require("../src/server/Domain/Economy")
+local RoutePlan=require("../src/shared/RouteWorkPlan")
 local data=Profile.new(9)
 local mt={__sub=function(a,b)return {Magnitude=math.abs(a.x-b.x)} end}
 local function point(x)return setmetatable({x=x},mt) end
@@ -36,6 +37,7 @@ local phase,sequence,busy,driven="Handover",1,false,false
 local attempt="existing"
 local CFrame={new=function()return 1 end}
 local moving=MOVING
+local kind=if moving then "Moving" else "Courier"
 local settle=if moving then Economy.completeMove else Economy.deliverParcel
 local function count(p)return (if moving then p.movesCompleted else p.parcelsDelivered) or 0 end
 local groundOffset=1
@@ -46,7 +48,15 @@ local captured
 local riding=false
 local function rider()return riding end
 local published={}
-function folder:SetAttribute(k,v)assert(k=="RouteStage");table.insert(published,v)end
+local planWrites=0
+local attrs={Address=101,OfferPay=45,SortRequired=false,Fragile=false,AcrossStreet=false,Tall=false,StrapsRequired=false,Template="move-cabinet-v1",Rent=30}
+function folder:SetAttribute(k,v)
+ attrs[k]=v
+ if k=="RouteStage" then table.insert(published,v)
+ elseif k=="RoutePlan" then planWrites+=1
+ else error("Unexpected publisher field "..k) end
+end
+function folder:GetAttribute(k)return attrs[k] end
 local function prompt(_,key,_,cb)assert(key==(if moving then "moveSubmit" else "courierSubmit"));captured=cb end
 local available=true
 local profiles={home=function()return home end,
@@ -60,7 +70,8 @@ local profiles={home=function()return home end,
  end}
 """
 cases = """
-phase="Loaded";publishStage();publishStage()
+phase="Loaded";publishStage();publishStage();publishStage(true)
+assert(planWrites==1,"Repeated movement/draw published duplicate atomic plan")
 riding=true;publishStage();driven=true;publishStage()
 riding=false;publishStage()
 seat.Position=point(15);publishStage();riding=true;publishStage()
@@ -240,7 +251,7 @@ end
 starter = (root / "src/server/StarterVehicleService.luau").read_text()
 starter = starter[starter.index("local function attach(owner:"):]
 update_mount = starter[starter.index("local function updateMount()"):starter.index('seat:GetAttributeChangedSignal("ParcelInHands")')]
-handover_flag = service[service.index('if trip then', service.index('folder:SetAttribute("Phase", phase)')):service.index('publishStage()', service.index('folder:SetAttribute("Phase", phase)'))]
+handover_flag = service[service.index('if trip then', service.index('folder:SetAttribute("Phase", phase)')):service.index('publishStage(true)', service.index('folder:SetAttribute("Phase", phase)'))]
 mount_cases = """
 local function phaseChanged(nextPhase)
  phase=nextPhase
@@ -266,9 +277,31 @@ print("PASS personal parcel trip: ownership, matching rack, loaded driver mileag
 # Run both ordinary postal routes and moving attachment in the actual service;
 # isolated engine stand-ins allow exercising stale callbacks and save races.
 service_body = service[service.index("local Service = {}"):].removesuffix("return Service\n")
+starter_full = (root / "src/server/StarterVehicleService.luau").read_text()
+starter_body = starter_full[starter_full.index("local Service = {}"):]
+# Both services receive the same mocked Roblox world and signal implementation.
+# Starter's actual attach, drive hookup and CharacterAdded callback run unchanged.
+starter_adapter = r"""
+local StarterService = (function()
+ local Drive=RoadDrive
+ local OwnerPrompt={}
+ function OwnerPrompt.bind(_,owner,_,_,promptName)
+  local function near()return owner.Character:FindFirstChildOfClass("Humanoid") end
+  local function prompt(target,key,_,_,cb)
+   local node=child(target,"ProximityPrompt",promptName)
+   node:SetAttribute("Owner",owner.UserId);node:SetAttribute("ActionKey",key)
+   node.Triggered:Connect(function(actor)if actor==owner then cb(near()) end end)
+   return node
+  end
+  return near,prompt
+ end
+"""
+starter_body = starter_adapter + starter_body + "\nend)()\n"
+
 scene_source = (root / "src/server/CourierScene.luau").read_text()
 hands_free = scene_source[scene_source.index("function Scene.handsFree("):scene_source.index("local function part(")]
 abandon_fixture = r"""
+local RoutePlan=require("../src/shared/RouteWorkPlan")
 local Profile=require("../src/server/Domain/Profile")
 local Economy=require("../src/server/Domain/Economy")
 local Config=require("../src/server/Domain/EconomyConfig")
@@ -330,7 +363,7 @@ local function new(kind)
  function n:FindFirstChildOfClass(class)for _,child in self:GetChildren() do if child:IsA(class) then return child end end end
  function n:IsDescendantOf(ancestor)local parent=self.Parent;while parent do if parent==ancestor then return true end;parent=parent.Parent end;return false end
  function n:GetAttribute(k)return props.attributes[k] end
- function n:SetAttribute(k,val)props.attributes[k]=val end
+ function n:SetAttribute(k,val)props.attributes[k]=val;if k=="RoutePlan" then props.planWrites=(props.planWrites or 0)+1 end end
  function n:GetPropertyChangedSignal(k)
   props.signals[k]=props.signals[k] or signal();return props.signals[k]
  end
@@ -342,7 +375,7 @@ local function new(kind)
   self.Parent=nil;self.destroyed=true
  end
  if kind=="ProximityPrompt" then n.PromptButtonHoldBegan,n.Triggered=signal(),signal() end
- if kind=="BindableEvent" then n.Event=signal() end
+ if kind=="BindableEvent" then n.Event=signal();function n:Fire(...)self.Event:Fire(...)end end
  if kind=="VehicleSeat" then
   function n:Sit(hum)
    assert(not self.Occupant and not hum.SeatPart);hum.Sit=true;hum.SeatPart=self;self.Occupant=hum
@@ -376,6 +409,7 @@ local function vehicle(folder,pose,van)
  return seat,rack
 end
 function Scene.bike(folder,pose)return vehicle(folder,pose,false) end
+function Scene.scooter(folder,pose)local seat=vehicle(folder,pose,false);return seat end
 function Scene.van(folder,pose)return vehicle(folder,pose,true) end
 function Scene.parcel(folder,pose,weld,fragile,open,address)
  local parcel=child(folder,"Model","Parcel")
@@ -427,16 +461,16 @@ local function equal(a,b)
  return true
 end
 local uid=0
-local function setup(order,mode,moveOrder,compact)
+local function setup(order,mode,moveOrder,compact,actualStarter)
  uid+=1
  local actor=child(Players,"Player","Player"..uid);actor.UserId=uid
  actor:SetAttribute("ProfileStatus","Ready")
- actor.CharacterRemoving=signal()
+ actor.CharacterRemoving=signal();actor.CharacterAdded=signal()
  actor.Character=child(workspace,"Model","Character"..uid)
  local hum=child(actor.Character,"Humanoid","Humanoid");hum.Health=100
  local root=child(actor.Character,"Part","HumanoidRootPart");root.CFrame=frame(0,0,0)
  local room=child(workspace,"Model","Home_"..uid)
- local home={model=room,origin=v(0,0,0)}
+ local home={model=room,origin=v(0,0,0),spawn={Position=v(0,0,0)}}
  local data=Profile.new(uid);data.onboarding={completed=true,step="DONE"};data.parcelsDelivered=order-1
  local ctx={actor=actor,home=home,data=data,available=true,homeAvailable=true,calls=0,hum=hum,root=root,mode=mode}
  contexts[actor]=ctx
@@ -455,8 +489,8 @@ local function setup(order,mode,moveOrder,compact)
   ownSeat:GetPropertyChangedSignal("Occupant"):Connect(function()end)
   room:SetAttribute("CompactVanReady",true)
  end
- if mode~="Fleet" then
-  data.starterVehicle=mode
+ if mode~="Fleet" then data.starterVehicle=mode end
+ if mode~="Fleet" and not actualStarter then
   local parking=child(room,"Folder","PersonalTransport")
   local ownSeat,ownRack=Scene.bike(parking,frame(-6,2,35));local model=ownSeat.Parent;model.Name="PersonalRide";model:SetAttribute("Kind",mode)
   ownSeat:SetAttribute("CourierOwner",actor.UserId)
@@ -467,6 +501,17 @@ local function setup(order,mode,moveOrder,compact)
   room:SetAttribute("PersonalRideReady",true)
  end
  profiles.changed:Fire(actor)
+ if actualStarter then
+  local parking=assert(room:FindFirstChild("PersonalTransport"),"Actual StarterService did not make parking")
+  ctx.ownModel=assert(parking:FindFirstChild("PersonalRide"),"Actual StarterService did not create a personal ride")
+  ctx.ownSeat=assert(ctx.ownModel:FindFirstChild("Saddle"),"Actual personal ride has no seat")
+  ctx.ownRack=assert(ctx.ownModel:FindFirstChild("Rack"),"Actual personal ride has no rack")
+  ctx.ownStart=ctx.ownSeat.CFrame
+  ctx.ownInput=assert(ctx.ownSeat:FindFirstChild("RideInput"),"Actual drive binding did not create input")
+  -- Roblox publishes this property change automatically; the stand-in sends
+  -- the notification after both profile-changed listeners have attached.
+  room:GetAttributeChangedSignal("PersonalRideReady"):Fire()
+ end
  ctx.folder=assert(room:FindFirstChild("Courier"));ctx.moving=assert(room:FindFirstChild("Moving"))
  ctx.moveFleet=ctx.moving:FindFirstChild("CargoVan"):FindFirstChild("Driver")
  ctx.moveRack=ctx.moving:FindFirstChild("CargoVan"):FindFirstChild("Bay")
@@ -501,46 +546,95 @@ local function activeCargo(ctx)
  for _,item in ctx.folder:GetChildren() do if item.Name=="Parcel" or item.Name=="DispatchParcel" then number+=1 end end
  return number
 end
+local function routeView(f,kind,key,total)
+ local raw=f:GetAttribute("RoutePlan")
+ assert(type(raw)=="string","Missing actual server RoutePlan for "..kind)
+ local view=assert(RoutePlan.evaluate({
+  raw=raw,token=f:GetAttribute("CancelToken"),kind=kind,phase=f:GetAttribute("Phase"),
+  stage=f:GetAttribute("RouteStage"),address=f:GetAttribute("Address"),quote=f:GetAttribute("OfferPay"),
+  rent=f:GetAttribute("Rent"),across=f:GetAttribute("AcrossStreet"),sortRequired=f:GetAttribute("SortRequired"),
+  fragile=f:GetAttribute("Fragile"),tall=f:GetAttribute("Tall"),strapsRequired=f:GetAttribute("StrapsRequired"),
+  template=f:GetAttribute("Template"),
+ }),"Server snapshot mismatches public route facts")
+ assert(view.keys[view.current]==key and #view.keys==total,"Wrong live milestone for "..kind.." "..key)
+ for i,status in view.states do
+  assert(status==(if i<view.current then "Done" elseif i==view.current then "Current" else "Next"),"Untruthful route milestone status")
+ end
+ return raw
+end
+local function courierView(ctx,key)
+ local f=ctx.folder
+ local total=if f:GetAttribute("Fragile") then (if f:GetAttribute("SortRequired") then 7 else 6) else 5
+ return routeView(f,"Courier",key,total)
+end
+local function movingView(ctx,key)
+ local f=ctx.moving
+ return routeView(f,"Moving",key,if f:GetAttribute("Tall") or f:GetAttribute("StrapsRequired") then 7 else 6)
+end
 local function prepare(ctx,target)
  use(ctx,if ctx.ownSeat then "courierOwnAccept" else "courierAccept")
  local token=ctx.folder:GetAttribute("CancelToken")
  assert(type(token)=="string" and #token>0,"Active postal order has no attempt token")
+ assert(type(ctx.folder:GetAttribute("RoutePlan"))=="string","Active Courier has no atomic RoutePlan")
  local phase=ctx.folder:GetAttribute("Phase")
  if phase=="Sort" then
+  local key=if ctx.folder:GetAttribute("Fragile") then "courierSort" else "courierPlanSortLift"
+  local raw=courierView(ctx,key)
+  local writes=ctx.folder.planWrites
   use(ctx,"courierChooseBox",ctx.folder:GetAttribute("Address")+1)
+  assert(courierView(ctx,key)==raw and ctx.folder.planWrites==writes,"Wrong sort advanced/republished plan")
   if target=="Sort" then return token,"courierChooseBox",ctx.folder:GetAttribute("Address") end
   use(ctx,"courierChooseBox",ctx.folder:GetAttribute("Address"))
  end
  if ctx.folder:GetAttribute("Phase")=="Pack" then
+  local raw=courierView(ctx,"courierPack")
+  local writes=ctx.folder.planWrites
   use(ctx,"courierPaper")
+  assert(courierView(ctx,"courierPack")==raw and ctx.folder.planWrites==writes,"Wrong packaging advanced/republished plan")
   if target=="Pack" then return token,"courierPad" end
   use(ctx,"courierPad")
  end
  if ctx.folder:GetAttribute("Phase")=="Pickup" then
+  courierView(ctx,if ctx.folder:GetAttribute("SortRequired") and not ctx.folder:GetAttribute("Fragile") then "courierPlanSortLift" else "courierPickup")
   if target=="Pickup" then return token,"courierPickup" end
   use(ctx,"courierPickup")
  end
  assert(ctx.folder:GetAttribute("Phase")=="Carry")
+ courierView(ctx,"courierStrap")
  if target=="Carry" then return token,"courierStrap" end
  use(ctx,"courierStrap")
  assert(ctx.folder:GetAttribute("Phase")=="Loaded")
+ courierView(ctx,"courierPedal")
  if target=="Mount" then
   return token,if ctx.ownSeat then "courierUnload" else "courierMount"
  end
  if ctx.ownSeat then ctx.ownSeat:Sit(ctx.hum) else use(ctx,"courierMount") end
+ courierView(ctx,"courierPedal")
+ local writes=ctx.folder.planWrites
+ if ctx.ownSeat then
+  if ctx.ownSeat.Moved then ctx.ownSeat.Moved(0)
+  else ctx.ownSeat:FindFirstChild("ParcelTravel").Event:Fire(0) end
+ else ctx.fleet.Moved(0) end
+ assert(ctx.folder.planWrites==writes,"Same stage movement republished the logistics plan")
  if target=="Ride" then return token,"courierUnload" end
  local post=ctx.folder:FindFirstChild(if ctx.folder:GetAttribute("AcrossStreet") then "AcrossRecipient" else "Recipient"):FindFirstChild("Plate")
  ctx.seat.CFrame=frame(post.Position)
- if ctx.ownSeat then ctx.ownSeat:FindFirstChild("ParcelTravel").Event:Fire(32) else ctx.fleet.Moved(32) end
+ if ctx.ownSeat then
+  if ctx.ownSeat.Moved then ctx.ownSeat.Moved(32)
+  else ctx.ownSeat:FindFirstChild("ParcelTravel").Event:Fire(32) end
+ else ctx.fleet.Moved(32) end
  assert(ctx.folder:GetAttribute("RouteStage")=="Unload")
+ courierView(ctx,"courierUnload")
  if target=="Unload" then return token,"courierUnload" end
  use(ctx,"courierUnload")
  assert(ctx.folder:GetAttribute("Phase")=="Handover")
+ courierView(ctx,"courierSubmit")
  return token,"courierSubmit"
 end
 local function restored(ctx,offer,saved,calls)
  assert(ctx.folder:GetAttribute("Phase")=="Offer" and ctx.folder:GetAttribute("RouteStage")=="Offer" and ctx.folder:GetAttribute("CancelToken")==nil)
  assert(activeCargo(ctx)==0,"Reset orphaned job cargo/dispatch")
+ assert(ctx.folder:GetAttribute("RoutePlan")==nil,"Cancelled order left a visible plan")
  assert(equal(quote(ctx),offer) and equal(saved,ctx.data) and ctx.calls==calls,"Reset changed the offer or durable profile")
  assert(Scene.handsFree(ctx.home.model,""),"Reset did not release its hands")
 end
@@ -587,10 +681,11 @@ for _,mode in {"Fleet","Bike","Scooter"}do
    assert(fresh~=token and not seen[fresh])
    seen[fresh]=true
    local stage=ctx.folder:GetAttribute("RouteStage")
+   local snapshot=ctx.folder:GetAttribute("RoutePlan")
    if tripCallback then tripCallback(10000) end
    ctx.fleet.Moved(10000)
    stale(ctx.actor);abandon(ctx,token)
-   assert(ctx.folder:GetAttribute("CancelToken")==fresh and ctx.folder:GetAttribute("RouteStage")==stage,"Old callback changed replacement trip")
+   assert(ctx.folder:GetAttribute("CancelToken")==fresh and ctx.folder:GetAttribute("RouteStage")==stage and ctx.folder:GetAttribute("RoutePlan")==snapshot,"Old callback changed replacement trip or plan")
    abandon(ctx,fresh)
    restored(ctx,offer,saved,0)
   end
@@ -638,6 +733,7 @@ ctx.moving:SetAttribute("Phase","Offer");movingCargo:Destroy();project:Destroy()
 -- Respawn resets normal spatial progress but doesn't rotate the active cancellation token.
 local t2=prepare(ctx,"Carry");ctx.actor.CharacterRemoving:Fire()
 assert(ctx.folder:GetAttribute("Phase")=="Pickup" and ctx.folder:GetAttribute("CancelToken")==t2)
+courierView(ctx,"courierPickup")
 abandon(ctx,t2);assert(activeCargo(ctx)==0)
 -- A late vehicle seating notification can redraw prompts during Saving without changing
 -- this delivery attempt, owner, or Handover state. It must not invalidate an otherwise
@@ -650,6 +746,7 @@ late.duringSave=function()
 end
 use(late,"courierSubmit")
 assert(late.data.wallet.dollars==45 and late.calls==1 and late.folder:GetAttribute("Phase")=="Paid")
+assert(not late.folder:GetAttribute("RoutePlan"),"Paid handover displayed next-offer metadata as current steps")
 -- A successful handover with a lost reply must reconcile Paid, not issue a replacement for the same sequence.
 local paidToken=prepare(ctx,"Handover")
 ctx.duringSave=function()
@@ -665,6 +762,7 @@ ctx.available=true
 local paid=clone(ctx.data)
 abandon(ctx,paidToken)
 assert(ctx.folder:GetAttribute("Phase")=="Paid" and ctx.folder:GetAttribute("RouteStage")=="Paid" and not ctx.folder:GetAttribute("CancelToken"))
+assert(not ctx.folder:GetAttribute("RoutePlan"),"Lost-reply paid reconciliation left a plan")
 assert(equal(ctx.data,paid) and ctx.calls==1 and activeCargo(ctx)==1)
 assert(not ctx.ownSeat:FindFirstChild("ParcelTravel") and not ctx.ownSeat:GetAttribute("ParcelInHands"))
 oldSubmit(ctx.actor);abandon(ctx,paidToken);assert(equal(ctx.data,paid) and ctx.calls==1)
@@ -700,30 +798,44 @@ local function prepareMove(ctx,target,own)
  use(ctx,if f:GetAttribute("Tall") then "moveTallAccept" elseif f:GetAttribute("StrapsRequired") then "moveStrapsAccept" else "moveAccept")
  local token=f:GetAttribute("CancelToken")
  assert(type(token)=="string" and #token>0,"Moving order has no independent attempt token")
+ assert(type(f:GetAttribute("RoutePlan"))=="string","Active Moving has no atomic RoutePlan")
  assert(f:GetAttribute("Phase")=="Rent")
- if target=="TooSmall" then use(ctx,"moveBike");assert(f:GetAttribute("TooSmall"));return token,"moveRent" end
+ local rentPlan=movingView(ctx,"moveSelect")
+ if target=="TooSmall" then
+  local writes=f.planWrites
+  use(ctx,"moveBike");assert(f:GetAttribute("TooSmall"),"Bicycle attempt should remain too small")
+  assert(movingView(ctx,"moveSelect")==rentPlan and f.planWrites==writes,"Rejected vehicle changed logistics step")
+  return token,"moveRent"
+ end
  if target=="Rent" then return token,"moveRent" end
  use(ctx,if own then "moveOwnVan" else "moveRent")
  assert(f:GetAttribute("Phase")=="Pickup" and f:GetAttribute("Rent")== (if own then 0 else Move.rent))
+ movingView(ctx,"movePickup")
  if target=="Pickup" then return token,"movePickup" end
  use(ctx,"movePickup");assert(f:GetAttribute("Phase")=="Carry" and cabinet(ctx).WeldTarget==ctx.root)
  if f:GetAttribute("Tall") then
+  local raw=movingView(ctx,"moveTilt")
   use(ctx,"moveLoad");assert(f:GetAttribute("Phase")=="Carry","Upright wardrobe loaded")
+  assert(movingView(ctx,"moveTilt")==raw,"Blocked wardrobe advanced logistics plan")
   if target=="Tilt" then return token,"moveTilt" end
   use(ctx,"moveTilt")
  end
+ movingView(ctx,"moveLoad")
  if target=="Carry" then return token,"moveLoad" end
  use(ctx,"moveLoad")
  if f:GetAttribute("StrapsRequired") then
   assert(f:GetAttribute("Phase")=="Secure" and not cabinet(ctx).Secured)
+  movingView(ctx,"moveSecure")
   if target=="Secure" then return token,"moveSecure" end
   use(ctx,"moveSecure");assert(cabinet(ctx).Secured)
  end
  assert(f:GetAttribute("Phase")=="Loaded")
+ movingView(ctx,"moveRide")
  local seat=if own then ctx.compactSeat else ctx.moveFleet
  assert(cabinet(ctx).WeldTarget==(if own then ctx.compactRack else ctx.moveRack))
  if target=="Mount" then return token,if own then "moveUnload" else "moveDrive" end
  if own then seat:Sit(ctx.hum) else use(ctx,"moveDrive") end
+ movingView(ctx,"moveRide")
  if target=="Ride" then
   seat.CFrame=frame(29,2.02,40)
   return token,"moveUnload"
@@ -732,14 +844,17 @@ local function prepareMove(ctx,target,own)
  seat.CFrame=frame(dest.Position)
  if own then seat:FindFirstChild("ParcelTravel").Event:Fire(32) else seat.Moved(32) end
  assert(f:GetAttribute("RouteStage")=="Unload")
+ movingView(ctx,"moveUnload")
  if target=="Unload" then return token,"moveUnload" end
  use(ctx,"moveUnload")
  assert(f:GetAttribute("Phase")=="Handover" and cabinet(ctx).WeldTarget==ctx.root)
+ movingView(ctx,"moveSubmit")
  return token,"moveSubmit"
 end
 local function moveRestored(ctx,offer,saved,calls)
  assert(ctx.moving:GetAttribute("Phase")=="Offer" and ctx.moving:GetAttribute("RouteStage")=="Offer" and ctx.moving:GetAttribute("CancelToken")==nil)
  assert(not cabinet(ctx),"Reset orphaned Moving cabinet")
+ assert(ctx.moving:GetAttribute("RoutePlan")==nil,"Cancelled Moving attempt retained plan")
  assert(equal(moveQuote(ctx),offer) and equal(saved,ctx.data) and ctx.calls==calls,"Moving reset changed quote, fees, or persisted progress")
  assert(not ctx.moving:GetAttribute("TooSmall"))
 end
@@ -797,6 +912,7 @@ for _,spec in {{1,false},{2,false},{2,true},{3,false}} do
  local expectedXP=if order==1 then 20 elseif order==2 then 25 else 26
  assert(ctx.data.wallet.dollars==dollars+expected and ctx.data.progression.xp==xp+expectedXP and ctx.data.movesCompleted==order)
  assert(ctx.calls==1 and ctx.moving:GetAttribute("Phase")=="Paid" and not ctx.moving:GetAttribute("CancelToken"))
+ assert(not ctx.moving:GetAttribute("RoutePlan"),"Paid Moving showed next offer as completed plan")
  local paid=clone(ctx.data);cancelMove(ctx,token);assert(equal(ctx.data,paid))
 end
 -- Own transport must not overwrite/unlease a pre-existing, independent trip.
@@ -883,6 +999,7 @@ cancelMove(staleMotion,motionToken)
 local respawnToken=prepareMove(staleMotion,"Carry",false)
 staleMotion.actor.CharacterRemoving:Fire()
 assert(staleMotion.moving:GetAttribute("CancelToken")==respawnToken and staleMotion.moving:GetAttribute("Phase")=="Pickup" and not cabinet(staleMotion).WeldTarget)
+movingView(staleMotion,"movePickup")
 cancelMove(staleMotion,respawnToken)
 -- Repeat with confirmed paid-but-unacknowledged profile on both vehicle branches.
 for _,own in {false,true}do
@@ -903,12 +1020,127 @@ for _,own in {false,true}do
  cancelMove(ctx,token)
  assert(ctx.moving:GetAttribute("Phase")=="Paid" and not ctx.moving:GetAttribute("CancelToken") and ctx.moving:GetAttribute("OrderId")=="move:"..ctx.actor.UserId..":3")
  assert(equal(ctx.data,paid) and ctx.calls==1 and cabinet(ctx))
+ assert(not ctx.moving:GetAttribute("RoutePlan"),"Lost-reply paid Moving retained plan")
  if own then assert(not ctx.compactSeat:FindFirstChild("ParcelTravel") and not ctx.compactSeat:GetAttribute("ParcelInHands"))end
  old(ctx.actor);cancelMove(ctx,token);assert(equal(ctx.data,paid) and ctx.calls==1)
 end
+local res=setup(3,"Fleet")
+local resToken=prepare(res,"Carry")
+res.actor.CharacterRemoving:Fire()
+assert(res.folder:GetAttribute("CancelToken")==resToken,"Respawn changed actual courier attempt")
+courierView(res,"courierPlanSortLift")
+abandon(res,resToken)
+local dock=setup(1,"Fleet")
+local dockToken=prepare(dock,"Unload")
+dock.fleet.CFrame=frame(29,2.02,40);dock.fleet.Moved(10)
+assert(dock.folder:GetAttribute("RouteStage")=="Ride","Courier remained docked after leaving recipient")
+courierView(dock,"courierPedal")
+dock.hum.Sit=false;courierView(dock,"courierPedal")
+abandon(dock,dockToken)
+local hand=setup(1,"Fleet",2,true)
+local handToken=prepareMove(hand,"Handover",true)
+hand.actor.CharacterRemoving:Fire()
+assert(hand.moving:GetAttribute("Phase")=="Loaded","Moving respawn did not return unloaded furniture")
+movingView(hand,"moveUnload")
+cancelMove(hand,handToken)
 print("PASS ordinary Moving abandon: rental, compact, three templates, exact quote, delayed dismount, ownership and paid recovery")
+print("PASS real route plans: variant/current milestones, deduped publication, cancelled/paid hidden, wrong choices and spatial regressions")
+-- Use the complete production StarterVehicleService, not a reconstruction of
+-- its CharacterAdded callback. These cases join it to the real CourierService
+-- and verify a stationary, unloaded/slotted private ride across respawn.
+StarterService.start(profiles)
+local function replaceAvatar(ctx)
+ local previous=ctx.actor.Character
+ local oldOccupant=ctx.ownSeat.Occupant
+ assert(not oldOccupant,"Stationary respawn fixture must have unchanged empty seat")
+ ctx.actor.CharacterRemoving:Fire(previous)
+ previous.Parent=nil
+ ctx.actor.Character=child(workspace,"Model","RespawnCharacter"..ctx.actor.UserId)
+ ctx.hum=child(ctx.actor.Character,"Humanoid","Humanoid");ctx.hum.Health=100
+ ctx.root=child(ctx.actor.Character,"Part","HumanoidRootPart");ctx.root.CFrame=frame(0,0,0)
+ ctx.actor.CharacterAdded:Fire(ctx.actor.Character)
+ assert(ctx.ownSeat.Occupant==oldOccupant,"Respawn unexpectedly changed seat occupancy")
+end
+local function cargoAtRack(ctx)
+ local parcel=assert(ctx.folder:FindFirstChild("Parcel"),"Missing route parcel")
+ assert(parcel.WeldTarget==ctx.ownRack,"Respawn left parcel off the personal rack")
+ return parcel
+end
+for _,mode in {"Bike","Scooter"}do
+ for _,stage in {"Unload","Handover"}do
+  local ctx=setup(4,mode,nil,false,true)
+  local seat=ctx.ownSeat
+  local initial=clone(ctx.data)
+  assert(ctx.actor.CharacterAdded:connected() and seat.Moved,"Actual StarterService lifecycle/ride binding missing")
+  -- A free personal ride still recalls to its parking point normally.
+  seat.CFrame=frame(26,2,41)
+  replaceAvatar(ctx)
+  assert(seat.CFrame==ctx.ownStart and equal(ctx.data,initial) and ctx.calls==0,"Free ride no longer recalls on spawn")
+  local token=prepare(ctx,stage)
+  if ctx.hum.SeatPart then ctx.hum.Sit=false end
+  assert(not seat.Occupant,"Docked ride should be stationary for respawn")
+  local pose=seat.CFrame
+  local trip=assert(seat:FindFirstChild("ParcelTravel"),"Active personal ride missing captured trip")
+  replaceAvatar(ctx)
+  assert(seat.CFrame==pose,"Active personal ride was teleported away from its dock on CharacterAdded")
+  assert(seat:FindFirstChild("ParcelTravel")==trip and not trip.destroyed,"Respawn released a valid personal trip")
+  assert(ctx.folder:GetAttribute("Phase")=="Loaded" and ctx.folder:GetAttribute("RouteStage")=="Unload","Respawn left incorrect docked route stage")
+  courierView(ctx,"courierUnload")
+  cargoAtRack(ctx)
+  assert(ctx.folder:GetAttribute("CancelToken")==token and equal(ctx.data,initial) and ctx.calls==0,
+   "Respawn silently paid, reset, or changed the owned route")
+  -- A normal second unload is still possible with the new living character.
+  use(ctx,"courierUnload");courierView(ctx,"courierSubmit")
+  if stage=="Handover" then
+   use(ctx,"courierSubmit")
+   assert(ctx.folder:GetAttribute("Phase")=="Paid" and ctx.calls==1,"Resumed private delivery did not pay once")
+  else
+   abandon(ctx,token)
+   assert(ctx.folder:GetAttribute("Phase")=="Offer" and equal(ctx.data,initial) and ctx.calls==0,"Cancelled private delivery touched the profile")
+  end
+  local settled=clone(ctx.data);local settledCalls=ctx.calls
+  assert(not seat:FindFirstChild("ParcelTravel") and trip.destroyed and not ctx.folder:GetAttribute("RoutePlan"),"Terminal route retained old trip/plan")
+  replaceAvatar(ctx)
+  assert(seat.CFrame==ctx.ownStart and equal(ctx.data,settled) and ctx.calls==settledCalls,"Paid/cancelled ride failed to recall or mutated profile")
+ end
+end
+-- The recall is not authority to touch another occupant, stale instance, or
+-- independent trip. The latter is not accepted as a Courier attempt either.
+local guarded=setup(1,"Bike",nil,false,true)
+local seat=guarded.ownSeat
+local previousData=clone(guarded.data)
+local unrelated=child(seat,"BindableEvent","ParcelTravel")
+local moved=0;unrelated.Event:Connect(function()moved+=1 end)
+seat.CFrame=frame(28,2,41);local pose=seat.CFrame
+replaceAvatar(guarded)
+assert(seat.CFrame==pose and not unrelated.destroyed and moved==0 and not guarded.folder:GetAttribute("RoutePlan"),"Unrelated trip moved/was adopted by recall")
+use(guarded,"courierOwnAccept")
+assert(guarded.folder:GetAttribute("Phase")=="Offer" and not unrelated.destroyed,"Foreign trip authorized personal courier acceptance")
+unrelated:Destroy()
+replaceAvatar(guarded)
+assert(seat.CFrame==guarded.ownStart,"Removing independent trip did not restore ordinary recall")
+seat.CFrame=frame(29,2,41);pose=seat.CFrame
+seat:SetAttribute("CourierOwner",999)
+replaceAvatar(guarded)
+assert(seat.CFrame==pose,"Stale player callback moved a different owner's ride")
+seat:SetAttribute("CourierOwner",guarded.actor.UserId)
+local activeFolder=guarded.ownModel.Parent
+local staleRecall=assert(guarded.actor.CharacterAdded:callback(),"Missing actual recall callback")
+guarded.ownModel.Parent=nil
+staleRecall(guarded.actor.Character)
+assert(seat.CFrame==pose,"Stale callback moved a detached personal ride")
+guarded.ownModel.Parent=activeFolder
+local foreign=setup(1,"Scooter",nil,false,true)
+seat:Sit(foreign.hum)
+guarded.actor.CharacterAdded:Fire(guarded.actor.Character)
+assert(seat.Occupant==foreign.hum and seat.CFrame==pose,"Recall moved a foreign occupant")
+foreign.hum.Sit=false
+assert(equal(guarded.data,previousData) and guarded.calls==0,"Guarded recall mutated private profile")
+print("PASS actual StarterVehicleService + CourierService: docked private-bike/scooter respawn, truthful plan, completed/cancelled recall and ownership guards")
+
+
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
-    script.write(abandon_fixture + hands_free + service_body + abandon_cases)
+    script.write(abandon_fixture + hands_free + service_body + starter_body + abandon_cases)
     script.flush()
     subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)

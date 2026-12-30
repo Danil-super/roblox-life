@@ -1342,6 +1342,8 @@ en["offersByPay"] = "Pay ↓"
 ru["offersByPay"] = "Оплата ↓"
 en["offersByXP"] = "Required XP ↑"
 ru["offersByXP"] = "Нужный опыт ↑"
+en["courierPlanSortLift"], ru["courierPlanSortLift"] =
+	"Match and pick up parcel", "Сверить и забрать посылку"
 en["courierSort"] = "Match the parcel label to your order"
 ru["courierSort"] = "Сверь этикетку с адресом заказа"
 en["courierChooseBox"] = "Select this parcel"
