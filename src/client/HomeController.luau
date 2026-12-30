@@ -35,6 +35,7 @@ function Controller.start(
 	local lastError: string? = nil
 	local errorUntil = 0
 	local purchase: PurchaseFlow.Pending? = nil
+	local purchaseRevision: number? = nil
 	local storing: StoreFlow.Pending? = nil
 	local purchasedItem: string? = nil
 	local routeTarget: ("Home" | "Shop" | Sites.Kind)? = nil
@@ -413,12 +414,32 @@ function Controller.start(
 		preview(catalogId)
 		return f, preview
 	end
-	local function buy(product: Types.Product): ()
+	local function buy(
+		product: Types.Product,
+		renderedRequestId: string?,
+		renderedAway: boolean?
+	): ()
 		if storing then
 			return
 		end
 		local s = state
-		if s == nil or not s.available or not s.nearShop then
+		if
+			s == nil
+			or not s.available
+			or (
+				(not s.nearShop or renderedAway == true)
+				and not PurchaseFlow.canRetryPrior(
+					purchase,
+					s,
+					player.UserId,
+					player:GetAttribute("ProfileStatus") == "Ready",
+					purchaseRevision,
+					renderedRequestId,
+					product.id,
+					os.clock()
+				)
+			)
+		then
 			lastError = "GoShop"
 			errorUntil = os.clock() + 4
 			return
@@ -488,7 +509,16 @@ function Controller.start(
 				)
 				buyButton.Active = storing == nil
 					and s.available
-					and s.nearShop
+					and (s.nearShop or PurchaseFlow.canRetryPrior(
+						purchase,
+						s,
+						player.UserId,
+						player:GetAttribute("ProfileStatus") == "Ready",
+						purchaseRevision,
+						if pending then pending.requestId else nil,
+						product.id,
+						os.clock()
+					))
 					and (
 						if pending
 							then pending.catalogId == product.id and retry
@@ -546,7 +576,7 @@ function Controller.start(
 			updateChoice()
 			buyButton.Activated:Connect(function()
 				if shop.Visible and buyButton.Active then
-					buy(product)
+					buy(product, if pending then pending.requestId else nil, not s.nearShop)
 					refresh()
 				end
 			end)
@@ -1057,6 +1087,22 @@ function Controller.start(
 		if storing then
 			key ..= storing.requestId .. tostring(StoreFlow.canRetry(storing, os.clock()))
 		end
+		-- An away-retry control depends on the full profile revision/status,
+		-- not only the housing revision used by the rest of the shop list.
+		if purchase and not s.nearShop then
+			key ..= tostring(
+				PurchaseFlow.canRetryPrior(
+					purchase,
+					s,
+					player.UserId,
+					player:GetAttribute("ProfileStatus") == "Ready",
+					purchaseRevision,
+					purchase.requestId,
+					purchase.catalogId,
+					os.clock()
+				)
+			)
+		end
 		for _, owned in s.items do
 			key ..= owned.id .. (if owned.placed then "placed" else "stored")
 		end
@@ -1347,10 +1393,19 @@ function Controller.start(
 			lastError = s.error
 			errorUntil = os.clock() + 4
 		end
-		local nextPurchase, outcome, itemId =
-			PurchaseFlow.observe(purchase, s.items, s.ack, s.error)
+		local nextPurchase, outcome, itemId, observedRevision = PurchaseFlow.observeSnapshot(
+			purchase,
+			s,
+			player.UserId,
+			player:GetAttribute("ProfileStatus") == "Ready",
+			purchaseRevision
+		)
+		purchaseRevision = observedRevision
 		purchase = nextPurchase
-		if outcome == "Confirmed" then
+		if outcome == "ConfirmedWorkshop" then
+			purchasedItem = nil
+			lastError, errorUntil = "AlreadyInWorkshop", os.clock() + 4
+		elseif outcome == "Confirmed" then
 			purchasedItem = itemId
 			lastError, errorUntil = "Bought", os.clock() + 4
 			routeTarget = nil

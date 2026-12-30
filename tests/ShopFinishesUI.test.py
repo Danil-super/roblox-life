@@ -41,7 +41,10 @@ local function row(parent,name,offset,catalogId,height)
     preview(catalogId)
     return card, preview
 end
-local state = {available=true, nearShop=true, dollars=selectedPrice, catalog={}}
+local state = {available=true, nearShop=true, dollars=selectedPrice, catalog={},items={},revision=3}
+local profileStatus="Ready"
+local player={UserId=7,GetAttribute=function()return profileStatus end}
+local purchaseRevision
 for id, spec in Config.catalog do
     table.insert(state.catalog, {id=id,dollars=spec.dollars,width=spec.width,depth=spec.depth})
 end
@@ -106,9 +109,44 @@ assert(nextPurchase==nil and result=="Confirmed" and itemId=="owned","Matching f
 purchase=nextPurchase;state.nearShop=false;state.dollars=250;refresh();card,controls=plant()
 controls.FinishLagoon.click();controls.Buy.click()
 assert(card.preview==Finishes.options[productId].Lagoon and #sent==2,"Remote catalogue allowed a purchase")
+purchase=PurchaseFlow.request(nil,coralId,"exact-away-id",0)
+state.profileRevision=10;purchaseRevision=10;now=20
+refresh();card,controls=plant()
+assert(controls.Buy.Active and controls.Buy.Text==t("retryPurchase"),"Existing exact v29 retry control unavailable away")
+local previousControl=controls.Buy
+previousControl.click()
+assert(#sent==3 and sent[3].requestId=="exact-away-id","Away renderer did not send same pending ID")
+now=40;state.profileRevision=11;purchaseRevision=11;refresh();card,controls=plant()
+local staleControl=controls.Buy
+purchaseRevision=12 -- same housing revision, but newer full-profile evidence
+refresh();card,controls=plant()
+assert(not controls.Buy.Active,"Away rendered Active ignored full profile watermark")
+staleControl.click();assert(#sent==3,"Previously active stale revision callback sent request")
+state.profileRevision=12;refresh();card,controls=plant()
+local staleRequest=controls.Buy
+purchase=PurchaseFlow.request(nil,coralId,"different-pending-id",0)
+staleRequest.click();assert(#sent==3,"Stale same SKU callback issued a different pending request")
+purchase=nil;refresh();card,controls=plant()
+assert(not controls.Buy.Active,"Away renderer enabled new purchase")
+
+'''
+# Observe the actual render-key dependency separately from manual refresh.
+key_start = source.index("\t\tif purchase and not s.nearShop then")
+key_body = source[key_start:source.index("\n\t\tfor _, owned in s.items do", key_start)]
+key_check = r'''
+local function awayKey(s)
+ local key="same-housing-revision"
+ ACTUAL_AWAY_KEY
+ return key
+end
+state.nearShop=false;state.profileRevision=20;purchaseRevision=20
+purchase=PurchaseFlow.request(nil,coralId,"key-fixture",0)
+local yes=awayKey(state)
+purchaseRevision=21
+assert(awayKey(state)~=yes,"Actual render key ignored newer full profile watermark with same housing revision")
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
-    script.write(header + shop_catalog + body + "\n" + checks)
+    script.write(header + shop_catalog + body + "\n" + checks + key_check.replace("ACTUAL_AWAY_KEY",key_body))
     script.flush()
     subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
 print("PASS ShopFinishesUI: nine cards, first purchase, EN/RU, 44px targets, live preview, exact pending SKU and retry")

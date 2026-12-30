@@ -136,6 +136,7 @@ local Rental=require("../src/server/Domain/Rental")
 local Terms=require("../src/server/Domain/RentalRules")
 local Economy=require("../src/server/Domain/Economy")
 local Furniture=require("../src/server/Domain/Furniture")
+local Held=require("../src/server/Domain/HeldPurchaseProof")
 local p=Profile.new(7)
 p.onboarding={step="DONE",completed=true}
 p.wallet.dollars=1200

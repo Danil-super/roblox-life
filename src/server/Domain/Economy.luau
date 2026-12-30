@@ -502,6 +502,21 @@ function Economy.settleTeam(
 	return true
 end
 
+-- The durable local acquisition record is sufficient to reconstruct an
+-- already confirmed purchase, even after recent receipt history rolls over.
+-- This constructor performs no read/write or payment authorization.
+function Economy.ownedPurchaseReceipt(itemId: string, item: Profile.Item): Receipt
+	return {
+		operationId = item.purchaseOperationId,
+		kind = "Purchase",
+		subjectId = item.catalogItemId,
+		dollarsDelta = -item.paidDollars,
+		xpDelta = 0,
+		itemInstanceId = itemId,
+		at = item.acquiredAt,
+	}
+end
+
 function Economy.purchase(
 	profile: ProfileData,
 	requestId: string,
@@ -526,16 +541,7 @@ function Economy.purchase(
 			if item.catalogItemId ~= catalogId then
 				return nil, "OperationConflict"
 			end
-			return {
-				operationId = operationId,
-				kind = "Purchase",
-				subjectId = catalogId,
-				dollarsDelta = -item.paidDollars,
-				xpDelta = 0,
-				itemInstanceId = ownedId,
-				at = item.acquiredAt,
-			},
-				nil
+			return Economy.ownedPurchaseReceipt(ownedId, item), nil
 		end
 	end
 	local product = Config.catalog[catalogId]

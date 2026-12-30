@@ -7,6 +7,7 @@ local Profile = require("./Domain/Profile")
 local Economy = require("./Domain/Economy")
 local Config = require("./Domain/EconomyConfig")
 local Furniture = require("./Domain/Furniture")
+local Held = require("./Domain/HeldPurchaseProof")
 local RoomRules = require("./Domain/RoomRules")
 local Models = require(RS.Assets.FurnitureModels)
 local Types = require(RS.Shared.HomeTypes)
@@ -219,17 +220,58 @@ function Service.start(profiles: ProfileService.API): ()
 		ack: string?,
 		openShop: boolean?,
 		placementAck: string?,
-		storeAck: string?
+		storeAck: string?,
+		heldIntent: Held.Proof?,
+		heldContext: Context?
 	): ()
 		if player.Parent ~= Players then
 			return
 		end
 		local c = context(player)
-		local p = profiles.read(player)
-		if p then
+		local sameContext = heldContext == nil
+			or (c == heldContext and contexts[player] == heldContext)
+		local p = if sameContext then profiles.read(player) else nil
+		if heldContext and player.Parent ~= Players then
+			return
+		end
+		-- A confirmed header may be observed while busy, but never export
+		-- data from a mismatched actor/new-format context or targeted failure.
+		local profileRevision = if p then Held.profileRevision(p, player.UserId) else nil
+		local suppress = not sameContext
+			or (
+				p ~= nil
+				and p.schemaVersion == Profile.OWN_WORKSHOP_SCHEMA_VERSION
+				and profileRevision == nil
+			)
+		local available = p ~= nil and not c.saving and not suppress
+		local heldPurchaseProof: Held.Proof? = nil
+		if heldContext then
+			local sameHome = false
+			if
+				heldIntent
+				and p
+				and available
+				and contexts[player] == heldContext
+				and player:GetAttribute("ProfileStatus") == "Ready"
+			then
+				heldPurchaseProof, sameHome = Held.recheck(p, player.UserId, heldIntent)
+			end
+			if not heldPurchaseProof and not sameHome then
+				-- Do not leave an ordinary visible proof on a failed targeted
+				-- response, even for an old client with no revision watermark.
+				suppress = true
+			end
+			if contexts[player] ~= heldContext then
+				-- Header or proof from a replaced context is not current.
+				profileRevision, heldPurchaseProof, suppress = nil, nil, true
+			end
+		end
+		if suppress then
+			p, available, reason = nil, false, "Unavailable"
+		elseif p then
 			syncEditorLayout(c, p)
 		end
-		local home = profiles.home(player)
+		local home = if suppress then nil else profiles.home(player)
 		local items: { Types.Owned } = {}
 		local catalog: { Types.Product } = {}
 		for id, product in Config.catalog do
@@ -333,7 +375,9 @@ function Service.start(profiles: ProfileService.API): ()
 						else Furniture.layout,
 				}
 				else nil,
-			available = p ~= nil and not c.saving,
+			available = available,
+			profileRevision = profileRevision,
+			heldPurchaseProof = heldPurchaseProof,
 			dollars = if p then p.wallet.dollars else 0,
 			revision = if p then p.housing.revision else 0,
 			editorId = c.editorId,
@@ -351,6 +395,9 @@ function Service.start(profiles: ProfileService.API): ()
 			openShop = openShop,
 			plan = if p then HomePlan.evaluate(items) else nil,
 		}
+		if heldContext and player.Parent ~= Players then
+			return
+		end
 		state:FireClient(player, snapshot)
 	end
 	local function changed(player: Player): ()
@@ -479,6 +526,25 @@ function Service.start(profiles: ProfileService.API): ()
 			}
 			preview:FireClient(player, result)
 			return
+		end
+		-- An exact already-acquired held receipt is read-only status, not
+		-- purchase authority. It may settle a lost reply even away/respawning;
+		-- every new, wrong-SKU or ordinary command retains the original guard.
+		if
+			action == "buy"
+			and p.schemaVersion == Profile.OWN_WORKSHOP_SCHEMA_VERSION
+			and purchaseRequestId ~= nil
+			and type(d.catalogId) == "string"
+		then
+			local heldIntent, heldReason =
+				Held.intent(p, player.UserId, purchaseRequestId, d.catalogId)
+			if heldIntent then
+				send(player, nil, purchaseRequestId, nil, nil, nil, heldIntent, c)
+				return
+			elseif heldReason then
+				send(player, heldReason, purchaseRequestId, nil, nil, nil, nil, c)
+				return
+			end
 		end
 		local character = player.Character
 		local nonce = c.editorId

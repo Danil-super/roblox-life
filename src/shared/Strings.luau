@@ -567,6 +567,9 @@ ru["homeErrorLimitReached"] = "Достигнут лимит операции."
 en["homeErrorRestart"] = "Editor closed after respawning. Your furniture is safe."
 ru["homeErrorRestart"] =
 	"Редактор закрыт после возрождения. Мебель сохранена."
+en["homeErrorAlreadyInWorkshop"] = "Already in your workshop. No second charge."
+ru["homeErrorAlreadyInWorkshop"] =
+	"Предмет уже в твоей мастерской. Повторного списания нет."
 en["homeErrorBought"] = "Purchased! Return home and open Furnish room."
 ru["homeErrorBought"] =
 	"Куплено! Вернись домой и открой «Обустроить»."

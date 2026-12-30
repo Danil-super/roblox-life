@@ -46,6 +46,26 @@ export type Career = {
 	nook: boolean,
 	atelier: boolean?,
 }
+-- Historical purchase proof, independent of home-placement inventory.
+-- Only the server may construct it from the fresh confirmed profile.
+export type HeldPurchaseReceipt = {
+	operationId: string,
+	kind: "Purchase",
+	subjectId: string,
+	dollarsDelta: number,
+	xpDelta: number,
+	itemInstanceId: string,
+	at: number,
+}
+export type HeldPurchaseProof = {
+	requestId: string,
+	ownerUserId: number,
+	location: "Workshop",
+	profileRevision: number,
+	workshopRevision: number,
+	modelVersion: number,
+	receipt: HeldPurchaseReceipt,
+}
 export type Snapshot = {
 	rental: {
 		price: number,
@@ -60,6 +80,8 @@ export type Snapshot = {
 	available: boolean,
 	dollars: number,
 	revision: number,
+	profileRevision: number?,
+	heldPurchaseProof: HeldPurchaseProof?,
 	editorId: string,
 	homeName: string,
 	origin: { number },

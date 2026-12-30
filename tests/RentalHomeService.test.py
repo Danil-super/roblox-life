@@ -22,6 +22,7 @@ local RentalRules=require("../src/server/Domain/RentalRules")
 local HomePlan=require("../src/shared/HomePlan")
 local Finishes=require("../src/server/Domain/RoomFinishes")
 local Codec=require("../src/server/Domain/OwnWorkshopCodec")
+local Held=require("../src/server/Domain/HeldPurchaseProof")
 local Inventory=require("../src/shared/FurnitureInventory")
 local StoreFlow=require("../src/shared/StoreFlow")
 local PlacementFlow=require("../src/shared/PlacementFlow")
@@ -76,7 +77,17 @@ local model=object("Model","Home_7",workspace);model:SetAttribute("OwnerUserId",
 local home={model=model,origin=vector(64,0,0)}
 for _,name in {"BedBase","Mattress","Blanket","Pillow"} do object("BasePart",name,model)end
 local player={UserId=7,CharacterAdded=signal,CharacterRemoving=signal}
-local Players={PlayerAdded=signal,PlayerRemoving=signal,GetPlayers=function()return {player}end}
+local profileStatus="Ready"
+local statusHook
+function player:GetAttribute(key)
+ assert(key=="ProfileStatus")
+ if statusHook then local hook=statusHook;statusHook=nil;hook()end
+ return profileStatus
+end
+local removed
+local removalSignal={Connect=function(_,fn)removed=fn end}
+function removalSignal:Fire(actor)assert(removed);removed(actor)end
+local Players={PlayerAdded=signal,PlayerRemoving=removalSignal,GetPlayers=function()return {player}end}
 player.Parent=Players
 local character=object("Model","Character",workspace);player.Character=character
 local root=object("BasePart","HumanoidRootPart",character);root.Position=home.origin+vector(8,2,4)
@@ -106,10 +117,10 @@ local p=Profile.new(7)
 p.onboarding={step="DONE",completed=true}
 p.wallet.dollars=1500
 local changed,writes,attempts=nil,0,0
-local history
+local history,readOverride
 local profiles={
  changed={Connect=function(_,fn)changed=fn end},
- read=function(actor)assert(actor==player);return Profile.copy(p,history)end,
+ read=function(actor)assert(actor==player);if readOverride then return readOverride()end;return Profile.copy(p,history)end,
  home=function(actor)assert(actor==player);return home end,
  change=function(actor,mutate,guard)
   assert(actor==player and (not guard or guard()))
@@ -124,7 +135,7 @@ local profiles={
 '''
 checks = r'''
 Service.start(profiles)
-assert(latest.available and latest.nearHome and #latest.items==0)
+assert(latest.available and latest.nearHome and #latest.items==0 and latest.profileRevision==nil and latest.heldPurchaseProof==nil)
 local function send(packet)
  handler(player,packet)
  assert(latest.available and latest.error==nil,tostring(latest.error))
@@ -267,15 +278,15 @@ end
 assert(not staleHeldModel.Parent and not folder():FindFirstChild(held) and folder():FindFirstChild(apartmentId)==oldActive
  and #folder():GetChildren()==1 and modelCreations==beforeProjectionCreations,
  "Home reconciliation retained/created a workshop model or replaced ordinary model")
--- Explicit FUTURE gate evidence, not an accepted writable workshop UX.
--- The old purchase proof reader has no location-independent item status yet.
+-- The existing legacy observer must still not falsely confirm from the
+-- home-only list and bare acknowledgement. The new status path is separate.
 local exactReplay=assert(Economy.purchase(p,"workshop-held-fixture","floor-plant-v1","must-not-mint",999),"Held item paid replay lost exact receipt")
 assert(exactReplay.itemInstanceId==held and p.inventory["must-not-mint"]==nil and p.wallet.dollars==beforeMoney and #p.recentOperations==beforeReceipt,
  "Held item replay double-debited or minted")
 local pendingBuy=PurchaseFlow.request(nil,"floor-plant-v1","workshop-held-fixture",0)
 local pendingProof,proofOutcome,proofId=PurchaseFlow.observe(pendingBuy,latest.items,"workshop-held-fixture",nil)
 assert(pendingProof==pendingBuy and proofOutcome=="Pending" and proofId==nil,
- "Until R2 purchase proof is redesigned, do not falsely confirm from home-only list/ack")
+ "Legacy observer must not falsely confirm from home-only list/ack")
 
 local editor=latest.editorId
 local heldPose={x=8,z=6,rotationY=0,mode="Grid"}
@@ -329,6 +340,133 @@ assert(not homeListContains(held) and not folder():FindFirstChild(held) and fold
  and #folder():GetChildren()==1 and modelCreations==beforeProjectionCreations,
  "Refused home workshop commands created a duplicate model or falsely Stored item")
 print("PASS home workshop guard: real snapshots/preview/commands reject held item, no false client success, ordinary alternate/replay preserved")
+-- R2b's exact read-only prior-status route on the real callback. This is a
+-- synthetic confirmed v29 fixture, not an enabled profile writer/lease.
+local function query(req,sku)
+ handler(player,{action="buy",requestId=req,catalogId=sku})
+ return latest
+end
+local function heldQuery()return query("workshop-held-fixture","floor-plant-v1")end
+local startAttempts,startWrites,startSeq=attempts,writes,seq
+local lostReceipt=heldQuery() -- Leave this first response unobserved, like a lost ack.
+assert(lostReceipt.heldPurchaseProof and lostReceipt.available and not lostReceipt.nearShop
+ and lostReceipt.profileRevision==p.revision and seq==startSeq and attempts==startAttempts and writes==startWrites,
+ "Already acquired held status away must not call transaction or generate new purchase ID")
+player.Character=nil -- Respawn does not invalidate owner-bound historical status.
+local repeated=heldQuery()
+local pp=repeated.heldPurchaseProof
+assert(pp and pp.ownerUserId==7 and pp.location=="Workshop" and pp.requestId=="workshop-held-fixture"
+ and pp.receipt.itemInstanceId==held and pp.receipt.operationId==exactReplay.operationId and pp.receipt.subjectId==exactReplay.subjectId
+ and pp.receipt.dollarsDelta==exactReplay.dollarsDelta and pp.receipt.at==exactReplay.at and pp.modelVersion==heldModelVersion
+ and pp.profileRevision==repeated.profileRevision and pp.workshopRevision==p.ownWorkshop.revision and not homeListContains(held),
+ "Repeated held status after respawn did not contain exact current historical receipt")
+local resolved,kind,resolvedItem,watermark=PurchaseFlow.observeSnapshot(pendingBuy,repeated,7,true,nil)
+assert(resolved==nil and kind=="ConfirmedWorkshop" and resolvedItem==nil and watermark==p.revision,
+ "Actual lost historical ack away did not settle independent proof")
+assert(attempts==startAttempts and writes==startWrites and p.revision==beforeRevision and p.wallet.dollars==beforeMoney,
+ "Held replay re-entered purchase/store or changed money/revision")
+player.Character=character
+
+handler(player,{action="sync"})
+assert(latest.heldPurchaseProof==nil and latest.profileRevision==p.revision,"Unrelated sync cached a previous held proof")
+local awayNew=query("new-never-buy","floor-plant-v1")
+assert(awayNew.error=="GoShop" and not awayNew.heldPurchaseProof and attempts==startAttempts,"New away request bypassed purchase guard")
+local awayWrong=query("workshop-held-fixture","side-table-v1")
+assert(awayWrong.error=="GoShop" and not awayWrong.heldPurchaseProof and attempts==startAttempts,"Wrong SKU away bypassed original guard")
+root.Position=counter.Position
+local wrong=query("workshop-held-fixture","side-table-v1")
+assert(wrong.error=="OperationConflict" and not wrong.heldPurchaseProof and writes==startWrites and attempts==startAttempts+1,
+ "Wrong SKU inside shop changed original request conflict semantics")
+root.Position=home.origin+vector(8,2,4)
+startAttempts=attempts
+profileStatus="Saving"
+local busy=heldQuery()
+assert(not busy.available and busy.error=="Unavailable" and not busy.heldPurchaseProof and #busy.items==0
+ and busy.profileRevision==p.revision and attempts==startAttempts,"Saving held status emitted proof or failed observation-only header")
+profileStatus="Ready"
+
+local function secondRead(fresh)
+ local reads=0
+ readOverride=function()
+  reads+=1
+  if reads==1 then return Profile.copy(p,history) end
+  return fresh()
+ end
+ local response=heldQuery()
+ readOverride=nil
+ assert(reads==2,"Must build status from fresh second confirmed read")
+ return response
+end
+local function unavailable(response)
+ assert(response and not response.available and response.error=="Unavailable" and not response.heldPurchaseProof and #response.items==0
+  and response.dollars==0 and response.plan==nil and response.career==nil and response.homeName=="",
+  "A targeted failed fresh recheck leaked visible proof or profile data")
+ local still,result=PurchaseFlow.observeSnapshot(pendingBuy,response,7,true,nil)
+ assert(still==pendingBuy and result=="Pending","Pre-watermark observer falsely confirmed a failed targeted response")
+ assert(attempts==startAttempts and writes==startWrites,"Failed read-only proof fell through to purchase writer")
+end
+unavailable(secondRead(function()return nil end))
+local downgrade=Profile.copy(p,history)
+downgrade.schemaVersion=27;downgrade.ownWorkshop=nil
+unavailable(secondRead(function()return downgrade end))
+local wrongOwner=Profile.copy(p,history);wrongOwner.userId=8
+unavailable(secondRead(function()return wrongOwner end))
+local mismatch=Profile.copy(p,history)
+mismatch.inventory[held].acquiredAt+=1
+unavailable(secondRead(function()return mismatch end))
+local older=Profile.copy(p,history);older.revision-=1
+unavailable(secondRead(function()return older end))
+-- A replaced HomeService context during read must not return an old proof
+-- even when the raw receipt still matches.
+local replaced=secondRead(function()
+ Players.PlayerRemoving:Fire(player)
+ return Profile.copy(p,history)
+end)
+unavailable(replaced)
+assert(replaced.profileRevision==nil,"Replaced context published stale revision header")
+-- A context replaced during the Ready getter after the earlier check must
+-- also suppress an otherwise successful pure receipt recheck.
+statusHook=function()Players.PlayerRemoving:Fire(player)end
+local replacedLate=heldQuery()
+unavailable(replacedLate)
+assert(replacedLate.profileRevision==nil,"Post-check context replacement published proof/header")
+local afterContext=heldQuery()
+assert(afterContext.heldPurchaseProof and afterContext.available,"Fresh same-owner context no longer confirms")
+
+-- General malformed-foreign version-aware snapshots are unavailable and
+-- contain no ownership/receipt data even on sync.
+readOverride=function()return wrongOwner end
+handler(player,{action="sync"})
+readOverride=nil
+assert(not latest.available and latest.error=="Unavailable" and #latest.items==0 and latest.dollars==0
+ and latest.profileRevision==nil and latest.homeName=="","Malformed foreign v29 snapshot leaked private data")
+
+-- A genuinely same exact prior item moving to home before response is
+-- represented by ordinary *real* visible ownership, not a workshop claim.
+local moved=Profile.copy(p,history)
+moved.ownWorkshop.placements[held]=nil;moved.ownWorkshop.revision+=1;moved.revision+=1
+moved=assert(Profile.decode(moved,7,history),"Home-transition synthetic fresh profile invalid")
+local ordinaryProof=secondRead(function()return moved end)
+assert(ordinaryProof.available and not ordinaryProof.heldPurchaseProof and homeListContains(held) and ordinaryProof.profileRevision==moved.revision,
+ "Same exact item newly home-eligible did not emit truthful ordinary data")
+local ordinaryPending,ordinaryResult,id=PurchaseFlow.observeSnapshot(pendingBuy,ordinaryProof,7,true,watermark)
+assert(ordinaryPending==nil and ordinaryResult=="Confirmed" and id==held,"Real fresh home item failed ordinary confirmation")
+
+local zero=Profile.copy(p,history)
+zero.inventory[held].paidDollars=0;zero.inventory[held].acquiredAt=0
+zero.recentOperations={}
+zero=assert(Profile.decode(zero,7,history),"Historical zero fixture rejected")
+readOverride=function()return Profile.copy(zero,history)end
+local priorZero=heldQuery()
+readOverride=nil
+assert(priorZero.heldPurchaseProof and priorZero.heldPurchaseProof.receipt.dollarsDelta==0 and priorZero.heldPurchaseProof.receipt.at==0,
+ "Server replaced zero/aged historical amount or time")
+assert(select(2,PurchaseFlow.observeSnapshot(pendingBuy,priorZero,7,true,nil))=="ConfirmedWorkshop","Valid zero proof did not settle")
+assert(writes==startWrites and attempts==startAttempts and p.revision==beforeRevision and p.wallet.dollars==beforeMoney
+ and p.ownWorkshop.placements[held]==beforeWorkshop and #p.recentOperations==beforeReceipt,
+ "Status/recheck scenarios changed actual paid item or profile")
+print("PASS actual HomeService: read-only lost ack away/respawn, exact proof/current header, changed/foreign/context failure empty, old guard and zero history")
+
 
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
