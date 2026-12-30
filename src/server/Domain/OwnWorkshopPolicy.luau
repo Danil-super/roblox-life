@@ -2,27 +2,12 @@
 -- A pure, unbound policy. It neither owns a catalogue quote nor writes a profile.
 local Profile = require("./Profile")
 local Config = require("./EconomyConfig")
+local Codec = require("./OwnWorkshopCodec")
 local Policy = {}
 local MAX = 9007199254740991
 type Data = { [string]: unknown }
-export type Quote = {
-	quoteId: string,
-	catalogId: string,
-	templateId: string,
-	templateVersion: number,
-	dollars: number,
-}
-export type Deed = {
-	ownerUserId: number,
-	operationId: string,
-	requestId: string,
-	quoteId: string,
-	catalogId: string,
-	templateId: string,
-	templateVersion: number,
-	paidDollars: number,
-	acquiredAt: number,
-}
+export type Quote = Codec.Quote
+export type Deed = Codec.Deed
 export type AcquisitionContext = {
 	qualified: boolean?,
 	now: unknown,
@@ -43,112 +28,9 @@ export type PlacementContext = {
 }
 export type PlacementResult = { allowed: boolean, alreadyPlaced: boolean?, reason: string? }
 
--- Keep runtime immutability compatible with both the engine LSP and CLI analyzer.
-local function immutable<T>(value: T): T
-	table.freeze(value :: any)
-	return value
-end
-
--- Roblox static getmetatable expects tagged tables; the runtime guard accepts
--- arbitrary raw JSON-like inputs and rejects metatables before reading fields.
-local function fields(raw: unknown, allowed: { [string]: boolean }): Data?
-	if type(raw) ~= "table" or getmetatable(raw :: any) ~= nil then
-		return nil
-	end
-	local data: Data = {}
-	for key, value in next, raw :: Data do
-		if type(key) ~= "string" or allowed[key] ~= true then
-			return nil
-		end
-		data[key] = value
-	end
-	return data
-end
-
-local function requestIdValid(value: unknown): boolean
-	return type(value) == "string" and #value <= 80 and Profile.identifier(value)
-end
-
-function Policy.operationId(ownerUserId: unknown): string?
-	if not Profile.integer(ownerUserId, 1, MAX) then
-		return nil
-	end
-	-- Singleton namespace: later retries or different request IDs cannot allocate a second deed.
-	return "personal-workshop:" .. string.format("%.0f", ownerUserId :: number)
-end
-
-function Policy.quote(raw: unknown): Quote?
-	local data = fields(raw, {
-		quoteId = true,
-		catalogId = true,
-		templateId = true,
-		templateVersion = true,
-		dollars = true,
-	})
-	if
-		not data
-		or not Profile.identifier(data.quoteId)
-		or not Profile.identifier(data.catalogId)
-		or not Profile.identifier(data.templateId)
-		or not Profile.integer(data.templateVersion, 1, 1000000)
-		or not Profile.integer(data.dollars, 1, Config.maxDollars)
-	then
-		return nil
-	end
-	local result: Quote = {
-		quoteId = data.quoteId :: string,
-		catalogId = data.catalogId :: string,
-		templateId = data.templateId :: string,
-		templateVersion = data.templateVersion :: number,
-		dollars = data.dollars :: number,
-	}
-	return immutable(result)
-end
-
--- Historical terms must be explicitly supplied by a trusted server caller.
--- The live quote may change; a previously acquired deed uses its original terms.
-function Policy.deed(raw: unknown, ownerUserId: unknown, historicalQuote: unknown): Deed?
-	local terms, operation = Policy.quote(historicalQuote), Policy.operationId(ownerUserId)
-	local data = fields(raw, {
-		ownerUserId = true,
-		operationId = true,
-		requestId = true,
-		quoteId = true,
-		catalogId = true,
-		templateId = true,
-		templateVersion = true,
-		paidDollars = true,
-		acquiredAt = true,
-	})
-	if
-		not data
-		or not terms
-		or not operation
-		or data.ownerUserId ~= ownerUserId
-		or data.operationId ~= operation
-		or not requestIdValid(data.requestId)
-		or data.quoteId ~= terms.quoteId
-		or data.catalogId ~= terms.catalogId
-		or data.templateId ~= terms.templateId
-		or data.templateVersion ~= terms.templateVersion
-		or data.paidDollars ~= terms.dollars
-		or not Profile.integer(data.acquiredAt, 1, MAX)
-	then
-		return nil
-	end
-	local result: Deed = {
-		ownerUserId = ownerUserId :: number,
-		operationId = operation,
-		requestId = data.requestId :: string,
-		quoteId = terms.quoteId,
-		catalogId = terms.catalogId,
-		templateId = terms.templateId,
-		templateVersion = terms.templateVersion,
-		paidDollars = terms.dollars,
-		acquiredAt = data.acquiredAt :: number,
-	}
-	return immutable(result)
-end
+Policy.operationId = Codec.operationId
+Policy.quote = Codec.quote
+Policy.deed = Codec.deed
 
 local function rejected(reason: string): Acquisition
 	return { kind = "Rejected", reason = reason }
@@ -166,7 +48,7 @@ function Policy.acquisition(
 	if not operation or actorUserId ~= profile.userId then
 		return rejected("NotOwner")
 	end
-	local request = fields(rawRequest, {
+	local request = Codec.fields(rawRequest, {
 		requestId = true,
 		quoteId = true,
 		catalogId = true,
@@ -174,7 +56,7 @@ function Policy.acquisition(
 	})
 	if
 		not request
-		or not requestIdValid(request.requestId)
+		or not Codec.requestIdValid(request.requestId)
 		or not Profile.identifier(request.quoteId)
 		or not Profile.identifier(request.catalogId)
 		or not Profile.integer(request.expectedDollars, 1, Config.maxDollars)
@@ -238,7 +120,7 @@ function Policy.acquisition(
 		paidDollars = terms.dollars,
 		acquiredAt = context.now :: number,
 	}
-	return { kind = "Eligible", proposal = immutable(proposal) }
+	return { kind = "Eligible", proposal = Codec.immutable(proposal) }
 end
 
 -- Initial safe decor whitelist, not a workshop SKU or a new price catalogue.

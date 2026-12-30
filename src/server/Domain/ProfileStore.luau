@@ -1,6 +1,7 @@
 --!strict
 -- One coordinator per player/key. UpdateAsync is the sole persistence boundary.
 local Profile = require("./Profile")
+local Workshop = require("./OwnWorkshopCodec")
 type Data = Profile.Profile
 export type Adapter = { update: (string, (unknown) -> unknown) -> (boolean, unknown) }
 export type Session = {
@@ -30,7 +31,22 @@ type Intent = {
 local MAX = 9007199254740991
 local Store = {}
 
-local function decode(raw: unknown, userId: number): Record?
+-- The compatible decoder is deliberately broader than permitted gameplay.
+-- Check raw version before every adapter return, even same-token/same-write
+-- retries. A readable newer profile must not receive a lease-only update.
+local function readOnlyRaw(raw: unknown): boolean
+	if type(raw) ~= "table" then
+		return false
+	end
+	local payload: unknown = rawget(raw :: { [string]: unknown }, "profile")
+	if type(payload) ~= "table" then
+		return false
+	end
+	local version: unknown = rawget(payload :: { [string]: unknown }, "schemaVersion")
+	return type(version) == "number" and version > Profile.MAX_WRITABLE_SCHEMA_VERSION
+end
+
+local function decode(raw: unknown, userId: number, history: Workshop.History?): Record?
 	if type(raw) ~= "table" then
 		return nil
 	end
@@ -61,7 +77,7 @@ local function decode(raw: unknown, userId: number): Record?
 	then
 		return nil
 	end
-	local profile = Profile.decode(fields.profile, userId)
+	local profile = Profile.decode(fields.profile, userId, history)
 	if profile == nil then
 		return nil
 	end
@@ -80,7 +96,8 @@ function Store.new(
 	userId: number,
 	token: string,
 	clock: () -> number,
-	ttl: number
+	ttl: number,
+	history: Workshop.History?
 ): Session
 	assert(Profile.integer(userId, 1, MAX), "Positive profile owner required")
 	assert(
@@ -100,6 +117,10 @@ function Store.new(
 	local function usable(): boolean
 		local current = confirmed
 		if state ~= "Ready" or busy or current == nil then
+			return false
+		end
+		if current.profile.schemaVersion > Profile.MAX_WRITABLE_SCHEMA_VERSION then
+			state = "Lost"
 			return false
 		end
 		local time = now()
@@ -127,8 +148,16 @@ function Store.new(
 				denial = "InvalidClock"
 				return nil
 			end
-			local current = if raw ~= nil then decode(raw, userId) else nil
+			if readOnlyRaw(raw) then
+				denial = "UnsupportedWritableVersion"
+				return nil
+			end
+			local current = if raw ~= nil then decode(raw, userId, history) else nil
 			if raw ~= nil and current == nil then
+				return nil
+			end
+			if current and current.profile.schemaVersion > Profile.MAX_WRITABLE_SCHEMA_VERSION then
+				denial = "UnsupportedWritableVersion"
 				return nil
 			end
 			if intent.kind == "load" then
@@ -195,7 +224,7 @@ function Store.new(
 				return nil
 			end
 			if intent.profile ~= nil then
-				current.profile = Profile.copy(intent.profile)
+				current.profile = Profile.copy(intent.profile, history)
 			end
 			current.commitId = intent.writeId
 			current.leaseOwner = if intent.kind == "close" then "" else token
@@ -215,10 +244,11 @@ function Store.new(
 				else "Lost"
 			return false, denial
 		end
-		local saved = decode(result, userId)
+		local saved = if readOnlyRaw(result) then nil else decode(result, userId, history)
 		local time = now()
 		if
 			saved == nil
+			or saved.profile.schemaVersion > Profile.MAX_WRITABLE_SCHEMA_VERSION
 			or time == nil
 			or saved.commitId ~= intent.writeId
 			or (intent.kind ~= "close" and (saved.leaseOwner ~= token or saved.leaseUntil <= time))
@@ -269,7 +299,7 @@ function Store.new(
 				return false, "NotReady"
 			end
 			busy = true
-			local candidate = Profile.copy(current.profile)
+			local candidate = Profile.copy(current.profile, history)
 			local ran, accepted = pcall(change, candidate)
 			busy = false
 			if not ran or not accepted then
@@ -279,9 +309,18 @@ function Store.new(
 				return false, "LimitReached"
 			end
 			candidate.revision = current.profile.revision + 1
-			local validated = Profile.decode(candidate, userId)
+			if
+				type(candidate.schemaVersion) == "number"
+				and candidate.schemaVersion > Profile.MAX_WRITABLE_SCHEMA_VERSION
+			then
+				return false, "UnsupportedWritableVersion"
+			end
+			local validated = Profile.decode(candidate, userId, history)
 			if validated == nil then
 				return false, "InvalidMutation"
+			end
+			if validated.schemaVersion > Profile.MAX_WRITABLE_SCHEMA_VERSION then
+				return false, "UnsupportedWritableVersion"
 			end
 			return prepare("commit", validated, guard)
 		end,
@@ -302,7 +341,9 @@ function Store.new(
 			return prepare("close", nil)
 		end,
 		read = function(): Data?
-			return if usable() and confirmed ~= nil then Profile.copy(confirmed.profile) else nil
+			return if usable() and confirmed ~= nil
+				then Profile.copy(confirmed.profile, history)
+				else nil
 		end,
 		status = function(): string
 			if state == "Ready" and not busy then

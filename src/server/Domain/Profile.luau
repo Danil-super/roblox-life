@@ -8,6 +8,8 @@ local Access = require("./RoomAccess")
 local Team = require("./TeamProject")
 local Move = require("./MovingJob")
 local WorkwearCatalog = require("./WorkwearCatalog")
+local Values = require("./ProfileValues")
+local Workshop = require("./OwnWorkshopCodec")
 
 export type Receipt = {
 	operationId: string,
@@ -76,6 +78,7 @@ export type Workwear = {
 export type Profile = {
 	schemaVersion: number,
 	workwear: Workwear?,
+	ownWorkshop: Workshop.Workshop?,
 	stoolsBuilt: number?,
 	shelvesBuilt: number?,
 	cabinetsBuilt: number?,
@@ -118,7 +121,12 @@ export type Profile = {
 	recentOperations: { Receipt },
 }
 type Data = { [string]: unknown }
-local Profile = { CHECKPOINT_SCHEMA_VERSION = 27, WORKWEAR_SCHEMA_VERSION = 28 }
+local Profile = {
+	CHECKPOINT_SCHEMA_VERSION = 27,
+	WORKWEAR_SCHEMA_VERSION = 28,
+	OWN_WORKSHOP_SCHEMA_VERSION = 29,
+	MAX_WRITABLE_SCHEMA_VERSION = 28,
+}
 local steps = {
 	INTRO = 1,
 	JOB_LIST = 2,
@@ -133,20 +141,8 @@ local steps = {
 	DONE = 11,
 }
 
-function Profile.integer(value: unknown, minimum: number, maximum: number): boolean
-	return type(value) == "number"
-		and value == value
-		and value >= minimum
-		and value <= maximum
-		and value % 1 == 0
-end
-
-function Profile.identifier(value: unknown): boolean
-	return type(value) == "string"
-		and #value > 0
-		and #value <= 96
-		and string.match(value, "^[%w_:%-]+$") ~= nil
-end
+Profile.integer = Values.integer
+Profile.identifier = Values.identifier
 
 function Profile.giftId(value: unknown): boolean
 	return type(value) == "string" and #value == 32 and string.match(value, "^[a-f0-9]+$") ~= nil
@@ -324,13 +320,18 @@ local counterVersions: { [string]: number } = {
 	lampsRepaired = 19,
 	movesCompleted = 9,
 }
-function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
+function Profile.decode(
+	raw: unknown,
+	userId: number,
+	history: Workshop.History?
+): (Profile?, string?)
 	if raw == nil then
 		return nil, "Missing"
 	end
 	local root = asMap(raw, {
 		"schemaVersion",
 		"workwear",
+		"ownWorkshop",
 		"stoolsBuilt",
 		"shelvesBuilt",
 		"cabinetsBuilt",
@@ -369,9 +370,15 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	local version = root.schemaVersion
 	if
 		type(version) ~= "number"
-		or not Profile.integer(version, 1, Profile.WORKWEAR_SCHEMA_VERSION)
+		or not Profile.integer(version, 1, Profile.OWN_WORKSHOP_SCHEMA_VERSION)
 	then
 		return nil, "UnsupportedVersion"
+	end
+	if version < Profile.OWN_WORKSHOP_SCHEMA_VERSION and root.ownWorkshop ~= nil then
+		return nil, "Corrupt"
+	end
+	if version == Profile.OWN_WORKSHOP_SCHEMA_VERSION and getmetatable(raw :: any) ~= nil then
+		return nil, "Corrupt"
 	end
 	if
 		root.userId ~= userId
@@ -833,7 +840,10 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 	end
 	-- Only a completed purchase introduces v28. Do not silently drop an
 	-- outfit from an older profile or create one on login.
-	if version == Profile.WORKWEAR_SCHEMA_VERSION then
+	if
+		version == Profile.WORKWEAR_SCHEMA_VERSION
+		or (version > Profile.WORKWEAR_SCHEMA_VERSION and root.workwear ~= nil)
+	then
 		local item = asMap(root.workwear, { "catalogId", "paidDollars", "acquiredAt", "equipped" })
 		if
 			not profile.onboarding.completed
@@ -1041,6 +1051,32 @@ function Profile.decode(raw: unknown, userId: number): (Profile?, string?)
 		profile.housing.lease = { remaining = lease.remaining :: number, archive = interior }
 	elseif housing.lease ~= nil then
 		return nil, "Corrupt"
+	end
+	-- v29 is a pure compatible reader, not permission to acquire a live lease.
+	-- Use the decoded current AND archived housing references, never UI placement state.
+	if version == Profile.OWN_WORKSHOP_SCHEMA_VERSION then
+		local saved, why = Workshop.decode(
+			root.ownWorkshop,
+			userId,
+			profile.onboarding.completed,
+			history,
+			function(id: string): (string?, number?, boolean)
+				local item = profile.inventory[id]
+				if not item then
+					return nil, nil, false
+				end
+				return item.catalogItemId, item.modelVersion, item.doorFitted == true
+			end,
+			function(id: string): boolean
+				local lease = profile.housing.lease
+				return profile.housing.placements[id] ~= nil
+					or (lease ~= nil and lease.archive.placements[id] ~= nil)
+			end
+		)
+		if not saved then
+			return nil, why or "Corrupt"
+		end
+		profile.ownWorkshop = saved
 	end
 	local recent = root.recentOperations :: { [number]: unknown }
 	local count = 0
@@ -1311,8 +1347,8 @@ function Profile.chooseVehicle(profile: Profile, kind: string): boolean
 	return true
 end
 
-function Profile.copy(profile: Profile): Profile
-	local copy, reason = Profile.decode(profile, profile.userId)
+function Profile.copy(profile: Profile, history: Workshop.History?): Profile
+	local copy, reason = Profile.decode(profile, profile.userId, history)
 	assert(copy ~= nil, reason or "Invalid profile")
 	return copy
 end
