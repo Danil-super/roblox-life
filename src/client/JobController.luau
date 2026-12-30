@@ -19,6 +19,7 @@ local Finish = require(ReplicatedStorage.Shared.PaintFinish)
 local ResultScene = require("./PaintResultScene")
 local HomeObjective = require(ReplicatedStorage.Shared.HomeObjective)
 local Sites = require("./DistrictSites")
+local PortalRoute = require("./HomePortalRoute")
 local Controller = {}
 function Controller.start(
 	screen: ScreenGui,
@@ -1078,6 +1079,15 @@ function Controller.start(
 		else
 			goal = Goals.job(s, nearWall)
 		end
+		-- Only the map/marker leg changes; terminal action and acknowledged route stay on the true target.
+		goal, target = PortalRoute.project(
+			workspace:FindFirstChild("Homes"),
+			player.UserId,
+			screen:GetAttribute("VisitingOwnerId"),
+			goal,
+			target,
+			rootPart
+		)
 		navigation.update(goal, target, rootPart, navigating, t)
 		local home = player:GetAttribute("HomePosition")
 		local routePoints, routeIndex = navigation.route()

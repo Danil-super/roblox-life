@@ -53,6 +53,12 @@
       "$className": "ServerStorage",
       "DevelopmentSettings": {
         "$className": "Folder",
+        "PersonalHomeGateEnabled": {
+          "$className": "BoolValue",
+          "$properties": {
+            "Value": false
+          }
+        },
         "WorkwearSalesEnabled": {"$className": "BoolValue", "$properties": {"Value": false}},
         "AdvancedPaintCoverEnabled": {"$className": "BoolValue", "$properties": {"Value": false}},
         "StudioDataStoreTest": {"$className": "BoolValue", "$properties": {"Value": false}},

@@ -9,6 +9,7 @@ source = (ROOT / 'src/client/WalkingRoute.luau').read_text()
 body = source[source.index('local Route = {}'):source.index('\nreturn Route')]
 header = r'''
 local Progress=require("../src/shared/PathProgress")
+local Geometry=require("../src/shared/HomePortalGeometry")
 local Enum={PathStatus={Success=1},PathWaypointAction={Walk=1}}
 local Vector3={}
 local mt={}
@@ -111,6 +112,22 @@ tick();tick()
 assert(prior.destroyed==1 and #refreshed.points()==3,"Refresh leaked/reused stale path")
 lateBlocked(100);assert(#refreshed.points()==3,"Queued old Blocked invalidated replacement")
 refreshed.destroy()
+local guestOwner=9
+local function gateRoom(id,x,label)
+ local modifier={Label=label}
+ local volume={Position=Vector3.new(x,4.5,0),FindFirstChildOfClass=function()return modifier end,IsA=function(_,k)return k=="BasePart"end}
+ return {GetAttribute=function()return id end,FindFirstChild=function()return volume end}
+end
+workspace.FindFirstChild=function()return{GetChildren=function()return{gateRoom(7,0,"PortalHome_7"),gateRoom(9,64,"PortalHome_9"),gateRoom(9,64,"RoomOwner_9"),gateRoom(11,128,"PortalHome_11")}end}end
+local visiter=Route.start(7,function()return guestOwner end)
+visiter.update(Vector3.new(64,3,7),Vector3.new(64,3,9.5),"exit",stamp+100);tick();tick()
+local costs=configs[#configs].Costs
+assert(costs.PortalHome_7==1 and costs.PortalHome_9==1 and costs.RoomOwner_9==math.huge and costs.PortalHome_11==math.huge,"Guest exit cost granted unrelated room")
+visiter.update(Vector3.new(64,3,16),Vector3.new(0,3,15),"outside",stamp+101);tick();tick()
+assert(configs[#configs].Costs.PortalHome_9==math.huge,"Guest cost escaped actual interior")
+guestOwner=nil;visiter.update(Vector3.new(64,3,7),Vector3.new(0,3,15),"revoked",stamp+102);tick();tick()
+assert(configs[#configs].Costs.PortalHome_9==math.huge,"Revoked guest route retained foreign cost")
+visiter.destroy()
 print("WalkingRoute: async/cancellation/throttle/recovery/costs/bounds/cleanup passed")
 '''
 with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / '.tools') as handle:

@@ -156,6 +156,8 @@ function Controller.start(
 	end)
 	local response = remote.OnClientEvent:Connect(function(state: Snapshot)
 		current = state
+		-- Private local route/prompt hint only; the server still checks actual membership.
+		screen:SetAttribute("VisitingOwnerId", state.visiting)
 		if state.notice then
 			version += 1
 			local show = version
@@ -173,6 +175,7 @@ function Controller.start(
 	end)
 	panel.Destroying:Once(function()
 		response:Disconnect()
+		screen:SetAttribute("VisitingOwnerId", nil)
 		toast:Destroy()
 	end)
 	render()

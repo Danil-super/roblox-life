@@ -1400,6 +1400,10 @@ en["offerAcceptAtStation"], ru["offerAcceptAtStation"] =
 en["offerDetails"], ru["offerDetails"] = "Details", "Подробнее"
 en["offerDetailsLoading"], ru["offerDetailsLoading"] =
 	"Offer details are loading", "Уточняем условия заказа"
+en["homePortalEnter"], ru["homePortalEnter"] = "Enter home", "Войти домой"
+en["homePortalExit"], ru["homePortalExit"] = "Leave room", "Выйти из комнаты"
+en["homePortalDoor"], ru["homePortalDoor"] = "Home entrance", "Вход в дом"
+en["homePortalAtDoor"], ru["homePortalAtDoor"] = "At the door", "У двери"
 en["offerRouteRetry"], ru["offerRouteRetry"] =
 	"No route\nRetry", "Нет маршрута\nПовторить"
 en["offerAssembleChoices"], ru["offerAssembleChoices"] =

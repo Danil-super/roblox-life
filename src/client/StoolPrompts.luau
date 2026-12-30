@@ -36,7 +36,15 @@ function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 		end
 	end
 	local function paint(prompt: ProximityPrompt): ()
-		prompt.Enabled = prompt:GetAttribute("Owner") == player.UserId
+		local owner = prompt:GetAttribute("Owner")
+		prompt.Enabled = (
+			owner == player.UserId
+			or (
+				prompt.Name == "HomePortalExit"
+				and type(owner) == "number"
+				and screen:GetAttribute("VisitingOwnerId") == owner
+			)
+		)
 			and screen.Enabled
 			and screen:GetAttribute("ModalOpen") ~= true
 			and player:GetAttribute("ProfileStatus") == "Ready"
@@ -59,6 +67,8 @@ function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 				or instance.Name == "DividerAction"
 				or instance.Name == "TeamAction"
 				or instance.Name == "WorkwearAction"
+				or instance.Name == "HomePortalEntry"
+				or instance.Name == "HomePortalExit"
 			)
 		then
 			prompts[instance] = true
@@ -73,6 +83,7 @@ function Controller.start(screen: ScreenGui, language: () -> string): () -> ()
 			end
 		end),
 		screen:GetAttributeChangedSignal("ModalOpen"):Connect(render),
+		screen:GetAttributeChangedSignal("VisitingOwnerId"):Connect(render),
 		screen:GetPropertyChangedSignal("Enabled"):Connect(render),
 		player:GetAttributeChangedSignal("ProfileStatus"):Connect(render),
 		UIS:GetPropertyChangedSignal("PreferredInput"):Connect(function()
