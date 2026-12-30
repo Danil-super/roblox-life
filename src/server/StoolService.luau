@@ -269,7 +269,10 @@ function Service.start(profiles: Profiles.API): ()
 						if view.model.Parent ~= home.model then
 							return
 						end
-						if not confirmed or Economy.assemblyCount(confirmed, kit) ~= submittedOrder then
+						if
+							not confirmed
+							or Economy.assemblyCount(confirmed, kit) ~= submittedOrder
+						then
 							draw("kitRetry")
 							return
 						end
