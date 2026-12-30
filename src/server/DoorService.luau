@@ -1,5 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local Http = game:GetService("HttpService")
 local Profiles = require("./ProfileService")
 local Repair = require("./Domain/DoorRepair")
 local Economy = require("./Domain/Economy")
@@ -7,6 +9,9 @@ local Scene = require("./DoorScene")
 local Plans = require("./Domain/DistrictPlan")
 local Service = {}
 function Service.start(profiles: Profiles.API)
+	local remote = RS:WaitForChild("DistrictJobCommand")
+	assert(remote:IsA("RemoteEvent"), "District job command missing")
+	local abandon: { [Player]: (string) -> () } = {}
 	local function attach(owner: Player)
 		local home, p = profiles.home(owner), profiles.read(owner)
 		if
@@ -20,6 +25,7 @@ function Service.start(profiles: Profiles.API)
 		local model, aim, render, assets = Scene.create(home.model, home.origin)
 		local sequence = (p.doorsRepaired or 0) + 1
 		local work = Repair.new(sequence)
+		local attempt: string? = nil
 		local busy = false
 		local function offer(index: number): Repair.State?
 			local available = assets()
@@ -61,6 +67,10 @@ function Service.start(profiles: Profiles.API)
 			aim:ClearAllChildren()
 			render(work)
 			local phase = work.phase
+			model:SetAttribute(
+				"CancelToken",
+				if phase == "Offer" or phase == "Paid" then nil else attempt
+			)
 			local nextOrder = if phase == "Paid" then sequence + 1 else sequence
 			local quote = if phase == "Offer" or phase == "Paid" then offer(nextOrder) else work
 			if not quote then
@@ -177,6 +187,7 @@ function Service.start(profiles: Profiles.API)
 								return
 							end
 							sequence, work = nextIndex, selected
+							attempt = Http:GenerateGUID(false)
 						end
 						message = Repair.advance(work, key)
 					end
@@ -185,8 +196,51 @@ function Service.start(profiles: Profiles.API)
 				action.Parent = aim
 			end
 		end
+		abandon[owner] = function(token)
+			if
+				busy
+				or attempt == nil
+				or token ~= attempt
+				or work.phase == "Offer"
+				or work.phase == "Paid"
+				or owner.Parent ~= Players
+				or profiles.home(owner) ~= home
+				or model.Parent ~= home.model
+				or owner:GetAttribute("ProfileStatus") ~= "Ready"
+			then
+				return
+			end
+			local character = owner.Character
+			local hum = if character and character:IsDescendantOf(workspace)
+				then character:FindFirstChildOfClass("Humanoid")
+				else nil
+			local profile = profiles.read(owner)
+			if not hum or hum.Health <= 0 or not profile then
+				return
+			end
+			-- A successful handover with a lost reply must never become an abandoned order.
+			if (profile.doorsRepaired or 0) >= sequence then
+				sequence = profile.doorsRepaired or sequence
+				work = Repair.new(sequence)
+				work.phase = "Paid"
+			else
+				-- The same unpaid sequence and seed are offered again, with no profile write.
+				work = offer(sequence) or Repair.new(sequence)
+			end
+			attempt = nil
+			draw(nil)
+		end
 		draw(nil)
 	end
+	remote.OnServerEvent:Connect(function(owner: Player, action: unknown, token: unknown)
+		local handler = abandon[owner]
+		if handler and action == "abandonDoor" and type(token) == "string" and #token <= 36 then
+			handler(token)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(owner: Player)
+		abandon[owner] = nil
+	end)
 	profiles.changed:Connect(attach)
 	for _, p in Players:GetPlayers() do
 		attach(p)

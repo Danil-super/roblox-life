@@ -35,6 +35,8 @@ function Controller.start(
 	local command = ReplicatedStorage:WaitForChild("JobCommand")
 	local stateEvent = ReplicatedStorage:WaitForChild("JobState")
 	assert(command:IsA("RemoteEvent") and stateEvent:IsA("RemoteEvent"), "Job remotes missing")
+	local districtCommand = ReplicatedStorage:WaitForChild("DistrictJobCommand")
+	assert(districtCommand:IsA("RemoteEvent"), "District job command missing")
 	local state: Types.Snapshot? = nil
 	local nearWall = false
 	local lastError: string? = nil
@@ -285,7 +287,10 @@ function Controller.start(
 				and not acceptancePending()
 				and not (abandon and abandon.pending())
 		end,
-		homeAction
+		homeAction,
+		function(token: string)
+			districtCommand:FireServer("abandonDoor", token)
+		end
 	)
 	local painter = PaintController.start(screen, send, language)
 	local interaction: ClientInteraction.API

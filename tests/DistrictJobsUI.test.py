@@ -26,6 +26,8 @@ end}
 local function child(parent,kind,name)local node=Instance.new(kind);node.Parent,node.Name=parent,name;return node end
 local UDim2={new=function()return {} end,fromScale=function()return {} end,fromOffset=function(x,y)return {X=x,Y=y} end}
 local Vector2={new=function()return {} end,zero={}}
+local now=10
+local os={clock=function()return now end}
 local Vector3={new=function(x,y,z)return {X=x,Y=y,Z=z} end}
 local Color3={fromRGB=function()return {} end}
 local Enum={Font={}}
@@ -56,9 +58,9 @@ rates = server[server.index("\tlocal minPay, maxPay"):server.index("\n\tlocal co
 checks += "\nlocal EconomyConfig=Config\n" + rates + """
 moving.attrs.Rent=require("../src/server/Domain/MovingJob").rent;nook.attrs.OfferPay=Config.nookPay.dollars;moving.attrs.OfferPay=120;courier.attrs.OfferPay=45
 local player=Instance.new("Player");player.UserId=1;player.attrs.OnboardingStep="PLACE"
-local lang,ready,selected="en",true,{}
+local lang,ready,selected="en",true,{}\nlocal cancelled={}
 local function t(k)return Strings.text(lang,k) end
-local render=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end)
+local render=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end,function(token)table.insert(cancelled,token)end)
 local open=jobs:FindFirstChild("District");local page=jobs:FindFirstChild("DistrictPage")
 local list=page:FindFirstChild("List");local function card(k)return list:FindFirstChild(k)end
 render();open.click();assert(not open.Visible and not page.Visible,"Directory opened before DONE")
@@ -76,7 +78,71 @@ lang="ru";render();assert(card("Repair").Text:find("Продолжить",1,true
 sort.click();order({"Renovation","Moving","Repair","Workshop","Courier"})
 assert(card("Repair").SelectionOrder==3,"Payout sort affected by active job")
 sort.click();order({"Repair","Workshop","Courier","Moving","Renovation"})
-door.attrs.Phase="Paid";render();order({"Workshop","Courier","Repair","Moving","Renovation"})
+local abandon=card("RepairAbandon")
+local keep=card("KeepRepair")
+local confirm=card("ConfirmRepair")
+assert(not abandon.Visible, "No server attempt: repair must not be cancellable")
+door.attrs.CancelToken="door-one"
+render();assert(abandon.Visible and not keep.Visible and not confirm.Visible)
+assert(abandon.Position.Y==74 and card("Workshop").Position.Y==124,"Repair controls overlapped other cards")
+abandon.click()
+assert(keep.Visible and confirm.Visible and #cancelled==0 and abandon.Text==t("districtRepairAbandonWarning"))
+assert(abandon.Text:find("Без выплаты",1,true),"Russian confirmation did not name the lost progress/payment")
+keep.click()
+assert(not confirm.Visible and #cancelled==0,"Keeping the order sent a cancellation")
+abandon.click()
+door.attrs.CancelToken="newer"
+confirm.click()
+assert(#cancelled==0,"Stale confirmation sent a cancellation")
+render();assert(not confirm.Visible)
+lang="en";render();abandon.click()
+assert(abandon.Text==t("districtRepairAbandonWarning"),"English confirmation missing")
+confirm.click();confirm.click()
+assert(#cancelled==1 and cancelled[1]=="newer" and abandon.Text==t("districtRepairAbandonPending"),
+ "A confirmation sent no token or repeated it immediately")
+-- Same active attempt, delayed replication; closing or changing UI must never revoke it.
+for _,locale in {"en","ru"} do
+ lang=locale;render()
+ assert(keep.Text==t("abandonClose") and confirm.Text==t("saving") and not confirm.Active,
+  "Pending cancellation falsely offers Keep, or permits an immediate retry: "..locale)
+ assert(abandon.Text==t("districtRepairAbandonPending"))
+ keep.click();assert(not page.Visible,"Pending Close did not close the directory")
+ open.click();abandon.click();confirm.click()
+ assert(page.Visible and keep.Text==t("abandonClose") and not confirm.Active and #cancelled==1,
+  "Close/reopen reset pending state or retry cooldown: "..locale)
+end
+page:FindFirstChild("Back").click();open.click();confirm.click()
+assert(keep.Text==t("abandonClose") and #cancelled==1 and not confirm.Active,"Back reset pending")
+jobs.Visible=false;jobs.changed();render()
+jobs.Visible=true;render();open.click();confirm.click()
+assert(keep.Text==t("abandonClose") and #cancelled==1 and not confirm.Active,"Phone close reset pending")
+ready=false;render();assert(not page.Visible)
+ready=true;render();open.click();confirm.click()
+assert(keep.Text==t("abandonClose") and #cancelled==1 and not confirm.Active,"Profile readiness reset pending")
+door.attrs.Phase="Diagnose";render()
+assert(keep.Text==t("abandonClose") and #cancelled==1,"A step of the same attempt reset pending")
+door.Parent=nil;render()
+assert(abandon.Visible and keep.Text==t("abandonClose") and not confirm.Active,"Unavailable model falsely ended pending")
+door.Parent=room;render()
+now=11.99;confirm.click();render()
+assert(#cancelled==1 and not confirm.Active,"Retry early after delayed replication")
+now=12
+for _,locale in {"en","ru"} do
+ lang=locale;render()
+ assert(keep.Text==t("abandonClose") and confirm.Text==t("abandonRetry") and confirm.Active)
+end
+confirm.click();confirm.click()
+assert(#cancelled==2 and cancelled[2]=="newer" and not confirm.Active,"Retry duplicated or changed attempt")
+door.attrs.CancelToken="third";render()
+assert(not confirm.Visible and not keep.Visible and abandon.Visible and abandon.Active,
+ "New server attempt did not expire pending cancellation")
+abandon.click();confirm.click()
+assert(#cancelled==3 and cancelled[3]=="third","New attempt incorrectly inherited cooldown")
+keep.click();assert(not page.Visible)
+door.attrs.CancelToken=nil
+door.attrs.Phase="Paid";render();assert(not page.Visible,"Hidden server resolution stole focus")
+open.click();order({"Workshop","Courier","Repair","Moving","Renovation"})
+assert(not abandon.Visible and not confirm.Visible,"Paid repair still offers abandonment")
 assert(not card("Repair").Text:find(t("districtResume"),1,true),"Completed job still marked active")
 door.attrs.Phase="Offer";lang="en";render()
 moving.attrs.Rent=nil;render();order({"Workshop","Courier","Repair","Renovation"})

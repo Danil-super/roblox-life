@@ -20,7 +20,12 @@ local root={Position=point(2),IsA=function()return true end}
 local hum={Health=100}
 local char={IsDescendantOf=function()return true end,FindFirstChild=function()return root end,FindFirstChildOfClass=function()return hum end}
 local owner={UserId=18,Character=char,GetAttribute=function()return if ready then "Ready" else "Saving" end}
-local Players={GetPlayers=function()return {owner} end}
+local cancelRemoteHandler
+local cancelRemote={IsA=function()return true end,OnServerEvent={Connect=function(_,cb)cancelRemoteHandler=cb end}}
+local RS={WaitForChild=function()return cancelRemote end}
+local serial=0
+local Http={GenerateGUID=function()serial+=1;return "token-"..serial end}
+local Players={GetPlayers=function()return {owner} end,PlayerRemoving={Connect=function()end}}
 owner.Parent=Players
 local Enum={KeyCode={},RaycastFilterType={Exclude=1}}
 local Vector2={new=function()end}
@@ -49,7 +54,9 @@ local profiles={changed={Connect=function(_,cb)attach=cb end},home=function()ret
  read=function()return if uncertain then nil else data end,
  change=function(_,mutate,guard)
   ready=false
-  assert(guard() and mutate(data),"Saving blocked valid repair payout")
+  local token=model.CancelToken
+ if token then cancelRemoteHandler(owner,"abandonDoor",token) end
+ assert(guard() and mutate(data),"Saving blocked valid repair payout")
   calls+=1;ready=true;uncertain=true
  end}
 """
@@ -71,13 +78,41 @@ ready=false;use("doorAccept");ready=true
 assert(phase=="Offer" and calls==0,"Unauthorized hold advanced order")
 accept.begin(owner);owner.Character=table.clone(char);now+=.4;accept.fire(owner)
 assert(phase=="Offer","Replaced character kept the hold")
+local function cancel(actor,token)
+ cancelRemoteHandler(actor,"abandonDoor",token)
+end
+cancel(owner,"stale");assert(phase=="Offer","Inactive door was abandoned")
 use("doorAccept");accept.fire(owner)
+local firstToken,firstOrder,firstSeed=assert(model.CancelToken),model.OrderId,model.Seed
+use("doorInspect");local oldPrompt=shown.doorHinge
+oldPrompt.begin(owner)
+cancel(other,firstToken);cancel(owner,"bogus")
+assert(phase=="Diagnose","Invalid cancellation changed a repair")
+ready=false;cancel(owner,firstToken);ready=true
+assert(phase=="Diagnose","Unready profile cancelled an order")
+hum.Health=0;cancel(owner,firstToken);hum.Health=100
+assert(phase=="Diagnose","Dead character cancelled an order")
+cancel(owner,firstToken)
+assert(phase=="Offer" and not model.CancelToken and calls==0 and data.wallet.dollars==0 and data.progression.xp==0,
+ "Abandonment changed profile or failed to reset the repair")
+assert(model.OrderId==firstOrder and model.Seed==firstSeed and model.OfferPay==65,"Abandonment changed the offer")
+now+=.4;oldPrompt.fire(owner)
+assert(phase=="Offer","Old prompt advanced the reset repair")
+use("doorAccept")
+local secondToken=assert(model.CancelToken)
+assert(secondToken~=firstToken,"Same-order retry reused its cancellation token")
+cancel(owner,firstToken)
+assert(phase=="Inspect" and model.CancelToken==secondToken and calls==0,"Replay abandoned a new attempt")
 for _,key in {"doorInspect","doorHinge","doorPin","doorAdjust","doorAdjust","doorFasten","doorOpen","doorClose"} do use(key)end
 assert(phase=="Submit" and calls==0,"Functional test paid early")
 use("doorSubmit")
 assert(phase=="Submit" and uncertain and data.wallet.dollars==65,"Uncertain response lost the order")
-uncertain=false;use("doorSubmit")
-assert(phase=="Paid" and calls==1 and data.doorsRepaired==1,"Retry paid twice")
+cancel(owner,secondToken)
+assert(phase=="Submit" and uncertain,"Abandonment closed an uncertain payout")
+uncertain=false;cancel(owner,secondToken)
+assert(phase=="Paid" and calls==1 and data.doorsRepaired==1 and data.wallet.dollars==65,"Abandonment changed confirmed payment")
+cancel(owner,secondToken)
+assert(phase=="Paid" and not model.CancelToken and calls==1,"Replay reset a paid repair")
 local function steps(keys)for _,k in keys do use(k)end end
 local latch={"doorLatch","doorPlate","doorAdjust","doorFasten","doorOpen","doorClose"}
 steps({"doorAccept","doorInspect"});steps(latch);use("doorSubmit");uncertain=false;use("doorSubmit")
@@ -100,4 +135,4 @@ with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as sc
     script.write(fixture + body + checks)
     script.flush()
     subprocess.run([str(root / ".tools/bin/luau"), script.name], check=True)
-print("PASS door service: access, character change, hold, functional check and uncertain handover")
+print("PASS door service: ownership, hold, safe local abandonment, replay and uncertain handover")
