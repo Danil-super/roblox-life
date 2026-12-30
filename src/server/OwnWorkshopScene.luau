@@ -2,6 +2,7 @@
 -- Standalone original workshop asset. The returned model is unparented; this
 -- module does not own, open, spawn into, or register a workshop.
 local Geometry = require("./Domain/OwnWorkshopGeometry")
+local Shape = require("./OwnWorkshopShape")
 local Scene = {}
 export type View = {
 	model: Model,
@@ -14,6 +15,39 @@ export type View = {
 	outsideLanding: Part,
 	deskApproach: Part,
 }
+
+-- Exact actual construction provenance. Weak keys do not retain discarded Views.
+type Base = {
+	slot: number,
+	layout: Geometry.Layout,
+	origin: Vector3,
+	model: Model,
+	desk: Part,
+	leaf: Part,
+	entry: Part,
+	exit: Part,
+	insideLanding: Part,
+	outsideLanding: Part,
+	deskApproach: Part,
+	shape: Shape.Signature,
+}
+local constructed = setmetatable({} :: { [View]: Base }, { __mode = "k" })
+function Scene.verify(view: View, slot: number, layout: Geometry.Layout, owned: Folder?): boolean
+	local base = constructed[view]
+	return base ~= nil
+		and base.slot == slot
+		and base.layout == layout
+		and view.model == base.model
+		and view.origin == base.origin
+		and view.desk == base.desk
+		and view.leaf == base.leaf
+		and view.entry == base.entry
+		and view.exit == base.exit
+		and view.insideLanding == base.insideLanding
+		and view.outsideLanding == base.outsideLanding
+		and view.deskApproach == base.deskApproach
+		and Shape.matches(base.shape, nil, true, owned)
+end
 
 local function vector(p: Geometry.Point): Vector3
 	return Vector3.new(p.x, p.y, p.z)
@@ -324,7 +358,7 @@ function Scene.create(slot: unknown, layout: unknown): View?
 		m.Transparency = 1
 		return m
 	end
-	return {
+	local view: View = {
 		model = model,
 		origin = origin,
 		desk = solid.Desk,
@@ -335,6 +369,37 @@ function Scene.create(slot: unknown, layout: unknown): View?
 		outsideLanding = marker("OutsideLanding", plan.outsideLanding),
 		deskApproach = marker("DeskApproach", plan.deskApproach),
 	}
+	local signature = assert(Shape.capture(model), "Unexpected workshop base hierarchy")
+	assert(
+		signature.count == 104,
+		"Workshop base must retain 99 Parts, 2 Lights, 2 Folders and root"
+	)
+	local parts, lights, folders = 0, 0, 0
+	for _, descendant in model:GetDescendants() do
+		if descendant:IsA("Part") then
+			parts += 1
+		elseif descendant:IsA("PointLight") then
+			lights += 1
+		elseif descendant:IsA("Folder") then
+			folders += 1
+		end
+	end
+	assert(parts == 99 and lights == 2 and folders == 2, "Unexpected workshop base composition")
+	constructed[view] = {
+		slot = plan.slot,
+		layout = plan.layout,
+		origin = origin,
+		model = model,
+		desk = view.desk,
+		leaf = view.leaf,
+		entry = view.entry,
+		exit = view.exit,
+		insideLanding = view.insideLanding,
+		outsideLanding = view.outsideLanding,
+		deskApproach = view.deskApproach,
+		shape = signature,
+	}
+	return view
 end
 
 return table.freeze(Scene)

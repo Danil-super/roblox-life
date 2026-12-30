@@ -132,7 +132,7 @@ local decor: { [string]: boolean } = {
 	["bookcase-v1"] = true,
 }
 table.freeze(decor)
-local function allowedDecoration(item: Profile.Item): boolean
+function Policy.allowedDecoration(item: Profile.Item): boolean
 	local spec = Config.catalog[item.catalogItemId]
 	return decor[item.catalogItemId] == true
 		and spec ~= nil
@@ -160,7 +160,7 @@ local function placementSet(
 			return nil, 0
 		end
 		local item = profile.inventory[key]
-		if not item or not allowedDecoration(item) or inHousing(profile, key) then
+		if not item or not Policy.allowedDecoration(item) or inHousing(profile, key) then
 			return nil, 0
 		end
 		ids[key] = true
@@ -221,7 +221,7 @@ function Policy.placement(
 		end
 		return { allowed = true }
 	end
-	if not allowedDecoration(item) then
+	if not Policy.allowedDecoration(item) then
 		return cannotPlace("UnsupportedDecoration")
 	end
 	if inHousing(profile, id) then
