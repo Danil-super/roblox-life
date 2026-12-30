@@ -15,6 +15,10 @@ assert source.startswith('--!strict'), 'Runtime source must remain strict'
 header = r'''
 local scenario = SCENARIO
 local RealStore = require("../src/server/Domain/ProfileStore")
+local RealProfile = require("../src/server/Domain/Profile")
+local RealRental = require("../src/server/Domain/Rental")
+local RentalRules = require("../src/server/Domain/RentalRules")
+local rentalRejoin = scenario=="rental_rejoin"
 local queue, time = {}, 0
 local function schedule(fn, at) table.insert(queue, {co=coroutine.create(fn), at=at}) end
 local task = {}
@@ -22,7 +26,8 @@ function task.spawn(fn, ...) local args=table.pack(...); schedule(function() fn(
 function task.defer(fn, ...) task.spawn(fn, ...) end
 function task.wait(seconds) return coroutine.yield(seconds or 0.01) end
 function task.delay(seconds, fn) schedule(fn,time+seconds) end
-local os = {clock=function() return time end,time=function() return math.floor(100+time) end}
+local wallOffset=100
+local os = {clock=function() return time end,time=function() return math.floor(wallOffset+time) end}
 local math = table.clone(math)
 math.random=function() return 0 end
 local signal = {Connect=function() end}
@@ -68,7 +73,11 @@ local remote={OnServerEvent=signal,IsA=function() return true end}
 local profileCommand
 local profileRemote={OnServerEvent={Connect=function(_,fn)profileCommand=fn end},IsA=function()return true end}
 local ReplicatedStorage={WaitForChild=function(_,name) return if name=="ProfileCommand" then profileRemote else remote end}
-local HttpService={GenerateGUID=function() return "token" end}
+local tokenCount=0
+local HttpService={GenerateGUID=function()
+    if rentalRejoin then tokenCount+=1;return "token-"..tokenCount end
+    return "token"
+end}
 local phase, storeBusy, attempts="Loading",false,0
 local observed, destroyed, releases=0,0,0
 local wallet={onboarding={step="INTRO"},wallet={dollars=0},progression={paintingXP=0},housing={roomTemplateId="StarterDormTemplate_v1",roomTemplateVersion=1}}
@@ -89,7 +98,7 @@ local session={
     read=function() return if phase=="Ready" and not storeBusy then wallet else nil end,
 }
 local joining = scenario=="leave_before_commit" or scenario=="leave_after_commit"
-local exiting = joining or scenario=="shutdown_during_save"
+local exiting = joining or scenario=="shutdown_during_save" or rentalRejoin
 local stored, writes=nil,0
 local blockNext=false
 local adapter={update=function(_,transform)
@@ -104,7 +113,7 @@ local adapter={update=function(_,transform)
     return true,nextValue
 end}
 local Store=if exiting then RealStore else {new=function() return session end}
-local Profile={integer=function() return true end}
+local Profile=if rentalRejoin then RealProfile else {integer=function() return true end}
 local RoomRules={SLOTS=16}
 local Storage={create=function() return adapter end,preview=not exiting,name="CloudStub"}
 local World={
@@ -119,7 +128,7 @@ local Instance={new=function(_,class) return {Event=signal,Fire=function() end} 
 local services={Players=Players,HttpService=HttpService,ReplicatedStorage=ReplicatedStorage}
 local game={BindToClose=function(_,fn) shutdown=fn end,GetService=function(_,name) assert(services[name],name);return services[name] end}
 local dependencies={
- ["./Domain/Rental"]={consume=function(profile,seconds)
+ ["./Domain/Rental"]=if rentalRejoin then RealRental else {consume=function(profile,seconds)
   assert(scenario=="rental","Unexpected rental charge")
   table.insert(consumed,seconds);profile.housing.lease.remaining-=seconds;return true
  end},["./Domain/ProfileStore"]=Store,["./Domain/Profile"]=Profile,["./Domain/RoomRules"]=RoomRules,
@@ -141,7 +150,19 @@ local warn=print
 footer = r'''
 local api=serviceModule.start()
 local finishedClose=false
-if joining then
+local beforeRelease
+if rentalRejoin then
+    schedule(function()
+        assert(api.change(player,function(p)
+            p.onboarding={step="DONE",completed=true}
+            p.wallet.dollars=900
+            return RealRental.pay(p,p.housing.revision)
+        end),"Could not establish a confirmed rental")
+        assert(api.read(player).housing.lease.remaining==RentalRules.term+RentalRules.grace)
+    end,2)
+    schedule(function()beforeRelease=api.read(player).housing.lease.remaining end,42.9)
+    schedule(function()player.Parent=nil;removing(player);shutdown()end,43)
+elseif joining then
     schedule(function()player.Parent=nil;removing(player)end,1)
 elseif exiting then
     schedule(function()
@@ -193,6 +214,35 @@ while #queue>0 do
     assert(ok,tostring(duration))
     if coroutine.status(item.co)~="dead" then table.insert(queue,{co=item.co,at=time+duration}) end
 end
+if rentalRejoin then
+    assert(stored.leaseOwner=="" and releases==1 and destroyed==1,"Rental session did not release safely")
+    local persisted=stored.profile.housing.lease.remaining
+    local expected=RentalRules.term+RentalRules.grace
+    assert(persisted>0 and expected-persisted>=38 and expected-persisted<=42,
+        "Release did not count the actual online interval: "..tostring(expected-persisted))
+    assert(beforeRelease>persisted,"Release failed to persist seconds since the last visible snapshot")
+    assert(stored.profile.wallet.dollars==600,"Rental was charged again before rejoin")
+    -- A new server has a new monotonic clock. Advance only wall time by more
+    -- than the full rental + grace interval, then observe its first Ready state.
+    table.clear(queue);time=0;wallOffset+=expected+86400
+    player.Parent=Players;player.Character=nil;attrs={}
+    local fresh=serviceModule.start()
+    while #queue>0 do
+        table.sort(queue,function(a,b)return a.at<b.at end)
+        local item=table.remove(queue,1)
+        if item.at>0.1 then break end
+        time=item.at
+        local ok,duration=coroutine.resume(item.co)
+        assert(ok,tostring(duration))
+        if coroutine.status(item.co)~="dead" then table.insert(queue,{co=item.co,at=time+duration}) end
+    end
+    assert(attrs.ProfileStatus=="Ready" and homeCount==2,"Rejoin did not publish a new confirmed home")
+    local loaded=fresh.read(player)
+    assert(loaded and loaded.wallet.dollars==600 and loaded.housing.lease.remaining==persisted,
+        "Offline wall time consumed rental or changed wallet")
+    print("PASS lifecycle rental: persisted release",persisted,"first Ready after offline jump",loaded.housing.lease.remaining)
+    return
+end
 if exiting then
     if joining then
         assert(homeCount==0 and spawnCount==0 and observed==0,"Departed join published game state")
@@ -233,7 +283,7 @@ print("PASS lifecycle",scenario,"homes",homeCount,"character loads",spawnCount)
 failed = False
 for scenario in (
     'late_load', 'respawn', 'rental', 'spawn_retry', 'avatar_delayed', 'avatar_exit', 'avatar_usable',
-    'leave_before_commit', 'leave_after_commit', 'shutdown_during_save',
+    'leave_before_commit', 'leave_after_commit', 'shutdown_during_save', 'rental_rejoin',
 ):
     script = '--!strict\n' + header.replace('SCENARIO', '"'+scenario+'"') + '\nlocal serviceModule=(function()\n' + source + '\nend)()\n' + footer
     with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / ".tools") as f:

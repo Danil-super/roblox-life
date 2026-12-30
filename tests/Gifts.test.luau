@@ -4,6 +4,8 @@ local Store = require("../src/server/Domain/ProfileStore")
 local Gifts = require("../src/server/Domain/Gifts")
 local Economy = require("../src/server/Domain/Economy")
 local Config = require("../src/server/Domain/EconomyConfig")
+local Workwear = require("../src/server/Domain/Workwear")
+local WorkwearCatalog = require("../src/server/Domain/WorkwearCatalog")
 
 local time = 100
 local function now(): number
@@ -186,3 +188,110 @@ assert((Profile.decode(full, full.userId)), "Full valid inventory could not relo
 print(
 	"PASS gifts: durable reserve/decision/grant retries, decline and expiry, sequence and capacity"
 )
+
+-- Sales may be enabled in a separate QA build. Gifts must not lose the
+-- recipient's pending intent or either player's paid v28 ownership.
+local dressedSender = Store.new(adapter, 5, "dressed-sender", now, 300)
+local dressedRecipient = Store.new(adapter, 6, "dressed-recipient", now, 300)
+assert(dressedSender.load() and dressedRecipient.load(), "Workwear gift profiles could not load")
+assert(
+	dressedSender.transact(function(profile)
+		profile.onboarding = { step = "DONE", completed = true }
+		profile.wallet.dollars = 600
+		return Workwear.buy(profile, now()) and Workwear.setEquipped(profile, true)
+	end),
+	"Could not equip the sender's purchased outfit"
+)
+assert(
+	dressedRecipient.transact(function(profile)
+		profile.onboarding = { step = "DONE", completed = true }
+		profile.wallet.dollars = 600
+		profile.schemaVersion = Profile.CHECKPOINT_SCHEMA_VERSION
+		return true
+	end),
+	"Could not save an eligible v27 gift recipient"
+)
+local dressGiftId = string.rep("e", 32)
+assert(
+	dressedSender.transact(function(profile)
+		return Gifts.reserve(profile, 1, dressGiftId, 6, "side-table-v1", now())
+	end),
+	"Gift reserve rejected the sender's equipped v28 profile"
+)
+local savedOffer = assert(
+	assert(dressedSender.read(), "Sender unreadable after gift reserve").giftOutgoing,
+	"Gift reserve did not persist the offer"
+)
+assert(
+	dressedRecipient.transact(function(profile)
+		return Gifts.prepare(profile, savedOffer, now())
+	end),
+	"Recipient could not reserve an inventory slot"
+)
+assert(
+	dressedRecipient.transact(function(profile)
+		return Workwear.buy(profile, now())
+	end),
+	"v28 purchase rejected a pending gift invitation"
+)
+assert(
+	dressedSender.close() and dressedRecipient.close(),
+	"Mixed gift/workwear leases did not release"
+)
+
+local dressedSenderReload = Store.new(adapter, 5, "dressed-sender-reload", now, 300)
+local dressedRecipientReload = Store.new(adapter, 6, "dressed-recipient-reload", now, 300)
+assert(
+	dressedSenderReload.load() and dressedRecipientReload.load(),
+	"v28 gift profiles did not rejoin"
+)
+local beforeGift = assert(dressedRecipientReload.read(), "Prepared recipient is unreadable")
+assert(
+	assert(beforeGift.giftIncoming, "v28 purchase lost the pending incoming gift").id == dressGiftId,
+	"Rejoin changed the pending incoming gift ID"
+)
+assert(
+	Gifts.decide(adapter, savedOffer, "Accept", now) == "Accepted",
+	"Gift decision not committed"
+)
+assert(
+	dressedSenderReload.transact(function(profile)
+		return Gifts.settleSender(profile, dressGiftId, "Accepted")
+	end),
+	"A v28 sender could not settle the accepted gift"
+)
+assert(
+	dressedRecipientReload.transact(function(profile)
+		return Gifts.settleRecipient(profile, dressGiftId, "Accepted", now())
+	end),
+	"A v28 recipient could not claim the accepted gift"
+)
+assert(not dressedRecipientReload.transact(function(profile)
+	return Gifts.settleRecipient(profile, dressGiftId, "Accepted", now())
+end), "Replaying an accepted gift settled twice in v28")
+local dressedSenderData = assert(dressedSenderReload.read(), "Settled sender is unreadable")
+local dressedRecipientData =
+	assert(dressedRecipientReload.read(), "Settled recipient is unreadable")
+local dressItemId, dressItem = next(dressedRecipientData.inventory)
+assert(
+	dressedSenderData.schemaVersion == 28
+		and dressedRecipientData.schemaVersion == 28
+		and assert(dressedSenderData.workwear, "Sender lost owned workwear on gift settlement").equipped
+		and not assert(
+			dressedRecipientData.workwear,
+			"Recipient lost owned workwear on gift settlement"
+		).equipped,
+	"Gift settlement dropped v28 or changed equipped workwear"
+)
+assert(
+	not dressedSenderData.giftOutgoing
+		and not dressedRecipientData.giftIncoming
+		and dressedSenderData.wallet.dollars == 600 - WorkwearCatalog.price - savedOffer.dollars
+		and dressedRecipientData.wallet.dollars == 600 - WorkwearCatalog.price
+		and dressItemId == "gift:" .. dressGiftId
+		and dressItem
+		and dressItem.paidDollars == 0
+		and not next(dressedRecipientData.inventory, dressItemId),
+	"v28 gifts changed ownership, charged the recipient, duplicated the item, or kept a reservation"
+)
+print("PASS gifts/workwear: v28 ownership, pending receipt, rejoin and exactly-once grant coexist")

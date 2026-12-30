@@ -27,6 +27,7 @@ case "${1:-check}" in
     python3 tests/Desktop.test.py
     python3 tests/SeatReturn.test.py
     python3 tests/VisitService.test.py
+    python3 tests/WorkwearService.test.py
     python3 tests/GiftService.test.py
     python3 tests/TeamService.test.py
     python3 tests/HomePlannerUI.test.py
@@ -58,6 +59,7 @@ case "${1:-check}" in
     python3 tests/StudioLaunch.test.py
     python3 tests/BuildRecovery.test.py
     python3 tests/BuildLifecycle.test.py
+    python3 tests/RentalHomeService.test.py
     python3 tests/BuildGuidesUI.test.py
     python3 tests/PlacementUI.test.py
     python3 tests/BuildDrag.test.py
