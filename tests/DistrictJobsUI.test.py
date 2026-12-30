@@ -72,7 +72,8 @@ local districtCommand={FireServer=function(_,action,token)
  table.insert(cancelled,token);table.insert(cancelledKinds,(assert(actions[action],"Unexpected district command: "..action)))
 end}
 local function t(k)return Strings.text(lang,k) end
-local actualRender=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end,__ABANDON_CALLBACK__)
+local routeAck=true
+local actualRender=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k);return routeAck end,__ABANDON_CALLBACK__)
 local open=jobs:FindFirstChild("District");local page=jobs:FindFirstChild("DistrictPage")
 local list=page:FindFirstChild("List");local function card(k)return list:FindFirstChild(k)end
 local details=assert(page:FindFirstChild("OfferDetails"),"Directory lacks prospective offer details")
@@ -1079,8 +1080,11 @@ for _,locale in {"en","ru"} do
   assert(details:FindFirstChild("Route").Size.Y==44 and details:FindFirstChild("Back").Size.Y==44)
   details:FindFirstChild("Back").click();assert(not details.Visible and list.Visible and list.CanvasPosition==savedScroll and
    GuiService.SelectedObject==card(k) and #selected==before,"Back lost scroll/focus or changed route")
-  card(k).click();details:FindFirstChild("Route").click();details:FindFirstChild("Route").click()
-  assert(#selected==before+1 and selected[#selected]==k,"Route not explicit once")
+  card(k).click();routeAck=false;details:FindFirstChild("Route").click()
+  assert(details.Visible and not list.Visible and #selected==before+1 and details:FindFirstChild("Route").Text==t("offerRouteRetry"),"Failed ack consumed coherent quote")
+  actualRender();assert(details.Visible and #selected==before+1 and details:FindFirstChild("Route").Text==t("offerRouteRetry"),"Retry reset or followed automatically")
+  routeAck=true;details:FindFirstChild("Route").click();details:FindFirstChild("Route").click()
+  assert(#selected==before+2 and selected[#selected]==k and not details.Visible,"Explicit recovered route not acknowledged once")
  end
 end
 card("Moving").click();local beforeStale=#selected
@@ -1173,8 +1177,11 @@ for _,locale in {"en","ru"} do
    "Station prospective content or touch controls clipped")
   details:FindFirstChild("Back").click();assert(not details.Visible and list.Visible and list.CanvasPosition==scroll
    and GuiService.SelectedObject==card(k) and #selected==before,"Back lost focus or routed")
-  card(k).click();details:FindFirstChild("Route").click();details:FindFirstChild("Route").click()
-  assert(#selected==before+1 and selected[#selected]==k,"Explicit route was not once")
+  card(k).click();routeAck=false;details:FindFirstChild("Route").click()
+  assert(details.Visible and not list.Visible and #selected==before+1 and details:FindFirstChild("Route").Text==t("offerRouteRetry"),"Station failed ack consumed coherent quote")
+  actualRender();assert(details.Visible and #selected==before+1 and details:FindFirstChild("Route").Text==t("offerRouteRetry"),"Station retry reset or followed automatically")
+  routeAck=true;details:FindFirstChild("Route").click();details:FindFirstChild("Route").click()
+  assert(#selected==before+2 and selected[#selected]==k and not details.Visible,"Station recovered route was not once")
  end
 end
 door.attrs.Phase="Offer";door.attrs.Paired=false;door.attrs.Precision=false;door.attrs.OfferPay=65;render();card("Repair").click()
@@ -1225,7 +1232,8 @@ end
 door.attrs.Phase="Inspect";door.attrs.CancelToken="station-preview-pending";now=600;render();abandon.click();confirm.click()
 local stationaryPending=#cancelled;card("Renovation").click();assert(details.Visible)
 confirm.click();assert(#cancelled==stationaryPending,"Hidden pending control resent")
-details:FindFirstChild("Back").click();assert(keep.Text==t("abandonClose") and not confirm.Active and #cancelled==stationaryPending,"Complex preview reset ordinary pending")
+routeAck=false;details:FindFirstChild("Route").click();actualRender();assert(details.Visible and details:FindFirstChild("Route").Text==t("offerRouteRetry") and #cancelled==stationaryPending,"Failed route changed pending cancellation")
+routeAck=true;details:FindFirstChild("Back").click();assert(keep.Text==t("abandonClose") and not confirm.Active and #cancelled==stationaryPending,"Complex preview retry reset ordinary pending")
 card("Workshop").click();jobs.Visible=false;jobs.changed();assert(not details.Visible and not page.Visible)
 """
 # Execute the actual client command mapper too; tests must not hide a wrong remote action.

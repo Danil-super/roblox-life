@@ -144,6 +144,9 @@ local visitButton = button(apps, "Visits", UDim2.fromOffset(20, 372), UDim2.new(
 local giftButton = button(apps, "Gifts", UDim2.new(0.5, 4, 0, 372), UDim2.new(0.5, -24, 0, 44))
 local teamButton = button(apps, "Team", UDim2.fromOffset(20, 424), UDim2.new(1, -40, 0, 44))
 local openHousing: (string) -> () = function(_tab: string): () end
+local routeDistrict: (string) -> boolean = function(_kind: string): boolean
+	return false
+end
 local hideHousing: () -> () = function(): () end
 local travelGoal: () -> Goals.Goal? = function(): Goals.Goal?
 	return nil
@@ -164,6 +167,8 @@ end, function()
 	stopTravel()
 end, function(): HomeObjective.Cue?
 	return getHomeObjective()
+end, function(kind: string): boolean
+	return routeDistrict(kind)
 end)
 local housing = HomeController.start(
 	screen,
@@ -180,6 +185,9 @@ travelGoal, stopTravel = housing.travel, housing.stopRoute
 getHomeObjective = housing.objective
 openHousing = function(tab: string): ()
 	housing.show(tab)
+end
+routeDistrict = function(kind: string): boolean
+	return housing.routeDistrict(kind)
 end
 hideHousing = function(): ()
 	housing.hide()

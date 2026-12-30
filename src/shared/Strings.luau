@@ -1380,6 +1380,8 @@ en["offerAcceptAtStation"], ru["offerAcceptAtStation"] =
 en["offerDetails"], ru["offerDetails"] = "Details", "Подробнее"
 en["offerDetailsLoading"], ru["offerDetailsLoading"] =
 	"Offer details are loading", "Уточняем условия заказа"
+en["offerRouteRetry"], ru["offerRouteRetry"] =
+	"No route\nRetry", "Нет маршрута\nПовторить"
 en["offerAssembleChoices"], ru["offerAssembleChoices"] =
 	"Fasten 4 legs / 3 shelf joints / cabinet parts",
 	"Закрепить 4 ножки / 3 узла полки / детали тумбы"

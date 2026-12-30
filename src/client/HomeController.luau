@@ -735,14 +735,17 @@ function Controller.start(
 			then "Renovation"
 			else nil
 	end
+	local function closeForDistrict(): ()
+		exclusive()
+		hidePanels()
+		homePanel.Visible = false
+	end
 	local function followDistrict(kind: Sites.Kind): boolean
 		if planBlocked() or not districtAvailable(state, kind) then
 			return false
 		end
 		routeTarget, workshopStep = kind, nil
-		exclusive()
-		hidePanels()
-		homePanel.Visible = false
+		closeForDistrict()
 		return true
 	end
 	local function updateWorkshop(s: Types.Snapshot?): ()
@@ -1423,6 +1426,33 @@ function Controller.start(
 			render()
 		end,
 		render = render,
+		routeDistrict = function(kind: string): boolean
+			if
+				not Goals.isDistrict(kind)
+				or planBlocked()
+				or not districtAvailable(state, kind)
+			then
+				return false
+			end
+			-- A directory click is acknowledged only after the actual route resolves.
+			-- Do not hide its offer page, or replace a previous goal, on a failed handoff.
+			local previousTarget: ("Home" | "Shop" | Sites.Kind)? = routeTarget
+			local previousStep, previousGoal = workshopStep, workshopGoal
+			routeTarget, workshopStep = kind :: Sites.Kind, nil
+			updateWorkshop(state)
+			if routeTarget ~= kind or not workshopGoal then
+				routeTarget, workshopStep, workshopGoal = previousTarget, previousStep, previousGoal
+				return false
+			end
+			render()
+			if routeTarget ~= kind or not workshopGoal then
+				routeTarget, workshopStep, workshopGoal = previousTarget, previousStep, previousGoal
+				render()
+				return false
+			end
+			closeForDistrict()
+			return true
+		end,
 		show = function(tab: string): ()
 			if
 				tab == "Workshop"

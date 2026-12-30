@@ -28,7 +28,8 @@ function Controller.start(
 	hideHousing: () -> (),
 	travelGoal: () -> Goals.Goal?,
 	stopTravel: () -> (),
-	getHomeObjective: () -> HomeObjective.Cue?
+	getHomeObjective: () -> HomeObjective.Cue?,
+	routeDistrict: (string) -> boolean
 )
 	local player = Players.LocalPlayer
 	local preparationGoal = require("./PreparationGoal").start(screen, player.UserId)
@@ -287,7 +288,7 @@ function Controller.start(
 				and not acceptancePending()
 				and not (abandon and abandon.pending())
 		end,
-		homeAction,
+		routeDistrict,
 		function(kind: "Repair" | "Lamp" | "Workshop" | "Courier" | "Moving", token: string)
 			districtCommand:FireServer(
 				if kind == "Lamp"
