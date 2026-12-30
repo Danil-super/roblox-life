@@ -97,7 +97,7 @@ function Controller.start(
 	local locked = label(details, "Availability", 504, 44, 14)
 	local tip = label(details, "PerfectTip", 556, 50, 14)
 	local offerWorkPlan = Instance.new("Frame")
-	offerWorkPlan.Name, offerWorkPlan.Size = "OfferWorkPlan", UDim2.new(1, 0, 0, 0)
+	offerWorkPlan.Name, offerWorkPlan.Size = "OfferWorkPlan", UDim2.fromScale(1, 0)
 	offerWorkPlan.BackgroundTransparency, offerWorkPlan.Visible, offerWorkPlan.ZIndex, offerWorkPlan.Parent =
 		1, false, 9, details
 	offerWorkPlan.Active, offerWorkPlan.Selectable = false, false
