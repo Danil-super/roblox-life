@@ -76,8 +76,13 @@ function Controller.start(body: ScrollingFrame, language: () -> string)
 			local status = p.states[i]
 			row.title.Text, row.state.Text =
 				t(
-					if i == 2 and p.preparationPending
-						then (if s and s.coverStage == "Pickup"
+					if i == 2
+							and s
+							and s.paintPass == "Primer"
+							and s.phase == "Painting"
+						then "primerApply"
+						elseif i == 2 and p.preparationPending then (if s
+								and s.coverStage == "Pickup"
 							then "coverPickupTitle"
 							elseif s and s.coverStage == "Cover" then "coverApplyTitle"
 							else "jobScrape")

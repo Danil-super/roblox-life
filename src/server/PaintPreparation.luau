@@ -1,5 +1,6 @@
 --!strict
 local Painting = require("./Domain/Painting")
+local Zones = require(game:GetService("ReplicatedStorage").Shared.PrimerZones)
 export type API = { update: (Painting.State?, string, boolean) -> () }
 local Scene = {}
 function Scene.attach(
@@ -63,9 +64,14 @@ function Scene.attach(
 				for i = 1, 3 do
 					local patch = Instance.new("Part")
 					patch.Name = "OldFinish" .. i
-					patch.Size = Vector3.new(wall.Size.X * 0.22, wall.Size.Y * 0.45, 0.06)
+					patch.Size =
+						Vector3.new(wall.Size.X * Zones.width, wall.Size.Y * Zones.height, 0.06)
 					patch.CFrame = wall.CFrame
-						* CFrame.new((i - 2) * wall.Size.X * 0.29, 0, wall.Size.Z / 2 + 0.05)
+						* CFrame.new(
+							(i - 2) * wall.Size.X * Zones.spacing,
+							0,
+							wall.Size.Z / 2 + 0.05
+						)
 					patch.Color, patch.Material = Color3.fromRGB(117, 90, 72), Enum.Material.Slate
 					patch.Anchored, patch.CanCollide, patch.CanTouch, patch.CanQuery, patch.CastShadow =
 						true, false, false, false, false

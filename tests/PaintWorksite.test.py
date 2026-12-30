@@ -9,6 +9,7 @@ header=next(ast.literal_eval(n.value)for n in tree.body if isinstance(n,ast.Assi
 header+=r'''
 local Geometry=require("../src/shared/PaintGeometry")
 local Config=require("../src/shared/PaintConfig")
+local PrimerZones=require("../src/shared/PrimerZones")
 function meta:PointToObjectSpace(p)
  local out={};for i=1,3 do out[i]=0;for k=1,3 do out[i]+=self.r[k][i]*(({p.X,p.Y,p.Z})[k]-self.p[k])end end
  return Vector3.new(table.unpack(out))
@@ -53,6 +54,8 @@ assert(cloth.Material==Enum.Material.Fabric and not cloth.CanQuery and not cloth
 local count=#pool;site.update("Painting","mint",true,false);site.update("Ready","mint",true,false)
 assert(room:FindFirstChild("PaintWorksite")==model and #pool==count,"Sync/phase change recreated worksite")
 assert(colorMatches(model:FindFirstChild("TrayPaint").Color,Config.palette.mint)and colorMatches(model:FindFirstChild("BucketPaint").Color,Config.palette.mint),"Wrong confirmed paint color")
+site.update("Painting","rose",true,false,true)
+assert(room:FindFirstChild("PaintWorksite")==model and #pool==count and colorMatches(model:FindFirstChild("TrayPaint").Color,PrimerZones.color),"Primer tray used finish coat or rebuilt")
 site.update("ChooseMaterial","rose",true,false)
 assert(room:FindFirstChild("PaintWorksite")==model and #pool==count and colorMatches(model:FindFirstChild("BucketPaint").Color,Config.palette.rose),"New required color rebuilt model or stayed stale")
 for _,phase in {"Offer","Inspect","Prepare","Completed"}do

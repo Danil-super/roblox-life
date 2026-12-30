@@ -7,6 +7,7 @@ local GuiService = game:GetService("GuiService")
 local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.PaintConfig)
+local PrimerZones = require(ReplicatedStorage.Shared.PrimerZones)
 local Types = require(ReplicatedStorage.Shared.JobTypes)
 local Strings = require(ReplicatedStorage.Shared.Strings)
 type Point = { u: number, v: number }
@@ -29,6 +30,9 @@ function Controller.start(
 	local wall: BasePart? = nil
 	local snapshot: Types.Snapshot? = nil
 	local function paintColor(): Color3
+		if snapshot and snapshot.paintPass == "Primer" then
+			return Color3.new(table.unpack(PrimerZones.color))
+		end
 		local id = if snapshot then snapshot.requiredColorId or Config.colorId else Config.colorId
 		return Color3.new(table.unpack(Config.palette[id] or Config.color))
 	end
@@ -261,32 +265,59 @@ function Controller.start(
 		local t = function(k: string): string
 			return Strings.text(language(), k)
 		end
-		local coverage = View.progress(s.count, Config.columns * Config.rows, Config.threshold)
-		title.Text = string.format(
-			t("paintProgress"),
-			t(
-				if s.error == "ReviewSave"
-					then "jobErrorReviewSave"
-					elseif s.error == "Drying" then "paintWait"
-					elseif coverage.covered then "paintCovered"
-					elseif missing then "paintMissing"
-					else "paintDrag"
-			),
-			coverage.percent,
-			coverage.target
-		)
-		if coverage.covered and s.error ~= "Drying" and s.error ~= "ReviewSave" then
-			local finishKey = if coverage.percent == 100
-				then "paintPerfect"
-				elseif coverage.percent >= Config.finishExcellentPercent then "paintExcellent"
-				else "paintOptional"
-			title.Text = string.format(
-				t(finishKey),
-				coverage.percent,
-				if coverage.percent >= Config.finishExcellentPercent
-					then 100
-					else Config.finishExcellentPercent
+		local priming = s.paintPass == "Primer"
+		local primer = if priming
+				and s.available ~= false
+				and s.surfaceIndex == 1
+				and s.surfaceTotal == 2
+			then PrimerZones.project(
+				Config.columns,
+				Config.rows,
+				s.mask,
+				s.primerTargetMask,
+				s.primerTargetCount,
+				s.primerCovered
 			)
+			else nil
+		local coverage = if primer
+			then View.progress(primer.covered, primer.count, 1)
+			elseif priming then View.progress(0, 1, 1)
+			else View.progress(s.count, Config.columns * Config.rows, Config.threshold)
+		if priming then
+			title.Text = if primer
+				then string.format(
+					t(if coverage.covered then "primerCheckReady" else "primerProgress"),
+					primer.covered,
+					primer.count
+				)
+				else t("primerWaiting")
+		else
+			title.Text = string.format(
+				t("paintProgress"),
+				t(
+					if s.error == "ReviewSave"
+						then "jobErrorReviewSave"
+						elseif s.error == "Drying" then "paintWait"
+						elseif coverage.covered then "paintCovered"
+						elseif missing then "paintMissing"
+						else "paintDrag"
+				),
+				coverage.percent,
+				coverage.target
+			)
+			if coverage.covered and s.error ~= "Drying" and s.error ~= "ReviewSave" then
+				local finishKey = if coverage.percent == 100
+					then "paintPerfect"
+					elseif coverage.percent >= Config.finishExcellentPercent then "paintExcellent"
+					else "paintOptional"
+				title.Text = string.format(
+					t(finishKey),
+					coverage.percent,
+					if coverage.percent >= Config.finishExcellentPercent
+						then 100
+						else Config.finishExcellentPercent
+				)
+			end
 		end
 		if (s.surfaceTotal or 1) > 1 then
 			title.Text = string.format(
@@ -296,22 +327,34 @@ function Controller.start(
 			) .. " · " .. title.Text
 		end
 		fill.Size = UDim2.fromScale(coverage.fill, 1)
-		review.Active = active and cameraReady and not inspectPending
+		threshold.Visible = not priming or primer ~= nil
+		threshold.Position = UDim2.fromScale(if priming then 1 else Config.threshold, 0.5)
+		review.Active = active
+			and cameraReady
+			and not inspectPending
+			and (not priming or primer ~= nil)
 		review.AutoButtonColor = review.Active
 		review.BackgroundTransparency = if review.Active then 0 else 0.6
 		review.Text = t(
 			if inspectPending
-				then (if player:GetAttribute("ProfileStatus") == "Saving"
-					then "paintSavingWall"
+				then (if priming
+					then "primerChecking"
+					elseif player:GetAttribute("ProfileStatus") == "Saving" then "paintSavingWall"
 					else "paintChecking")
-				elseif reviewTimedOut then "paintCheckAgain"
-				else "inspectResult"
+				elseif reviewTimedOut then (if priming
+					then "primerCheckAgain"
+					else "paintCheckAgain")
+				else (if priming then "primerCheck" else "inspectResult")
 		)
 		leave.Text = t("leaveWork")
-		local remaining = math.max(0, Config.columns * Config.rows - s.count)
+		local remaining = if primer
+			then primer.count - primer.covered
+			elseif priming then 0
+			else math.max(0, Config.columns * Config.rows - s.count)
 		local showGaps = manualGaps or (missing and not coverage.covered)
-		gaps.Text = if remaining == 0
-			then t("paintNoGaps")
+		gaps.Text = if priming and primer == nil
+			then t("primerWaiting")
+			elseif remaining == 0 then t("paintNoGaps")
 			else string.format(
 				t(if showGaps then "paintGapsHide" else "paintGapsShow"),
 				remaining
@@ -324,7 +367,9 @@ function Controller.start(
 			ink.step(os.clock())
 		end
 		for i, stroke in strokes do
-			stroke.Enabled = showGaps and string.sub(s.mask, i, i) ~= "1"
+			stroke.Enabled = showGaps
+				and string.sub(s.mask, i, i) ~= "1"
+				and (not priming or (primer ~= nil and primer.mask:sub(i, i) == "1"))
 		end
 	end
 	local function refreshInk(): ()
@@ -368,7 +413,7 @@ function Controller.start(
 		focusStarted = os.clock()
 		cameraReady = false
 		missing = false
-		manualGaps = s.touchingUp == true
+		manualGaps = s.touchingUp == true or s.paintPass == "Primer"
 		toolbar.Visible = true
 		for _, container in { target.Parent, player.Character } do
 			if container then
@@ -436,6 +481,20 @@ function Controller.start(
 	end
 	gaps.Activated:Connect(function()
 		local s = snapshot
+		local primer = if s
+				and s.paintPass == "Primer"
+				and s.available ~= false
+				and s.surfaceIndex == 1
+				and s.surfaceTotal == 2
+			then PrimerZones.project(
+				Config.columns,
+				Config.rows,
+				s.mask,
+				s.primerTargetMask,
+				s.primerTargetCount,
+				s.primerCovered
+			)
+			else nil
 		if
 			not active
 			or disposed
@@ -443,17 +502,43 @@ function Controller.start(
 			or inspectPending
 			or s == nil
 			or s.phase ~= "Painting"
-			or s.count >= Config.columns * Config.rows
+			or (
+				if s.paintPass == "Primer"
+					then primer == nil or primer.covered >= primer.count
+					else s.count >= Config.columns * Config.rows
+			)
 		then
 			return
 		end
-		local coverage = View.progress(s.count, Config.columns * Config.rows, Config.threshold)
+		local coverage = if primer
+			then View.progress(primer.covered, primer.count, 1)
+			else View.progress(s.count, Config.columns * Config.rows, Config.threshold)
 		manualGaps = not (manualGaps or (missing and not coverage.covered))
 		missing = false
 		render()
 	end)
 	review.Activated:Connect(function()
 		if not active or disposed or not cameraReady or inspectPending then
+			return
+		end
+		local s = snapshot
+		if
+			s
+			and s.paintPass == "Primer"
+			and (
+				s.available == false
+				or s.surfaceIndex ~= 1
+				or s.surfaceTotal ~= 2
+				or not PrimerZones.project(
+					Config.columns,
+					Config.rows,
+					s.mask,
+					s.primerTargetMask,
+					s.primerTargetCount,
+					s.primerCovered
+				)
+			)
+		then
 			return
 		end
 		held = false

@@ -2,6 +2,7 @@
 local RS = game:GetService("ReplicatedStorage")
 local Finish = require(RS.Shared.PaintFinish)
 local Config = require(RS.Shared.PaintConfig)
+local PrimerZones = require(RS.Shared.PrimerZones)
 local Contracts = require("./Domain/EconomyConfig")
 local Painting = require("./Domain/Painting")
 local Profile = require("./Domain/Profile")
@@ -111,6 +112,7 @@ function View.attach(room: Model): API
 			end
 			local data: Finish.Data? = nil
 			local legacy = false
+			local primerMask: string? = nil
 			if available and job and job.status ~= "Abandoned" then
 				if job.status == "Completed" then
 					local receipt = job.receipt
@@ -130,6 +132,17 @@ function View.attach(room: Model): API
 						table.insert(masks, work.touchUpBase)
 					end
 					data = { columns = work.config.columns, rows = work.config.rows, masks = masks }
+					-- The temporary checked primer is visible only underneath unreviewed wall one.
+					local checkedPrimer = work.primerMask
+					if
+						#masks == 0
+						and work.primerState == "Verified"
+						and checkedPrimer
+						and #checkedPrimer == Config.columns * Config.rows
+						and checkedPrimer:match("^[01]+$")
+					then
+						primerMask = checkedPrimer
+					end
 				end
 			end
 			local preview = Finish.preview(data)
@@ -146,6 +159,14 @@ function View.attach(room: Model): API
 					local mask = if preview then preview.masks[i] else nil
 					if mask and preview then
 						draw(wall, mask, color, preview.columns, preview.rows)
+					elseif i == 1 and primerMask then
+						draw(
+							wall,
+							primerMask,
+							Color3.new(table.unpack(PrimerZones.color)),
+							Config.columns,
+							Config.rows
+						)
 					else
 						clear(wall, if legacy then color else nil)
 					end

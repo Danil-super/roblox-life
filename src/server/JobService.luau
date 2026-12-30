@@ -21,6 +21,7 @@ local Meeting = require("./Domain/ClientMeeting")
 local Dialogue = require(ReplicatedStorage.Shared.ClientDialogue)
 local FirstSteps = require(ReplicatedStorage.Shared.FirstSteps)
 local Config = require(ReplicatedStorage.Shared.PaintConfig)
+local PrimerZones = require(ReplicatedStorage.Shared.PrimerZones)
 local Types = require(ReplicatedStorage.Shared.JobTypes)
 type Context = {
 	work: Painting.State?,
@@ -41,8 +42,14 @@ type Context = {
 	lastTalk: number,
 }
 local Service = {}
-function Service.start(profiles: ProfileService.API, coverEnabled: boolean?): ()
+function Service.start(
+	profiles: ProfileService.API,
+	coverEnabled: boolean?,
+	primerEnabled: boolean?
+): ()
 	local advancedCover = coverEnabled == true and PaintFurnitureCover.validConfiguration()
+	local primerTarget = PrimerZones.target(Config.columns, Config.rows)
+	local advancedPrimer = primerEnabled == true and primerTarget ~= nil
 	local command = ReplicatedStorage:WaitForChild("JobCommand")
 	local stateEvent = ReplicatedStorage:WaitForChild("JobState")
 	assert(command:IsA("RemoteEvent") and stateEvent:IsA("RemoteEvent"), "Job remotes missing")
@@ -267,7 +274,10 @@ function Service.start(profiles: ProfileService.API, coverEnabled: boolean?): ()
 				},
 				sizes,
 				Jobs.needsCleaning(job.templateId),
-				Jobs.needsFurnitureCover(p, job.templateId, advancedCover)
+				Jobs.needsFurnitureCover(p, job.templateId, advancedCover),
+				if primerTarget and Jobs.needsPrimer(p, job.templateId, advancedPrimer)
+					then primerTarget.mask
+					else nil
 			)
 			local restored = job.checkpoint ~= nil and Painting.restore(work, job.checkpoint)
 			ctx.work = work
@@ -371,13 +381,20 @@ function Service.start(profiles: ProfileService.API, coverEnabled: boolean?): ()
 				and phase ~= "Completed"
 			then Painting.coverStage(work)
 			else nil
+		local primerProgress = if work
+				and job
+				and work.jobId == job.id
+				and phase == "Painting"
+			then Painting.primerProgress(work)
+			else nil
 		local site = ctx.site
 		if site then
 			site.update(
 				phase,
 				if work then work.config.colorId elseif contract then contract.colorId else nil,
 				available,
-				contract ~= nil and contract.secondaryColorId ~= nil
+				contract ~= nil and contract.secondaryColorId ~= nil,
+				if primerProgress then true else nil
 			)
 		end
 		local scene = ctx.scene
@@ -412,6 +429,10 @@ function Service.start(profiles: ProfileService.API, coverEnabled: boolean?): ()
 			preparationRequired = if work then work.preparationRequired else 0,
 			preparedCount = if work then Painting.preparedCount(work) else 0,
 			coverStage = coverStage,
+			paintPass = if primerProgress then "Primer" else nil,
+			primerTargetMask = if primerProgress then primerProgress.targetMask else nil,
+			primerTargetCount = if primerProgress then primerProgress.targetCount else nil,
+			primerCovered = if primerProgress then primerProgress.covered else nil,
 			coverTargetReady = if coverStage == "Pickup" or coverStage == "Cover"
 				then coverTargetReady
 				else nil,
@@ -449,7 +470,7 @@ function Service.start(profiles: ProfileService.API, coverEnabled: boolean?): ()
 				and Painting.canTouchUp(work, job.checkpoint),
 			touchingUp = work ~= nil and work.touchUpBase ~= nil,
 			destination = if target then { target.X, target.Y, target.Z } else nil,
-			offers = Jobs.offers(p, advancedCover),
+			offers = Jobs.offers(p, advancedCover, advancedPrimer),
 			paintingXP = if p then p.progression.paintingXP else 0,
 			contractId = if job then job.templateId else nil,
 			requiredColorId = if work
@@ -704,6 +725,19 @@ function Service.start(profiles: ProfileService.API, coverEnabled: boolean?): ()
 				end
 				reviewAck = requestId
 			end
+			if Painting.primerProgress(work) then
+				local primerReason = if eligible(player, ctx)
+					then Painting.primerReviewError(work, now)
+					else "TooFar"
+				if primerReason then
+					send(player, ctx, primerReason, nil, nil, reviewAck)
+					return
+				end
+				local verified =
+					Painting.verifyPrimer(work, HttpService:GenerateGUID(false), now, true)
+				send(player, ctx, if verified then nil else "Retry", nil, nil, reviewAck)
+				return
+			end
 			if work.phase == "Ready" then
 				send(player, ctx, nil, nil, nil, reviewAck)
 				return
@@ -797,7 +831,9 @@ function Service.start(profiles: ProfileService.API, coverEnabled: boolean?): ()
 			local color = if type(data.color) == "string" and #data.color <= 32
 				then data.color
 				else nil
-			ok = Painting.step(work, action, color, now, valid)
+			ok = if action == "prepare" and work.primerState == "Pending"
+				then Painting.beginPrimer(work, HttpService:GenerateGUID(false), now, valid)
+				else Painting.step(work, action, color, now, valid)
 			if ok and action == "prepare" and ctx.room then
 				local room = ctx.room
 				local cloth = if room then room.model:FindFirstChild("Protection") else nil

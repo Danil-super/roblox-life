@@ -7,6 +7,7 @@ header=r'''
 local Painting=require("../src/server/Domain/Painting")
 local Profile=require("../src/server/Domain/Profile")
 local Config=require("../src/shared/PaintConfig")
+local PrimerZones=require("../src/shared/PrimerZones")
 local Contracts=require("../src/server/Domain/EconomyConfig")
 local Finish=require("../src/shared/PaintFinish")
 local pool={};local Instance={new=function(kind)
@@ -90,6 +91,23 @@ assert(#first:FindFirstChild("ConfirmedPaint"):GetChildren()==48,"Worst-case min
 job.finish={columns=12,rows=8,masks={"bad"}};view.update(nil,job,true);assert(not first:FindFirstChild("ConfirmedPaint"),"Malformed mask displayed")
 m:Destroy();view.update(nil,job,true);assert(not first:FindFirstChild("ConfirmedPaint"),"Destroyed room revived overlay")
 assert(work.count==0 and saved.masks[1]==partial and p.wallet.dollars==550,"Renderer changed authoritative work/payment")
+local newRoom=room();local newView=View.attach(newRoom)
+local target=assert(PrimerZones.target(12,8));local tint=Color3.new(table.unpack(PrimerZones.color))
+local repaired=newRoom:FindFirstChild("PaintableWall")
+local primer=Painting.new("atelier","primer",0,Config,{primary="rose",secondary="warm-white"})
+local atelier={id="atelier",templateId="paint-atelier-v1",status="Accepted"}
+primer.primerState="Verified";primer.primerMask=target.mask;primer.phase="ChooseMaterial"
+newView.update(primer,atelier,true)
+assert(decoded(repaired,tint)==target.mask,"Real checked primer undercoat not preserved")
+primer.phase="Painting";newView.update(primer,atelier,true)
+assert(decoded(repaired,tint)==target.mask,"Starting final coat reset earlier primer")
+primer.phase="Ready";primer.count=96;for i=1,96 do primer.cells[i]=true end
+newView.update(primer,atelier,true)
+assert(decoded(repaired,rose)==string.rep("1",96),"Final checked wall still showed primer")
+primer.phase="ChooseMaterial";primer.primerMask="bad";newView.update(primer,atelier,true)
+assert(decoded(repaired,tint)==string.rep("0",96),"Malformed undercoat displayed")
+primer.primerMask=target.mask;atelier.status="Abandoned";newView.update(primer,atelier,true)
+assert(decoded(repaired,tint)==string.rep("0",96),"Abandoned primer stayed visible")
 print("PASS PaintWallFinish: actual inspected/saved masks, two walls, reload/replay, minority/caching budget, legacy/invalid/unavailable/abandon/cleanup and no writes")
 '''
 client=(ROOT/'src/client/PaintController.luau').read_text()

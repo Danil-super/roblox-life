@@ -1,7 +1,8 @@
 --!strict
 local Config = require(game:GetService("ReplicatedStorage").Shared.PaintConfig)
+local PrimerZones = require(game:GetService("ReplicatedStorage").Shared.PrimerZones)
 local Worksite = {}
-export type API = { update: (string, string?, boolean, boolean) -> () }
+export type API = { update: (string, string?, boolean, boolean, boolean?) -> () }
 function Worksite.attach(room: Model): API
 	local floor, cloth = room:FindFirstChild("Floor"), room:FindFirstChild("Protection")
 	assert(
@@ -231,9 +232,14 @@ function Worksite.attach(room: Model): API
 			phase: string,
 			colorId: string?,
 			available: boolean,
-			secondary: boolean
+			secondary: boolean,
+			primer: boolean?
 		): ()
-			local color = if colorId then Config.palette[colorId] else nil
+			local color = if primer
+				then PrimerZones.color
+				elseif colorId then Config.palette[colorId]
+				else nil
+			local colorKey = if primer then "primer" else colorId
 			local prepared = phase == "ChooseMaterial"
 				or phase == "Painting"
 				or phase == "SurfaceReady"
@@ -254,12 +260,12 @@ function Worksite.attach(room: Model): API
 				build(secondary)
 			end
 			cloth.Transparency = 0.16
-			if lastColor ~= colorId then
+			if lastColor ~= colorKey then
 				local tint = Color3.new(table.unpack(color))
 				for _, p in paints do
 					p.Color = tint
 				end
-				lastColor = colorId
+				lastColor = colorKey
 			end
 		end,
 	}
