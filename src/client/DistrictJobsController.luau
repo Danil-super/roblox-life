@@ -1,5 +1,6 @@
 --!strict
 local Sites = require("./DistrictSites")
+local AssemblyPlan = require(game:GetService("ReplicatedStorage").Shared.AssemblyWorkPlan)
 local District = {}
 type AbandonKind = "Repair" | "Lamp" | "Workshop" | "Courier" | "Moving"
 function District.start(
@@ -40,6 +41,71 @@ function District.start(
 	back.Position, back.Size = UDim2.new(0, 16, 1, -54), UDim2.new(0.5, -20, 0, 44)
 	local sort = button(page, "Sort")
 	sort.Position, sort.Size = UDim2.new(0.5, 4, 1, -54), back.Size
+	-- Read-only inline milestones; no new focus target or gameplay command.
+	local workshopPlan = Instance.new("Frame")
+	workshopPlan.Name, workshopPlan.BackgroundColor3 = "WorkshopPlan", Color3.fromRGB(36, 83, 73)
+	workshopPlan.Active, workshopPlan.Selectable, workshopPlan.Visible = false, false, false
+	workshopPlan.ZIndex, workshopPlan.Parent = 12, list
+	local function planLabel(name: string, y: number, height: number, size: number): TextLabel
+		local label = Instance.new("TextLabel")
+		label.Name, label.Position, label.Size =
+			name, UDim2.fromOffset(8, y), UDim2.new(1, -16, 0, height)
+		label.Font, label.TextSize = Enum.Font.GothamMedium, size
+		label.TextWrapped, label.TextXAlignment = true, Enum.TextXAlignment.Left
+		label.TextColor3, label.BackgroundTransparency = Color3.fromRGB(244, 239, 224), 1
+		label.Active, label.Selectable, label.ZIndex, label.Parent = false, false, 13, workshopPlan
+		return label
+	end
+	local planTitle = planLabel("Title", 4, 34, 15)
+	planTitle.Font = Enum.Font.GothamBold
+	local planRows: { TextLabel } = {}
+	local planHeight = 38
+	-- Build and functional verification can wrap in the narrow phone layout.
+	for i, height in { 24, 24, 36, 36, 24 } do
+		planRows[i] = planLabel("Step" .. i, planHeight, height, 14)
+		planHeight += height
+	end
+	local planSummary = planLabel("Summary", planHeight, 34, 14)
+	planHeight += 38
+	workshopPlan.Size = UDim2.new(1, -16, 0, planHeight)
+	local function showWorkshopPlan(): boolean
+		local homes = workspace:FindFirstChild("Homes")
+		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
+		local bench = if room and room:GetAttribute("OwnerUserId") == player.UserId
+			then room:FindFirstChild("StoolBench")
+			else nil
+		if not bench then
+			return false
+		end
+		local plan = AssemblyPlan.evaluate({
+			raw = bench:GetAttribute("AssemblyPlan"),
+			token = bench:GetAttribute("CancelToken"),
+			phase = bench:GetAttribute("Phase"),
+			kit = bench:GetAttribute("Kit"),
+			step = bench:GetAttribute("Step"),
+			mistakes = bench:GetAttribute("Mistakes"),
+			quote = bench:GetAttribute("Quote"),
+		})
+		if not plan then
+			return false
+		end
+		planTitle.Text =
+			string.format(t("assemblyPlanTitle"), t("assemblyPlan-" .. plan.kit), plan.completed)
+		local details = {
+			t("assemblyPlanUnpack"),
+			t("assemblyPlanRead"),
+			string.format(t("assemblyPlanBuild-" .. plan.kit), plan.units, plan.totalUnits),
+			t("assemblyPlanCheck-" .. plan.kit),
+			t("assemblyPlanHandover"),
+		}
+		for i, row in planRows do
+			local status = plan.states[i]
+			row.Text = t("workPlan" .. status) .. " · " .. details[i]
+			row.Font = if status == "Current" then Enum.Font.GothamBold else Enum.Font.GothamMedium
+		end
+		planSummary.Text = string.format(t("assemblyPlanQuote"), plan.mistakes, plan.quote)
+		return true
+	end
 	local render: () -> ()
 	local function abandonControls(kind: AbandonKind, stationName: string)
 		local abandon = button(list, kind .. "Abandon")
@@ -339,6 +405,7 @@ function District.start(
 		courierAbandon.refresh()
 		movingAbandon.refresh()
 		if not page.Visible then
+			workshopPlan.Visible = false
 			return
 		end
 		title.Text, back.Text = t("districtJobs"), t("districtBack")
@@ -373,6 +440,7 @@ function District.start(
 			return a < b
 		end)
 		local y, selection = 0, 1
+		local planVisible = false
 		for _, index in order do
 			local kind = kinds[index]
 			local card = cards[kind]
@@ -383,6 +451,11 @@ function District.start(
 			elseif kind == "Lamp" then
 				y, selection = lampAbandon.place(y, selection)
 			elseif kind == "Workshop" then
+				if active[index] and showWorkshopPlan() then
+					planVisible = true
+					workshopPlan.Position = UDim2.fromOffset(8, y)
+					y += planHeight + 6
+				end
 				y, selection = workshopAbandon.place(y, selection)
 			elseif kind == "Courier" then
 				y, selection = courierAbandon.place(y, selection)
@@ -390,6 +463,7 @@ function District.start(
 				y, selection = movingAbandon.place(y, selection)
 			end
 		end
+		workshopPlan.Visible = planVisible
 		list.CanvasSize = UDim2.fromOffset(0, y)
 	end
 	sort.Activated:Connect(function()
@@ -409,11 +483,13 @@ function District.start(
 	back.Activated:Connect(function()
 		dismissConfirmation()
 		page.Visible = false
+		workshopPlan.Visible = false
 	end)
 	jobs:GetPropertyChangedSignal("Visible"):Connect(function()
 		if not jobs.Visible then
 			dismissConfirmation()
 			page.Visible = false
+			workshopPlan.Visible = false
 		end
 	end)
 	return render

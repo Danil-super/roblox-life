@@ -1422,6 +1422,29 @@ ru["districtMovingAbandonWarning"] =
 en["districtMovingAbandonPending"] = "Waiting for the server to confirm the reset."
 ru["districtMovingAbandonPending"] =
 	"Ждём подтверждения сброса от сервера."
+en["assemblyPlanTitle"] = "Assembly plan · %s · %d/5"
+ru["assemblyPlanTitle"] = "План сборки · %s · %d/5"
+en["assemblyPlan-stool"], ru["assemblyPlan-stool"] = "Stool", "Табурет"
+en["assemblyPlan-shelf"], ru["assemblyPlan-shelf"] = "Shelf", "Полка"
+en["assemblyPlan-cabinet"], ru["assemblyPlan-cabinet"] = "Cabinet", "Тумба"
+en["assemblyPlanUnpack"], ru["assemblyPlanUnpack"] =
+	"Unpack kit", "Распаковать комплект"
+en["assemblyPlanRead"], ru["assemblyPlanRead"] = "Read plan", "Открыть схему"
+en["assemblyPlanBuild-stool"], ru["assemblyPlanBuild-stool"] =
+	"Fasten legs: %d/%d", "Закрепить ножки: %d/%d"
+en["assemblyPlanBuild-shelf"], ru["assemblyPlanBuild-shelf"] =
+	"Fasten joints: %d/%d", "Закрепить узлы: %d/%d"
+en["assemblyPlanBuild-cabinet"], ru["assemblyPlanBuild-cabinet"] =
+	"Body, runners, drawer: %d/%d", "Корпус, направляющие, ящик: %d/%d"
+en["assemblyPlanCheck-stool"], ru["assemblyPlanCheck-stool"] =
+	"Check stability", "Проверить устойчивость"
+en["assemblyPlanCheck-shelf"], ru["assemblyPlanCheck-shelf"] =
+	"Check shelf", "Проверить полку"
+en["assemblyPlanCheck-cabinet"], ru["assemblyPlanCheck-cabinet"] =
+	"Open and close drawer", "Открыть и закрыть ящик"
+en["assemblyPlanHandover"], ru["assemblyPlanHandover"] = "Hand over order", "Сдать заказ"
+en["assemblyPlanQuote"], ru["assemblyPlanQuote"] =
+	"Errors: %d · Current quote $%d", "Ошибок: %d · К выплате сейчас $%d"
 en["kitSelectTool"] = "Choose the tool from the plan"
 ru["kitSelectTool"] = "Выбери инструмент по схеме"
 en["kitSelectPart"] = "Match the part to the diagram"

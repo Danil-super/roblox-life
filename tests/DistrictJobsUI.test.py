@@ -9,6 +9,7 @@ ui = (root / "src/client/DistrictJobsController.luau").read_text()
 ui = ui[ui.index("local District ="):ui.rindex("\nreturn District")]
 fixture = """
 local Strings=require("../src/shared/Strings")
+local AssemblyPlan=require("../src/shared/AssemblyWorkPlan")
 local Config=require("../src/server/Domain/EconomyConfig")
 local nodes={}
 local Instance={new=function(kind)
@@ -24,13 +25,13 @@ local Instance={new=function(kind)
  return node
 end}
 local function child(parent,kind,name)local node=Instance.new(kind);node.Parent,node.Name=parent,name;return node end
-local UDim2={new=function()return {} end,fromScale=function()return {} end,fromOffset=function(x,y)return {X=x,Y=y} end}
+local UDim2={new=function(_,x,_,y)return {X=x,Y=y} end,fromScale=function()return {} end,fromOffset=function(x,y)return {X=x,Y=y} end}
 local Vector2={new=function()return {} end,zero={}}
 local now=10
 local os={clock=function()return now end}
 local Vector3={new=function(x,y,z)return {X=x,Y=y,Z=z} end}
 local Color3={fromRGB=function()return {} end}
-local Enum={Font={}}
+local Enum={Font={},TextXAlignment={Left="Left"}}
 local workspace=Instance.new("Workspace")
 """
 checks = """
@@ -439,6 +440,109 @@ for _,locale in {"en","ru"} do
  assert(card("Repair").Text:find("$85",1,true) and card("Repair").Text:find(t("doorPrecisionBrief"),1,true))
  assert(card("Moving").Text:find("$145",1,true) and card("Moving").Text:find(t("moveStrapsOrder"),1,true))
 end
+local workshopPlan=assert(card("WorkshopPlan"),"Jobs has no visible workshop plan")
+assert(not workshopPlan.Visible,"Plan visible for an unaccepted offer")
+local function planChild(key)return assert(workshopPlan:FindFirstChild(key),key) end
+local function planState(kit,step,token,errors,quote)
+ local check=if kit=="stool" then 15 elseif kit=="shelf" then 12 else 13
+ local verify=if kit=="cabinet" then 12 else check
+ bench.attrs.Phase="Active";bench.attrs.Kit=kit;bench.attrs.Step=step
+ bench.attrs.CancelToken=token;bench.attrs.Mistakes=errors;bench.attrs.Quote=quote
+ bench.attrs.RouteAction="kitSelectPart"
+ bench.attrs.AssemblyPlan=assert(AssemblyPlan.encode(token,kit,step,check,verify,errors,quote))
+ render()
+end
+local selectedBefore=#selected
+for _,locale in {"ru","en"} do
+ lang=locale
+ for _,case in {{"stool",6,1,4,3},{"shelf",6,1,3,3},{"cabinet",6,1,3,3},{"cabinet",9,2,3,3},
+  {"cabinet",12,3,3,4},{"cabinet",13,3,3,4},{"cabinet",14,3,3,5}} do
+  local kit,step,unit,total,current=table.unpack(case)
+  planState(kit,step,"plan-attempt",1,55)
+  assert(workshopPlan.Visible and not workshopPlan.Active and not workshopPlan.Selectable and not workshopPlan.click)
+  assert(planChild("Title").Text==string.format(t("assemblyPlanTitle"),t("assemblyPlan-"..kit),current-1))
+  assert(planChild("Step3").Text:find(string.format(t("assemblyPlanBuild-"..kit),unit,total),1,true))
+  for i=1,5 do
+   local row=planChild("Step"..i)
+   assert(not row.Active and not row.Selectable and not row.click)
+   assert(row.Text:find(t("workPlan"..(if i<current then "Done" elseif i==current then "Current" else "Next")),1,true)==1)
+  end
+  assert(planChild("Summary").Text==string.format(t("assemblyPlanQuote"),1,55))
+  assert(workshopPlan.Position.Y==card("Workshop").Position.Y+74)
+  assert(workAbandon.Position.Y==workshopPlan.Position.Y+workshopPlan.Size.Y+6,
+   "Plan overlapped ordinary cancellation controls")
+  assert(workAbandon.SelectionOrder==card("Workshop").SelectionOrder+1)
+  local bottom=0
+  for _,label in workshopPlan:GetChildren() do
+   assert(label.Position.Y>=bottom,"Plan rows overlap")
+   bottom=label.Position.Y+label.Size.Y
+  end
+  assert(bottom<=workshopPlan.Size.Y and list.CanvasSize.Y>=workAbandon.Position.Y+44)
+ end
+end
+card("Workshop").click();assert(#selected==selectedBefore+1 and selected[#selected]=="Workshop")
+sort.click();assert(workshopPlan.Visible and workshopPlan.Position.Y==card("Workshop").Position.Y+74)
+sort.click()
+-- Keep one coherent snapshot through an actual work step, a mismatched update,
+-- and a correction without using another job's token or sending a command.
+planState("stool",4,"plan-current",0,75)
+local previous=bench.attrs.AssemblyPlan
+local currentScroll={Y=77};list.CanvasPosition=currentScroll
+bench.attrs.Step=6;render();assert(not workshopPlan.Visible,"Mixed step showed an old plan")
+assert(list.CanvasPosition==currentScroll,"A partial plan reset the Jobs scroll")
+planState("stool",6,"plan-current",0,75)
+assert(list.CanvasPosition==currentScroll,"Restoring the plan reset Jobs scroll")
+bench.attrs.Quote=nil;render();assert(not workshopPlan.Visible,"Incomplete quote showed a plan")
+planState("stool",6,"plan-current",1,60)
+assert(planChild("Step3").Text:find(string.format(t("assemblyPlanBuild-stool"),1,4),1,true))
+assert(planChild("Summary").Text==string.format(t("assemblyPlanQuote"),1,60))
+bench.attrs.AssemblyPlan=previous;render();assert(not workshopPlan.Visible,"Old atomic snapshot showed newer work")
+planState("stool",6,"plan-current",1,60)
+room.attrs.OwnerUserId=9;render();assert(not workshopPlan.Visible,"Foreign room exposed plan")
+room.attrs.OwnerUserId=1;render();assert(workshopPlan.Visible)
+-- Pending requests are independent. Changing, hiding or clearing the plan must
+-- not revoke a sent abandonment or steal another card's focus/route selection.
+local sentBefore=#cancelled
+now=100
+door.attrs.Phase="Inspect";door.attrs.CancelToken="plan-door"
+lamp.attrs.Phase="Inspect";lamp.attrs.RouteAction="lampInspect";lamp.attrs.CancelToken="plan-lamp"
+courier.attrs.Phase="Pickup";courier.attrs.RouteStage="Pickup";courier.attrs.CancelToken="plan-courier"
+moving.attrs.Phase="Rent";moving.attrs.RouteStage="Rent";moving.attrs.CancelToken="plan-moving"
+render()
+abandon.click();confirm.click();lampAbandon.click();lampConfirm.click();courierAbandon.click();courierConfirm.click()
+movingAbandon.click();movingConfirm.click();workAbandon.click();workConfirm.click()
+assert(#cancelled==sentBefore+5 and workshopPlan.Visible and workKeep.Text==t("abandonClose"))
+local lastSelection=#selected
+bench.attrs.AssemblyPlan=nil;render()
+assert(not workshopPlan.Visible and workKeep.Text==t("abandonClose") and not workConfirm.Active)
+planState("stool",6,"plan-current",1,60)
+assert(workshopPlan.Visible and workKeep.Text==t("abandonClose"))
+workKeep.click();assert(not page.Visible and not workshopPlan.Visible)
+open.click();workConfirm.click();assert(#cancelled==sentBefore+5 and workshopPlan.Visible and not workConfirm.Active)
+for _,control in {keep,lampKeep,courierKeep,movingKeep}do assert(control.Text==t("abandonClose"))end
+jobs.Visible=false;jobs.changed();assert(not page.Visible and not workshopPlan.Visible)
+jobs.Visible=true;render();open.click()
+assert(workshopPlan.Visible and #selected==lastSelection and not workConfirm.Active)
+-- A fresh server attempt cannot inherit the old payload or cancellation.
+bench.attrs.CancelToken="fresh-plan";render()
+assert(not workshopPlan.Visible and not workConfirm.Visible)
+planState("shelf",1,"fresh-plan",0,70)
+assert(workshopPlan.Visible and planChild("Step1").Text:find(t("workPlanCurrent"),1,true)==1)
+bench.attrs.AssemblyPlan=nil;bench.attrs.Phase="Offer";bench.attrs.CancelToken=nil;bench.attrs.Step=0;bench.attrs.Quote=nil;bench.attrs.RouteAction=nil
+render();assert(not workshopPlan.Visible and not workAbandon.Visible)
+for _,control in {keep,lampKeep,courierKeep,movingKeep}do assert(control.Text==t("abandonClose"))end
+-- A paid handover must never present five completed rows under the next offer.
+planState("cabinet",14,"paid-plan",0,90)
+assert(planChild("Step5").Text:find(t("workPlanCurrent"),1,true)==1)
+page:FindFirstChild("Back").click();assert(not page.Visible and not workshopPlan.Visible)
+bench.attrs.Phase="Paid";bench.attrs.Step=15;render();assert(not page.Visible)
+open.click();assert(not workshopPlan.Visible and not workConfirm.Visible and #selected==lastSelection)
+bench.attrs.Phase="Offer";bench.attrs.Step=0;bench.attrs.CancelToken=nil;bench.attrs.Quote=nil;bench.attrs.RouteAction=nil;bench.attrs.AssemblyPlan=nil
+door.attrs.Phase="Offer";door.attrs.CancelToken=nil
+lamp.attrs.Phase="Offer";lamp.attrs.RouteAction=nil;lamp.attrs.CancelToken=nil
+courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";courier.attrs.CancelToken=nil
+moving.attrs.Phase="Offer";moving.attrs.RouteStage="Offer";moving.attrs.CancelToken=nil
+render()
 local studio=child(room,"Folder","Atelier")
 local sign=child(studio,"BasePart","Brief")
 local workPoint=child(studio,"BasePart","WorkPoint");workPoint.attrs.ActionKey="atelierFitSupplies"

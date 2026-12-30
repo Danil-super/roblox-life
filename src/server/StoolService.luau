@@ -9,6 +9,7 @@ local Rules = require("./Domain/RoomRules")
 local Assembly = require("./Domain/StoolAssembly")
 local Bench = require("./StoolBench")
 local Plans = require("./Domain/DistrictPlan")
+local WorkPlan = require(RS.Shared.AssemblyWorkPlan)
 local Service = {}
 function Service.start(profiles: Profiles.API): ()
 	local remote = RS:WaitForChild("DistrictJobCommand")
@@ -125,6 +126,20 @@ function Service.start(profiles: Profiles.API): ()
 			)
 			local quote = Economy.assemblyDollars(current, work.mistakes, commissioned)
 			view.model:SetAttribute("Quote", if offer then nil else quote)
+			view.model:SetAttribute(
+				"AssemblyPlan",
+				if not offer and attempt
+					then WorkPlan.encode(
+						attempt,
+						current,
+						work.step,
+						check,
+						if current == "cabinet" then check - 1 else check,
+						work.mistakes,
+						quote
+					)
+					else nil
+			)
 			view.model:SetAttribute(
 				"RouteAction",
 				if offer

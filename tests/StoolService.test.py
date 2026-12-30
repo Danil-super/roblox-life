@@ -8,6 +8,7 @@ source = (root / "src/server/StoolService.luau").read_text()
 body = source[source.index("local Service = {}"):].removesuffix("return Service\n")
 fixture = """
 local Assembly=require("../src/server/Domain/StoolAssembly")
+local WorkPlan=require("../src/shared/AssemblyWorkPlan")
 local Profile=require("../src/server/Domain/Profile")
 local Economy=require("../src/server/Domain/Economy")
 local Config=require("../src/server/Domain/EconomyConfig")
@@ -82,7 +83,14 @@ Service.start(profiles)
 assert(not model,"Kit opened before first furniture installation")
 data.onboarding={completed=true,step="DONE"}
 attachment(actor)
-local function use(key)local p=shown[key];p.begin(actor);now+=1;p.trigger(actor) end
+local function checkPlan()
+ if model.Phase~="Active" then assert(model.AssemblyPlan==nil,"Terminal work kept its assembly plan");return end
+ local plan=assert(WorkPlan.evaluate({raw=model.AssemblyPlan,token=model.CancelToken,phase=model.Phase,
+  kit=model.Kit,step=model.Step,mistakes=model.Mistakes,quote=model.Quote}),"AssemblyPlan disagrees with authoritative workbench attrs")
+ assert(plan.mistakes==model.Mistakes and plan.quote==model.Quote)
+ return plan
+end
+local function use(key)local p=shown[key];p.begin(actor);now+=1;p.trigger(actor);checkPlan() end
 local old=shown.kitAccept
 old.trigger({}); assert(model.Step==0,"Another player activated the bench")
 hum.Health=0;use("kitAccept");hum.Health=100
@@ -94,6 +102,7 @@ assert(model.Step==0 and calls==0,"Unavailable or unreachable bench accepted wor
 assert(remoteHandler and removeHandler,"No ordinary workshop abandon command")
 use("kitAccept");use("kitUnpack");use("kitPlan");use("kitLeg")
 local starterToken=assert(model.CancelToken,"First-time assembly has no attempt token")
+assert(type(model.AssemblyPlan)=="string","Confirmed assembly steps have no coherent plan snapshot")
 local starterFit=shown.kitFit;starterFit.begin(actor)
 assert(model.FirstJoint and not model.Press and not shown.kitPress)
 remoteHandler(actor,"abandonWorkshop",starterToken)
@@ -192,6 +201,7 @@ local function commissionOffer()
 end
 local function offerRestored(offer)
  assert(model.Step==0 and model.Phase=="Offer" and model.CancelToken==nil and model.Kit=="stool")
+ assert(model.AssemblyPlan==nil,"Cancel retained an old work plan")
  assert(model.ViewKit=="stool" and not model.FirstJoint and not model.Pressed and model.DrawStep==0 and model.Press,"Reset left an old kit, first-joint guide or press cycle")
  assert(model.Quote==nil and model.RouteAction==nil and model.Mistakes==0 and workpoints==1,"Reset left transient quote, progress or work point")
  for k,v in offer do assert(model[k]==v,"Cancellation changed commission metadata "..k) end
@@ -276,6 +286,7 @@ available=true
 local paid=clone(data)
 assert(data.wallet.dollars==initial.wallet.dollars+offer.CommissionQuote and calls==initialCalls+1)
 abandon(retry)
+assert(model.AssemblyPlan==nil,"Reconciled paid work retained a stale plan")
 assert(model.Phase=="Paid" and model.Step==Assembly.checkStep(featured)+2 and model.CancelToken==nil,
  "Confirmed payment was treated as abandonment after reply loss")
 assert(equal(data,paid) and calls==initialCalls+1)
