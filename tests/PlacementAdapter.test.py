@@ -16,6 +16,7 @@ local Profile=require("../src/server/Domain/Profile")
 local Furniture=require("../src/server/Domain/Furniture")
 local Economy=require("../src/server/Domain/Economy")
 local Rental=require("../src/server/Domain/Rental")
+local Codec=require("../src/server/Domain/OwnWorkshopCodec")
 local p=Profile.new(1)
 p.wallet.dollars=250
 assert(Economy.purchase(p,"buy-one","floor-plant-v1","plant",0))
@@ -33,9 +34,12 @@ local function atShop()return shop end
 local generated=0
 local Http={GenerateGUID=function()generated+=1;return "fixture-id-"..generated end}
 local writes,reconciles=0,0
+local history,beforeChange
 local available=true
 local profiles={read=function() return if available then p else nil end,change=function(_,mutate,guard)
-    assert(guard());local candidate=Profile.copy(p)
+    assert(guard())
+    if beforeChange then local change=beforeChange;beforeChange=nil;change()end
+    local candidate=Profile.copy(p,history)
     if not mutate(candidate)then return false,"Rejected"end
     writes+=1;p=candidate;return true,nil
 end}
@@ -47,6 +51,27 @@ end
 local handler
 local command={OnServerEvent={Connect=function(_,fn)handler=fn end}}
 local preview={FireClient=function()end}
+-- Synthetic fixture only, no actual v29 Store lease or writer. The callback
+-- can be given a newly confirmed placement context after its earlier HomeState.
+local function addWorkshop()
+ p.onboarding={completed=true,step="DONE"}
+ history=assert(Codec.history({
+  {quoteId="fixture-q",catalogId="test-w",templateId="fixture-room",templateVersion=2,dollars=1},
+ },{
+  {templateId="fixture-room",templateVersion=2,catalogItemId=p.inventory.plant.catalogItemId,modelVersion=p.inventory.plant.modelVersion},
+ }),"Test registry could not be constructed")
+ p.schemaVersion=29
+ p.ownWorkshop={deed={ownerUserId=1,operationId="personal-workshop:1",requestId="synthetic",quoteId="fixture-q",catalogId="test-w",templateId="fixture-room",
+  templateVersion=2,paidDollars=1,acquiredAt=5},revision=0,placements={}}
+ p=assert(Profile.decode(p,1,history),"Valid synthetic v29 fixture invalid")
+end
+local function simulateNewWorkshopOccupancy()
+ -- A synthetic state transition only, not a workshop implementation.
+ p.housing.placements.plant=nil
+ p.housing.revision+=1;p.revision+=1;p.ownWorkshop.revision+=1
+ p.ownWorkshop.placements.plant={x=5,y=0,z=3,rotationY=0,workshopTemplateVersion=2}
+ p=assert(Profile.decode(p,1,history),"Late workshop occupancy fixture invalid")
+end
 local function packet(id,rev,x)
     return {action="place",requestId=id,editorId="editor",itemId="plant",revision=rev,
         pose={x=x,z=3,rotationY=0,mode="Grid"}}
@@ -155,6 +180,28 @@ assert(replies[#replies].placementAck=="place-two" and replies[#replies].error==
 d=packet("place-three",0,5);d.editorId="foreign";handler(player,d)
 assert(replies[#replies].error=="StaleRevision")
 assert(writes==0 and next(p.housing.placements)==nil and p.wallet.dollars==70)
+''',
+    "late_workshop_occupancy_rechecked_in_actual_place_callback": r'''
+addWorkshop()
+local beforeMoney,beforeXP=p.wallet.dollars,p.progression.xp
+beforeChange=simulateNewWorkshopOccupancy
+handler(player,packet("late-workshop-place",p.housing.revision,5))
+assert(writes==0 and reconciles==0 and beforeChange==nil and replies[#replies].placementAck=="late-workshop-place"
+ and replies[#replies].error=="NotOwned","Late workshop placement was not rechecked by actual callback")
+assert(p.ownWorkshop.placements.plant and not p.housing.placements.plant and p.schemaVersion==29
+ and p.wallet.dollars==beforeMoney and p.progression.xp==beforeXP,"Late placement changed workshop/old economy")
+''',
+    "late_workshop_occupancy_rechecked_in_actual_store_callback": r'''
+handler(player,packet("old-place",0,5))
+assert(writes==1 and p.housing.placements.plant,"Ordinary prior placement fixture failed")
+addWorkshop()
+local beforeMoney,beforeXP=p.wallet.dollars,p.progression.xp
+beforeChange=simulateNewWorkshopOccupancy
+handler(player,{action="store",requestId="late-workshop-store",editorId="editor",itemId="plant",revision=p.housing.revision})
+assert(writes==1 and reconciles==1 and beforeChange==nil and replies[#replies].storeAck=="late-workshop-store"
+ and replies[#replies].error=="NotOwned","Late workshop occupancy falsely confirmed actual store callback")
+assert(p.ownWorkshop.placements.plant and not p.housing.placements.plant and p.schemaVersion==29
+ and p.wallet.dollars==beforeMoney and p.progression.xp==beforeXP,"Late store changed workshop/old economy")
 ''',
     "busy_unknown_and_location_refusals": r'''
 c.saving=true;handler(player,packet("place-one",0,5));assert(#replies==0)
