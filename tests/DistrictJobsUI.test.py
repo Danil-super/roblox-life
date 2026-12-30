@@ -59,7 +59,7 @@ checks += "\nlocal EconomyConfig=Config\n" + rates + """
 moving.attrs.Rent=require("../src/server/Domain/MovingJob").rent;nook.attrs.OfferPay=Config.nookPay.dollars;moving.attrs.OfferPay=120;courier.attrs.OfferPay=45
 local player=Instance.new("Player");player.UserId=1;player.attrs.OnboardingStep="PLACE"
 local lang,ready,selected="en",true,{}\nlocal cancelled,cancelledKinds={},{}
-local actions={abandonDoor="Repair",abandonLamp="Lamp",abandonWorkshop="Workshop",abandonCourier="Courier"}
+local actions={abandonDoor="Repair",abandonLamp="Lamp",abandonWorkshop="Workshop",abandonCourier="Courier",abandonMoving="Moving"}
 local districtCommand={FireServer=function(_,action,token)
  table.insert(cancelled,token);table.insert(cancelledKinds,(assert(actions[action],"Unexpected district command: "..action)))
 end}
@@ -379,6 +379,56 @@ courier.attrs.CancelToken=nil
 door.attrs.Phase="Offer";door.attrs.CancelToken=nil
 lamp.attrs.Phase="Offer";lamp.attrs.CancelToken=nil;lamp.attrs.RouteAction=nil
 bench.attrs.Phase="Offer";bench.attrs.Step=0;bench.attrs.RouteAction=nil;bench.attrs.Quote=nil;bench.attrs.CancelToken=nil
+render()
+local movingAbandon,movingKeep,movingConfirm=card("MovingAbandon"),card("KeepMoving"),card("ConfirmMoving")
+assert(movingAbandon and movingKeep and movingConfirm,"Moving never offered explicit reset")
+moving.attrs.Phase="Offer";moving.attrs.CancelToken="stale";render();assert(not movingAbandon.Visible)
+for _,stage in {"Rent","Pickup","Carry","Secure","Loaded","Handover"}do
+ moving.attrs.Phase=stage;moving.attrs.RouteStage=if stage=="Loaded" then "Ride" else stage
+ moving.attrs.CancelToken="moving-initial";render()
+ assert(movingAbandon.Visible and movingAbandon.Position.Y==card("Moving").Position.Y+74)
+end
+local movingSent=#cancelled
+for _,locale in {"ru","en"}do
+ lang=locale;render();movingAbandon.click()
+ assert(movingKeep.Visible and movingConfirm.Visible and movingAbandon.Text==t("districtMovingAbandonWarning") and #cancelled==movingSent)
+ movingKeep.click();assert(not movingConfirm.Visible and #cancelled==movingSent)
+end
+movingAbandon.click();moving.attrs.CancelToken="moving-current";movingConfirm.click();render()
+assert(#cancelled==movingSent and not movingConfirm.Visible)
+now=80;movingAbandon.click();movingConfirm.click();movingConfirm.click()
+assert(#cancelled==movingSent+1 and cancelledKinds[#cancelled]=="Moving" and cancelled[#cancelled]=="moving-current")
+assert(movingAbandon.Text==t("districtMovingAbandonPending") and not movingConfirm.Active)
+courier.attrs.Phase="Pickup";courier.attrs.RouteStage="Pickup";courier.attrs.CancelToken="courier-separate"
+render();courierAbandon.click();courierConfirm.click()
+assert(#cancelled==movingSent+2 and cancelledKinds[#cancelled]=="Courier" and not movingConfirm.Active)
+movingKeep.click();open.click();movingConfirm.click()
+assert(#cancelled==movingSent+2 and movingKeep.Text==t("abandonClose") and not movingConfirm.Active)
+page:FindFirstChild("Back").click();open.click();movingConfirm.click()
+jobs.Visible=false;jobs.changed();render();jobs.Visible=true;render();open.click();movingConfirm.click()
+assert(#cancelled==movingSent+2 and movingKeep.Text==t("abandonClose"),"Closing jobs reset pending Moving request")
+moving.Parent=nil;render();assert(movingAbandon.Visible and not movingConfirm.Active)
+moving.Parent=room;moving.attrs.Phase=nil;render();assert(movingAbandon.Visible and not movingConfirm.Active)
+moving.attrs.Phase="Carry"
+for _,step in {"Tilt","OwnTilt","OwnCarry"}do
+ moving.attrs.RouteStage=step;render();assert(movingKeep.Text==t("abandonClose") and not movingConfirm.Active)
+end
+moving.attrs.Phase="Loaded"
+for _,step in {"OwnMount","Ride","Unload"}do
+ moving.attrs.RouteStage=step;render();assert(movingKeep.Text==t("abandonClose") and not movingConfirm.Active)
+end
+ready=false;render();ready=true;render();open.click()
+now=81.99;movingConfirm.click();render();assert(#cancelled==movingSent+2 and not movingConfirm.Active)
+now=82;render();assert(movingConfirm.Active and movingConfirm.Text==t("abandonRetry"))
+movingConfirm.click();assert(#cancelled==movingSent+3 and cancelledKinds[#cancelled]=="Moving" and cancelled[#cancelled]=="moving-current")
+moving.attrs.Phase="Paid";moving.attrs.RouteStage="Paid";moving.attrs.CancelToken=nil;render()
+assert(not movingAbandon.Visible and not movingConfirm.Visible and courierKeep.Visible)
+moving.attrs.Phase="Rent";moving.attrs.RouteStage="Rent";moving.attrs.CancelToken="moving-fresh";render()
+movingAbandon.click();movingConfirm.click();assert(cancelledKinds[#cancelled]=="Moving" and cancelled[#cancelled]=="moving-fresh")
+movingKeep.click();assert(not page.Visible)
+moving.attrs.Phase="Offer";moving.attrs.RouteStage="Offer";moving.attrs.CancelToken=nil;render()
+assert(not page.Visible);open.click();assert(not movingAbandon.Visible and not movingConfirm.Visible)
+courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";courier.attrs.CancelToken=nil
 render()
 bench.attrs.CommissionKit="shelf";bench.attrs.CommissionQuote=88
 door.attrs.Paired=false;door.attrs.Precision=true;door.attrs.OfferPay=85;door.attrs.Phase="Offer"

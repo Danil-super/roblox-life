@@ -1414,6 +1414,14 @@ ru["districtCourierAbandonWarning"] =
 en["districtCourierAbandonPending"] = "Waiting for the server to confirm the reset."
 ru["districtCourierAbandonPending"] =
 	"Ждём подтверждения сброса от сервера."
+en["districtMovingAbandon"] = "Abandon move"
+ru["districtMovingAbandon"] = "Отказаться от переезда"
+en["districtMovingAbandonWarning"] = "Return the furniture. No pay or rental charge."
+ru["districtMovingAbandonWarning"] =
+	"Груз вернётся в выдачу. Без выплаты и платы за аренду."
+en["districtMovingAbandonPending"] = "Waiting for the server to confirm the reset."
+ru["districtMovingAbandonPending"] =
+	"Ждём подтверждения сброса от сервера."
 en["kitSelectTool"] = "Choose the tool from the plan"
 ru["kitSelectTool"] = "Выбери инструмент по схеме"
 en["kitSelectPart"] = "Match the part to the diagram"

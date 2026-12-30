@@ -1,7 +1,7 @@
 --!strict
 local Sites = require("./DistrictSites")
 local District = {}
-type AbandonKind = "Repair" | "Lamp" | "Workshop" | "Courier"
+type AbandonKind = "Repair" | "Lamp" | "Workshop" | "Courier" | "Moving"
 function District.start(
 	jobs: Frame,
 	heading: TextLabel,
@@ -73,6 +73,12 @@ function District.start(
 					or phase == "Pack"
 					or phase == "Pickup"
 					or phase == "Carry"
+					or phase == "Loaded"
+					or phase == "Handover"
+				elseif kind == "Moving" then phase == "Rent"
+					or phase == "Pickup"
+					or phase == "Carry"
+					or phase == "Secure"
 					or phase == "Loaded"
 					or phase == "Handover"
 				else Sites.workAction(room, kind, stage) ~= nil
@@ -170,11 +176,13 @@ function District.start(
 	local lampAbandon = abandonControls("Lamp", "LampBench")
 	local workshopAbandon = abandonControls("Workshop", "StoolBench")
 	local courierAbandon = abandonControls("Courier", "Courier")
+	local movingAbandon = abandonControls("Moving", "Moving")
 	local function dismissConfirmation()
 		doorAbandon.dismiss()
 		lampAbandon.dismiss()
 		workshopAbandon.dismiss()
 		courierAbandon.dismiss()
+		movingAbandon.dismiss()
 	end
 	local byPay = false
 	local kinds: { Sites.Kind } =
@@ -329,6 +337,7 @@ function District.start(
 		lampAbandon.refresh()
 		workshopAbandon.refresh()
 		courierAbandon.refresh()
+		movingAbandon.refresh()
 		if not page.Visible then
 			return
 		end
@@ -377,6 +386,8 @@ function District.start(
 				y, selection = workshopAbandon.place(y, selection)
 			elseif kind == "Courier" then
 				y, selection = courierAbandon.place(y, selection)
+			elseif kind == "Moving" then
+				y, selection = movingAbandon.place(y, selection)
 			end
 		end
 		list.CanvasSize = UDim2.fromOffset(0, y)

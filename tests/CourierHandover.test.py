@@ -30,6 +30,8 @@ local Enum={RaycastFilterType={Exclude=1}}
 local destination={Position=point(0),CFrame=1}
 local seat={Position=point(3)}
 local fleetSeat=seat
+local returningFleet=false
+local function returnFleetWhenEmpty()end
 local phase,sequence,busy,driven="Handover",1,false,false
 local attempt="existing"
 local CFrame={new=function()return 1 end}
@@ -313,7 +315,7 @@ local function new(kind)
  setmetatable(n,{__index=props,__newindex=function(_,k,val)
   props[k]=val
   if k=="CFrame" then props.Position=val.Position end
-  if k=="Sit" and val==false and props.SeatPart then
+  if k=="Sit" and val==false and props.SeatPart and not props.DeferDismount then
    local seat=props.SeatPart;props.SeatPart=nil;seat.Occupant=nil
    seat:GetPropertyChangedSignal("Occupant"):Fire()
   end
@@ -382,7 +384,11 @@ function Scene.parcel(folder,pose,weld,fragile,open,address)
  if weld then local joint=child(box,"WeldConstraint","CargoWeld");joint.Part0=weld end
  return parcel
 end
-function Scene.cabinet(folder,pose,weld)return Scene.parcel(folder,pose,weld) end
+function Scene.cabinet(folder,pose,weld,load,secured)
+ local model=Scene.parcel(folder,pose,weld);model.Name="MovingCabinet"
+ model.LoadId=load.id;model.Secured=secured
+ return model
+end
 local RoadDrive={}
 function RoadDrive.bind(actor,seat,_,_,_,_,allowed,moved,seating)
  seat:SetAttribute("CourierOwner",actor.UserId)
@@ -421,7 +427,7 @@ local function equal(a,b)
  return true
 end
 local uid=0
-local function setup(order,mode)
+local function setup(order,mode,moveOrder,compact)
  uid+=1
  local actor=child(Players,"Player","Player"..uid);actor.UserId=uid
  actor:SetAttribute("ProfileStatus","Ready")
@@ -434,6 +440,21 @@ local function setup(order,mode)
  local data=Profile.new(uid);data.onboarding={completed=true,step="DONE"};data.parcelsDelivered=order-1
  local ctx={actor=actor,home=home,data=data,available=true,homeAvailable=true,calls=0,hum=hum,root=root,mode=mode}
  contexts[actor]=ctx
+ if moveOrder then
+  if compact then data.wallet.dollars=900 end
+  for i=1,moveOrder-1 do assert(Economy.completeMove(data,i,100,Move.generated(uid,i).straps)) end
+ end
+ if compact then
+  assert(Economy.buyCompact(data),"Fixture compact purchase failed")
+  local garage=child(room,"Folder","PersonalGarage")
+  local ownSeat,ownRack=Scene.van(garage,frame(-16,2,40))
+  local van=ownSeat.Parent;van.Name="CompactVan";van:SetAttribute("Kind","Compact")
+  ownSeat:SetAttribute("CourierOwner",uid)
+  ctx.compactSeat,ctx.compactRack,ctx.compactModel=ownSeat,ownRack,van
+  ctx.compactInput=child(ownSeat,"RemoteEvent","RideInput")
+  ownSeat:GetPropertyChangedSignal("Occupant"):Connect(function()end)
+  room:SetAttribute("CompactVanReady",true)
+ end
  if mode~="Fleet" then
   data.starterVehicle=mode
   local parking=child(room,"Folder","PersonalTransport")
@@ -447,6 +468,9 @@ local function setup(order,mode)
  end
  profiles.changed:Fire(actor)
  ctx.folder=assert(room:FindFirstChild("Courier"));ctx.moving=assert(room:FindFirstChild("Moving"))
+ ctx.moveFleet=ctx.moving:FindFirstChild("CargoVan"):FindFirstChild("Driver")
+ ctx.moveRack=ctx.moving:FindFirstChild("CargoVan"):FindFirstChild("Bay")
+ ctx.moveStart=ctx.moveFleet.CFrame
  ctx.fleet=ctx.folder:FindFirstChild("CargoBike"):FindFirstChild("Saddle")
  ctx.fleetRack=ctx.folder:FindFirstChild("CargoBike"):FindFirstChild("Rack")
  ctx.seat=ctx.ownSeat or ctx.fleet
@@ -653,6 +677,236 @@ abandon(ctx,nextToken);assert(ctx.data.wallet.dollars==110 and ctx.calls==2)
 Players.PlayerRemoving:Fire(peer.actor);abandon(peer,peerToken)
 assert(peer.folder:GetAttribute("CancelToken")==peerToken,"Player removal left a callable reset handler")
 print("PASS ordinary courier abandon: all active phases, same terms, held prompts, personal rides, stale callbacks, isolation and paid recovery")
+-- Actual Moving route controls, independent of ordinary Courier.
+local function cancelMove(ctx,token,actor,action)
+ remote.OnServerEvent:Fire(actor or ctx.actor,action or "abandonMoving",token)
+end
+local function moveQuote(ctx)
+ local q={}
+ for _,k in {"Address","OfferPay","Rent","Template","OrderId","Seed","Tall","StrapsRequired","OwnVanEligible"} do
+  q[k]=ctx.moving:GetAttribute(k)
+ end
+ return q
+end
+local function cabinet(ctx)
+ local found
+ for _,item in ctx.moving:GetChildren() do
+  if item.Name=="MovingCabinet" then assert(not found,"Duplicate Moving cabinet");found=item end
+ end
+ return found
+end
+local function prepareMove(ctx,target,own)
+ local f=ctx.moving
+ use(ctx,if f:GetAttribute("Tall") then "moveTallAccept" elseif f:GetAttribute("StrapsRequired") then "moveStrapsAccept" else "moveAccept")
+ local token=f:GetAttribute("CancelToken")
+ assert(type(token)=="string" and #token>0,"Moving order has no independent attempt token")
+ assert(f:GetAttribute("Phase")=="Rent")
+ if target=="TooSmall" then use(ctx,"moveBike");assert(f:GetAttribute("TooSmall"));return token,"moveRent" end
+ if target=="Rent" then return token,"moveRent" end
+ use(ctx,if own then "moveOwnVan" else "moveRent")
+ assert(f:GetAttribute("Phase")=="Pickup" and f:GetAttribute("Rent")== (if own then 0 else Move.rent))
+ if target=="Pickup" then return token,"movePickup" end
+ use(ctx,"movePickup");assert(f:GetAttribute("Phase")=="Carry" and cabinet(ctx).WeldTarget==ctx.root)
+ if f:GetAttribute("Tall") then
+  use(ctx,"moveLoad");assert(f:GetAttribute("Phase")=="Carry","Upright wardrobe loaded")
+  if target=="Tilt" then return token,"moveTilt" end
+  use(ctx,"moveTilt")
+ end
+ if target=="Carry" then return token,"moveLoad" end
+ use(ctx,"moveLoad")
+ if f:GetAttribute("StrapsRequired") then
+  assert(f:GetAttribute("Phase")=="Secure" and not cabinet(ctx).Secured)
+  if target=="Secure" then return token,"moveSecure" end
+  use(ctx,"moveSecure");assert(cabinet(ctx).Secured)
+ end
+ assert(f:GetAttribute("Phase")=="Loaded")
+ local seat=if own then ctx.compactSeat else ctx.moveFleet
+ assert(cabinet(ctx).WeldTarget==(if own then ctx.compactRack else ctx.moveRack))
+ if target=="Mount" then return token,if own then "moveUnload" else "moveDrive" end
+ if own then seat:Sit(ctx.hum) else use(ctx,"moveDrive") end
+ if target=="Ride" then
+  seat.CFrame=frame(29,2.02,40)
+  return token,"moveUnload"
+ end
+ local dest=f:FindFirstChild("Recipient"):FindFirstChild("Plate")
+ seat.CFrame=frame(dest.Position)
+ if own then seat:FindFirstChild("ParcelTravel").Event:Fire(32) else seat.Moved(32) end
+ assert(f:GetAttribute("RouteStage")=="Unload")
+ if target=="Unload" then return token,"moveUnload" end
+ use(ctx,"moveUnload")
+ assert(f:GetAttribute("Phase")=="Handover" and cabinet(ctx).WeldTarget==ctx.root)
+ return token,"moveSubmit"
+end
+local function moveRestored(ctx,offer,saved,calls)
+ assert(ctx.moving:GetAttribute("Phase")=="Offer" and ctx.moving:GetAttribute("RouteStage")=="Offer" and ctx.moving:GetAttribute("CancelToken")==nil)
+ assert(not cabinet(ctx),"Reset orphaned Moving cabinet")
+ assert(equal(moveQuote(ctx),offer) and equal(saved,ctx.data) and ctx.calls==calls,"Moving reset changed quote, fees, or persisted progress")
+ assert(not ctx.moving:GetAttribute("TooSmall"))
+end
+local moveSeen={}
+for _,spec in {{1,false},{2,false},{2,true},{3,false}} do
+ local order,own=spec[1],spec[2]
+ local ctx=setup(1,"Fleet",order,own or order==3)
+ local offer,saved=moveQuote(ctx),clone(ctx.data)
+ local seat=if own then ctx.compactSeat else ctx.moveFleet
+ local targets={"Rent","Pickup","Carry","Mount","Ride","Unload","Handover"}
+ if order==1 then table.insert(targets,"TooSmall") end
+ if order==2 then table.insert(targets,"Tilt") end
+ if order==3 then table.insert(targets,"Secure");assert(not offer.OwnVanEligible) end
+ cancelMove(ctx,"offer")
+ for _,target in targets do
+  local t,key=prepareMove(ctx,target,own)
+  assert(not moveSeen[t]);moveSeen[t]=true
+  local stale=hold(ctx,key)
+  local cargo=cabinet(ctx);assert(cargo)
+  local trip=own and seat:FindFirstChild("ParcelTravel")
+  local oldTravel=trip and trip.Event:callback()
+  local pose,mounted=seat.CFrame,ctx.hum.SeatPart
+  local delayed=not own and target=="Ride"
+  if delayed then ctx.hum.DeferDismount=true end
+  cancelMove(ctx,t)
+  moveRestored(ctx,offer,saved,0)
+  assert(cargo.destroyed and ctx.moveFleet:FindFirstChild("RideInput")==ctx.moveFleet.Input and not ctx.moveFleet.CanDrive())
+  if own then
+   assert(seat.Parent==ctx.compactModel and seat.CFrame==pose and seat:FindFirstChild("RideInput")==ctx.compactInput)
+   assert(ctx.hum.SeatPart==mounted and not seat:FindFirstChild("ParcelTravel") and not seat:GetAttribute("ParcelInHands"))
+   assert(seat:GetPropertyChangedSignal("Occupant"):count()==1)
+   if target~="Rent" then assert(trip and trip.destroyed) end
+  elseif delayed then
+   assert(ctx.moveFleet.Occupant==ctx.hum and seat.CFrame==pose and ctx.hum.Sit==false,
+    "Reset teleported occupied fleet or failed to request dismount")
+   ctx.hum.DeferDismount=false;ctx.hum.Sit=false
+   assert(not seat.Occupant and (seat.Position-ctx.moveStart.Position).Magnitude==0,"Fleet did not return after asynchronous dismount")
+  else
+   assert(not ctx.hum.SeatPart and (ctx.moveFleet.Position-ctx.moveStart.Position).Magnitude==0)
+  end
+  now+=.3;stale(ctx.actor);cancelMove(ctx,t);moveRestored(ctx,offer,saved,0)
+  if ctx.hum.SeatPart then ctx.hum.Sit=false end
+  local fresh=prepareMove(ctx,"Pickup",own)
+  assert(fresh~=t and not moveSeen[fresh]);moveSeen[fresh]=true
+  local stage=ctx.moving:GetAttribute("RouteStage")
+  if oldTravel then oldTravel(10000) end
+  ctx.moveFleet.Moved(10000);stale(ctx.actor);cancelMove(ctx,t)
+  assert(ctx.moving:GetAttribute("CancelToken")==fresh and ctx.moving:GetAttribute("RouteStage")==stage)
+  cancelMove(ctx,fresh);moveRestored(ctx,offer,saved,0)
+ end
+ local token=prepareMove(ctx,"Handover",own)
+ local dollars,xp=saved.wallet.dollars,saved.progression.xp
+ use(ctx,"moveSubmit")
+ local expected=if order==1 then 120 elseif order==2 then (if own then 185 else 155) else 145
+ local expectedXP=if order==1 then 20 elseif order==2 then 25 else 26
+ assert(ctx.data.wallet.dollars==dollars+expected and ctx.data.progression.xp==xp+expectedXP and ctx.data.movesCompleted==order)
+ assert(ctx.calls==1 and ctx.moving:GetAttribute("Phase")=="Paid" and not ctx.moving:GetAttribute("CancelToken"))
+ local paid=clone(ctx.data);cancelMove(ctx,token);assert(equal(ctx.data,paid))
+end
+-- Own transport must not overwrite/unlease a pre-existing, independent trip.
+local occupiedVan=setup(1,"Fleet",2,true)
+local unrelatedVanTrip=child(occupiedVan.compactSeat,"BindableEvent","ParcelTravel")
+occupiedVan.compactSeat:SetAttribute("ParcelInHands",true)
+local rentToken=prepareMove(occupiedVan,"Rent",true)
+use(occupiedVan,"moveOwnVan")
+assert(occupiedVan.moving:GetAttribute("Phase")=="Rent","Moving replaced a foreign trip")
+cancelMove(occupiedVan,rentToken)
+assert(not unrelatedVanTrip.destroyed and occupiedVan.compactSeat:GetAttribute("ParcelInHands") and occupiedVan.compactSeat:FindFirstChild("RideInput")==occupiedVan.compactInput)
+unrelatedVanTrip:Destroy();occupiedVan.compactSeat:SetAttribute("ParcelInHands",nil)
+local ownerCheck=prepareMove(occupiedVan,"Rent",true)
+occupiedVan.compactSeat:SetAttribute("CourierOwner",999)
+use(occupiedVan,"moveOwnVan")
+assert(occupiedVan.moving:GetAttribute("Phase")=="Rent" and not occupiedVan.compactSeat:FindFirstChild("ParcelTravel"))
+occupiedVan.compactSeat:SetAttribute("CourierOwner",occupiedVan.actor.UserId)
+cancelMove(occupiedVan,ownerCheck)
+-- Even if the route's captured trip was independently replaced, an abort
+-- cannot clear the new trip's flag or destroy it with the old model.
+local replacing=setup(1,"Fleet",2,true)
+local replacingToken=prepareMove(replacing,"Carry",true)
+local capturedTrip=replacing.compactSeat:FindFirstChild("ParcelTravel")
+capturedTrip.Parent=nil
+local replacementTrip=child(replacing.compactSeat,"BindableEvent","ParcelTravel")
+replacing.compactSeat:SetAttribute("ParcelInHands",true)
+cancelMove(replacing,replacingToken)
+assert(capturedTrip.destroyed and not replacementTrip.destroyed and replacing.compactSeat:GetAttribute("ParcelInHands"))
+-- Guard and isolation: foreign actor/key/token, not Ready, unknown, dead;
+-- sibling's same-owner cargo and another owner's route remain untouched.
+local moveOwner=setup(1,"Fleet",1,false)
+local foreign=setup(1,"Fleet",1,false)
+local moveToken=prepareMove(moveOwner,"Carry",false)
+local foreignToken=prepareMove(foreign,"Rent",false)
+local beforeMove=clone(moveOwner.data)
+moveOwner.folder:SetAttribute("Phase","Carry")
+local unrelatedParcel=child(moveOwner.folder,"Model","Parcel")
+local projectMove=child(moveOwner.home.model,"Folder","Atelier");projectMove:SetAttribute("Phase","Handover")
+local anotherCargo=child(projectMove,"Model","ProjectParcel")
+cancelMove(moveOwner,moveToken,foreign.actor);cancelMove(moveOwner,moveToken,nil,"abandonCourier")
+cancelMove(moveOwner,"wrong");cancelMove(moveOwner,nil);cancelMove(moveOwner,{});cancelMove(moveOwner,string.rep("x",37))
+moveOwner.actor:SetAttribute("ProfileStatus","Saving");cancelMove(moveOwner,moveToken);moveOwner.actor:SetAttribute("ProfileStatus","Ready")
+moveOwner.available=false;cancelMove(moveOwner,moveToken);moveOwner.available=true
+moveOwner.homeAvailable=false;cancelMove(moveOwner,moveToken);moveOwner.homeAvailable=true
+moveOwner.hum.Health=0;cancelMove(moveOwner,moveToken);moveOwner.hum.Health=100
+assert(moveOwner.moving:GetAttribute("CancelToken")==moveToken and cabinet(moveOwner) and moveOwner.calls==0)
+cancelMove(moveOwner,moveToken)
+assert(equal(moveOwner.data,beforeMove) and not unrelatedParcel.destroyed and not anotherCargo.destroyed)
+assert(foreign.moving:GetAttribute("CancelToken")==foreignToken and moveOwner.folder:GetAttribute("Phase")=="Carry")
+Players.PlayerRemoving:Fire(foreign.actor);cancelMove(foreign,foreignToken)
+assert(foreign.moving:GetAttribute("CancelToken")==foreignToken)
+-- A foreign occupant is not manipulated by an owner's cancellation.
+local occupiedFleet=setup(1,"Fleet",1,false)
+local foreignFleetToken=prepareMove(occupiedFleet,"Mount",false)
+occupiedFleet.moveFleet.CFrame=frame(29,2.02,40)
+occupiedFleet.moveFleet:Sit(foreign.hum)
+local fleetPose=occupiedFleet.moveFleet.CFrame
+cancelMove(occupiedFleet,foreignFleetToken)
+assert(occupiedFleet.moveFleet.Occupant==foreign.hum and foreign.hum.Sit and occupiedFleet.moveFleet.CFrame==fleetPose)
+foreign.hum.Sit=false
+assert(not occupiedFleet.moveFleet.Occupant and (occupiedFleet.moveFleet.Position-occupiedFleet.moveStart.Position).Magnitude==0)
+-- The current profile must not rewind to an older sequence; old route removal is terminal.
+local oldMove=setup(1,"Fleet",3,false);local oldMoveToken=prepareMove(oldMove,"Rent",false)
+oldMove.data.movesCompleted=1;cancelMove(oldMove,oldMoveToken)
+assert(oldMove.moving:GetAttribute("CancelToken")==oldMoveToken and cabinet(oldMove))
+oldMove.data.movesCompleted=2;cancelMove(oldMove,oldMoveToken)
+assert(not cabinet(oldMove))
+local oldDestroy=prepareMove(oldMove,"Rent",false);oldMove.moving:Destroy()
+profiles.changed:Fire(oldMove.actor);oldMove.moving=oldMove.home.model:FindFirstChild("Moving")
+local freshDestroy=prepareMove(oldMove,"Rent",false)
+cancelMove(oldMove,oldDestroy);assert(oldMove.moving:GetAttribute("CancelToken")==freshDestroy)
+cancelMove(oldMove,freshDestroy);assert(not cabinet(oldMove))
+-- A late movement notification before loading may not qualify the next order.
+local staleMotion=setup(1,"Fleet",1,false)
+local motionToken=prepareMove(staleMotion,"Pickup",false)
+local recipient=staleMotion.moving:FindFirstChild("Recipient"):FindFirstChild("Plate")
+staleMotion.moveFleet.CFrame=frame(recipient.Position)
+staleMotion.moveFleet.Moved(10000)
+use(staleMotion,"movePickup");use(staleMotion,"moveLoad")
+assert(staleMotion.moving:GetAttribute("RouteStage")=="Mount","Old movement qualified an unloaded order")
+use(staleMotion,"moveUnload")
+assert(staleMotion.moving:GetAttribute("Phase")=="Loaded","Unload accepted without a verified ride")
+cancelMove(staleMotion,motionToken)
+local respawnToken=prepareMove(staleMotion,"Carry",false)
+staleMotion.actor.CharacterRemoving:Fire()
+assert(staleMotion.moving:GetAttribute("CancelToken")==respawnToken and staleMotion.moving:GetAttribute("Phase")=="Pickup" and not cabinet(staleMotion).WeldTarget)
+cancelMove(staleMotion,respawnToken)
+-- Repeat with confirmed paid-but-unacknowledged profile on both vehicle branches.
+for _,own in {false,true}do
+ local ctx=setup(1,"Fleet",2,own)
+ local saved=clone(ctx.data)
+ local token=prepareMove(ctx,"Handover",own)
+ ctx.duringSave=function()
+  cancelMove(ctx,token)
+  assert(ctx.moving:GetAttribute("Phase")=="Handover" and ctx.moving:GetAttribute("CancelToken")==token)
+ end
+ ctx.loseReply=true
+ local old=hold(ctx,"moveSubmit");old(ctx.actor)
+ ctx.duringSave=nil
+ assert(not ctx.available and ctx.data.wallet.dollars==saved.wallet.dollars+(if own then 185 else 155))
+ cancelMove(ctx,token);assert(ctx.moving:GetAttribute("CancelToken")==token)
+ ctx.available=true
+ local paid=clone(ctx.data)
+ cancelMove(ctx,token)
+ assert(ctx.moving:GetAttribute("Phase")=="Paid" and not ctx.moving:GetAttribute("CancelToken") and ctx.moving:GetAttribute("OrderId")=="move:"..ctx.actor.UserId..":3")
+ assert(equal(ctx.data,paid) and ctx.calls==1 and cabinet(ctx))
+ if own then assert(not ctx.compactSeat:FindFirstChild("ParcelTravel") and not ctx.compactSeat:GetAttribute("ParcelInHands"))end
+ old(ctx.actor);cancelMove(ctx,token);assert(equal(ctx.data,paid) and ctx.calls==1)
+end
+print("PASS ordinary Moving abandon: rental, compact, three templates, exact quote, delayed dismount, ownership and paid recovery")
 """
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=root / ".tools") as script:
     script.write(abandon_fixture + hands_free + service_body + abandon_cases)
