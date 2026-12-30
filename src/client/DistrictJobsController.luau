@@ -23,7 +23,7 @@ function District.start(
 	rates: Instance,
 	t: (string) -> string,
 	eligible: () -> boolean,
-	choose: (string) -> (),
+	choose: (string) -> boolean,
 	abandonOrder: (AbandonKind, string) -> ()
 )
 	local function button(parent: Instance, name: string): TextButton
@@ -104,11 +104,13 @@ function District.start(
 	detailBack.SelectionOrder, detailRoute.SelectionOrder = 1, 2
 	local detailTarget: { kind: string, raw: string, model: Instance, ownQuote: number?, ownRide: boolean? }? =
 		nil
-	local returnFocus = false
+	local returnFocus, retryRoute = false, false
 	local function showDetails(p: OfferPreview.Details)
 		detailTitle.Text = (if p.phase == "Paid" then t("offerNextOrder") .. " · " else "")
 			.. t("districtCard" .. p.kind)
-		detailBack.Text, detailRoute.Text = t("backOffers"), t("districtDirections")
+		detailBack.Text = t("backOffers")
+		detailRoute.Text = t(if retryRoute then "offerRouteRetry" else "districtDirections")
+		detailRoute.TextSize = if retryRoute then 14 else 15
 		local lines: { string } = {}
 		local function line(value: string)
 			table.insert(lines, value)
@@ -1012,7 +1014,7 @@ function District.start(
 	end
 	local function closeDetails(restore: boolean, stale: boolean?)
 		local target = detailTarget
-		detailTarget = nil
+		detailTarget, retryRoute = nil, false
 		offerDetails.Visible = false
 		list.Visible, back.Visible, sort.Visible = true, true, true
 		local focused = GuiService.SelectedObject == detailBack
@@ -1051,10 +1053,24 @@ function District.start(
 		end
 		local target = detailTarget
 		local preview = currentDetails()
-		closeDetails(true, preview == nil)
-		if target and preview then
-			choose(target.kind)
-		else
+		if not target or not preview then
+			closeDetails(true, true)
+			render()
+			return
+		end
+		-- Jobs and Home readiness arrive independently. A failed route does not
+		-- consume the coherent offer; the player may explicitly try it again.
+		if choose(target.kind) then
+			if detailTarget == target then
+				closeDetails(jobs.Visible)
+			end
+		elseif
+			detailTarget == target
+			and offerDetails.Visible
+			and page.Visible
+			and jobs.Visible
+		then
+			retryRoute = true
 			render()
 		end
 	end)
@@ -1079,7 +1095,7 @@ function District.start(
 					ownQuote = preview.ownQuote,
 					ownRide = preview.ownRide,
 				}
-				returnFocus = GuiService.SelectedObject == b
+				returnFocus, retryRoute = GuiService.SelectedObject == b, false
 				list.Visible, back.Visible, sort.Visible = false, false, false
 				offerDetails.Visible = true
 				detailBody.CanvasPosition = Vector2.zero
