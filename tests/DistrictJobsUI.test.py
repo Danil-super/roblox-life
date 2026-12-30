@@ -13,12 +13,14 @@ local AssemblyPlan=require("../src/shared/AssemblyWorkPlan")
 local RoutePlan=require("../src/shared/RouteWorkPlan")
 local RepairPlan=require("../src/shared/RepairWorkPlan")
 local ProjectPlan=require("../src/shared/ProjectWorkPlan")
+local OfferPreview=require("../src/shared/DistrictOfferPreview")
+local GuiService={}
 local Config=require("../src/server/Domain/EconomyConfig")
 local nodes={}
 local Instance={new=function(kind)
  local node={ClassName=kind,Visible=true,Active=true,attrs={}}
  table.insert(nodes,node)
- function node:IsA(k)return k==kind end
+ function node:IsA(k)return k==kind or (k=="BasePart" and kind=="VehicleSeat") end
  function node:GetChildren()local children={};for _,item in nodes do if item.Parent==self then table.insert(children,item) end end;return children end
  function node:FindFirstChild(n)for _,item in self:GetChildren() do if item.Name==n then return item end end end
  function node:GetAttribute(k)return self.attrs[k] end
@@ -46,12 +48,12 @@ local point=child(desk,"Attachment","WorkPoint")
 local bench=child(room,"Model","StoolBench");bench.attrs.Step=0
 local courier=child(room,"Folder","Courier");courier.attrs.RouteStage="Offer";courier.attrs.Address=104
 child(child(courier,"Part","Pickup"),"BasePart","Plate")
-local bike=child(courier,"Model","CargoBike");child(bike,"BasePart","Saddle");child(bike,"BasePart","Rack")
-local near=child(child(courier,"Part","Recipient"),"BasePart","Plate")
-local personal=child(child(room,"Folder","PersonalTransport"),"Model","PersonalRide");local privateRack=child(personal,"BasePart","Rack");local privateSeat=child(personal,"BasePart","Saddle")
+local bike=child(courier,"Model","CargoBike");child(bike,"VehicleSeat","Saddle");child(bike,"BasePart","Rack")
+local near=child(child(courier,"Part","Recipient"),"BasePart","Plate");near.attrs.RecipientAddress=104
+local personal=child(child(room,"Folder","PersonalTransport"),"Model","PersonalRide");local privateRack=child(personal,"BasePart","Rack");local privateSeat=child(personal,"VehicleSeat","Saddle");privateSeat.attrs.CourierOwner=1;privateSeat.attrs.OfferSeatUnoccupied=true;personal.attrs.Kind="Scooter"
 local moving=child(room,"Folder","Moving");moving.attrs.RouteStage="Offer";moving.attrs.Address=201
-child(child(moving,"Model","Pickup"),"BasePart","Plate");child(child(moving,"Model","Recipient"),"BasePart","Plate")
-local van=child(moving,"Model","CargoVan");child(van,"BasePart","Bay");child(van,"BasePart","Driver")
+child(child(moving,"Model","Pickup"),"BasePart","Plate");local moveRecipient=child(child(moving,"Model","Recipient"),"BasePart","Plate");moveRecipient.attrs.RecipientAddress=201
+local van=child(moving,"Model","CargoVan");child(van,"BasePart","Bay");child(van,"VehicleSeat","Driver")
 local nook=child(room,"Folder","Renovation");local brief=child(nook,"BasePart","Brief");local kit=child(child(nook,"Part","Depot"),"BasePart","Plate");local mat=child(nook,"BasePart","Delivery");local shelfPoint=child(nook,"BasePart","ShelfPoint");shelfPoint.attrs.ActionKey="shelfLeft";nook.attrs.Phase="Offer"
 local door=child(room,"Model","RepairDoor");door.attrs.Phase="Offer";door.attrs.OfferPay=65;child(door,"BasePart","WorkPoint")
 child(room,"BasePart","Lamp")
@@ -69,9 +71,56 @@ local districtCommand={FireServer=function(_,action,token)
  table.insert(cancelled,token);table.insert(cancelledKinds,(assert(actions[action],"Unexpected district command: "..action)))
 end}
 local function t(k)return Strings.text(lang,k) end
-local render=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end,__ABANDON_CALLBACK__)
+local actualRender=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end,__ABANDON_CALLBACK__)
 local open=jobs:FindFirstChild("District");local page=jobs:FindFirstChild("DistrictPage")
 local list=page:FindFirstChild("List");local function card(k)return list:FindFirstChild(k)end
+local details=assert(page:FindFirstChild("OfferDetails"),"Directory lacks prospective offer details")
+local detailBody=details:FindFirstChild("Body")
+-- Existing directory fixture historically published only scalar price and route
+-- stage. Supply the coherent offer snapshot in controlled complete-offer cases.
+-- New partial/stale scenarios below call actualRender directly, without this publisher.
+courier.attrs.AcrossStreet=false;courier.attrs.SortRequired=false;courier.attrs.Fragile=false;courier.attrs.OwnRideEligible=false
+moving.attrs.Tall=false;moving.attrs.StrapsRequired=false;moving.attrs.OwnVanEligible=false
+local function publishOffers()
+ for _,entry in {{courier,"Courier"},{moving,"Moving"}} do
+  local m,k=entry[1],entry[2]
+  local a=m.attrs
+  if (a.RouteStage=="Offer" or a.RouteStage=="Paid") and not a.CancelToken then
+   a.Phase=a.RouteStage;a.OfferPreviewKey=k.."-fixture"
+   if k=="Moving" then
+    a.Template=if a.Tall then "move-wardrobe-v1" elseif a.StrapsRequired then "move-secured-v1" else "move-cabinet-v1"
+    a.OfferOwnEligible=a.OwnVanEligible;a.OfferPersonalKind=if a.OfferOwnEligible then "Compact" else nil
+   else a.OfferPersonalKind=if a.OwnRideEligible then "Scooter" else nil end
+   a.OfferPreview=OfferPreview.encodeRoute({kind=k,phase=a.Phase,stage=a.RouteStage,key=a.OfferPreviewKey,
+    address=a.Address,quote=a.OfferPay,rent=a.Rent,across=a.AcrossStreet,sorted=a.SortRequired,fragile=a.Fragile,
+    tall=a.Tall,straps=a.StrapsRequired,template=a.Template,personalKind=a.OfferPersonalKind,own=if k=="Courier" then a.OwnRideEligible else a.OfferOwnEligible})
+  elseif a.RouteStage~="Offer" and a.RouteStage~="Paid" and not a.CancelToken then
+   local stage=a.RouteStage
+   a.Phase=if stage=="Mount" or stage=="OwnMount" or stage=="Ride" or stage=="Unload" then "Loaded"
+    elseif stage=="OwnCarry" or stage=="Tilt" or stage=="OwnTilt" then "Carry" else stage
+   a.OfferPreview=nil;a.OfferPreviewKey=nil
+  end
+ end
+ local a=bench.attrs
+ if a.Step==0 or a.Phase=="Paid" then
+  a.Phase=if a.Step==0 then "Offer" else "Paid"
+  a.Kit=a.Kit or "stool";a.OfferPreviewKey="desk-fixture"
+  if a.CommissionKit then a.CommissionId="assembly:1:4" else a.CommissionId=nil end
+  local quotes={}
+  for _,k in {"stool","shelf","cabinet"} do
+   local pay=Config.assemblyPay[k]
+   table.insert(quotes,{kit=k,base=pay.dollars,max=pay.dollars+pay.cleanBonus+(if a.CommissionKit==k then Config.assemblyCommission.dollars else 0)})
+  end
+  a.OfferPreview=OfferPreview.encodeWorkshop({kind="Workshop",phase=a.Phase,key=a.OfferPreviewKey,
+   featured=a.CommissionKit,commissionQuote=a.CommissionQuote,commissionId=a.CommissionId},quotes)
+ elseif a.RouteAction and not a.CancelToken then a.Phase="Active" end
+end
+local function render()publishOffers();actualRender()end
+local function detailText()
+ local lines={}
+ for _,row in detailBody:GetChildren() do if row.Visible then table.insert(lines,row.Text) end end
+ return table.concat(lines," | ")
+end
 render();open.click();assert(not open.Visible and not page.Visible,"Directory opened before DONE")
 player.attrs.OnboardingStep="DONE";render();open.click();assert(page.Visible)
 local sort=page:FindFirstChild("Sort")
@@ -171,12 +220,19 @@ assert(card("Renovation").Active and not card("Renovation").Text:find("$",1,true
 moving.attrs.Rent=nil;render();order({"Repair","Workshop","Courier","Renovation","Moving"})
 assert(not card("Moving").Active);moving.attrs.Rent=30
 courier.attrs.OfferPay=65;render();order({"Moving","Courier","Repair","Workshop","Renovation"})
-courier.attrs.OfferPay=45;nook.attrs.Phase="Offer";sort.click();order({"Workshop","Courier","Repair","Moving","Renovation"})
+courier.attrs.OfferPay=45;nook.attrs.Phase="Offer";render();sort.click();order({"Workshop","Courier","Repair","Moving","Renovation"})
 for _,locale in {"ru","en"} do
  lang=locale;render()
  for k,price in {Workshop="$55–$85",Repair="$65",Courier="$45",Moving="$120"} do
   local b=card(k);assert(b.Active and string.find(b.Text,price,1,true) and string.find(b.Text,t("districtCard"..k),1,true))
-  b.click();assert(selected[#selected]==k)
+  local before=#selected
+  b.click()
+  if k~="Repair" then
+   assert(details.Visible and #selected==before,"Offer card accepted or routed before explicit choice")
+   assert(not list.Visible and detailText():find(t("offerPlannedStages"),1,true))
+   details:FindFirstChild("Route").click()
+  end
+  assert(selected[#selected]==k and #selected==before+1)
  end
 end
 for _,locale in {"ru","en"} do
@@ -197,11 +253,11 @@ for _,locale in {"en","ru"} do
  for _,fragile in {false,true} do
   courier.attrs.Fragile=fragile;courier.attrs.OfferPay=if fragile then 65 else 45
   render();local b=card("Courier")
-  assert(b.Active and b.Text:find("№304",1,true) and b.Text:find("$"..courier.attrs.OfferPay,1,true) and b.Text:find(t(if fragile then "courierSortCeramics" else "courierSort"),1,true),b.Text)
+  assert(not b.Active and b.Text:find(t("offerDetailsLoading"),1,true),"Missing actual far marker was offered")
  end
 end
 courier.attrs.RouteStage="Ride";assert(Sites.station(room,"Courier")==nil,"Directed to wrong recipient before address replicated")
-local far=child(child(courier,"Model","AcrossRecipient"),"BasePart","Plate")
+local far=child(child(courier,"Model","AcrossRecipient"),"BasePart","Plate");far.attrs.RecipientAddress=304
 for _,across in {true,false} do
  courier.attrs.AcrossStreet=across
  for _,stage in {"Ride","Unload","Handover"} do
@@ -634,7 +690,7 @@ assert(#nodes==originalNodes and #selected==originalSelected and #cancelled==ori
 -- Personal Moving directions remain valid only when the actual garage asset exists.
 local garage=child(room,"Folder","PersonalGarage")
 local ownVan=child(garage,"Model","CompactVan")
-local ownBay=child(ownVan,"BasePart","Bay");local ownDriver=child(ownVan,"BasePart","Driver")
+local ownBay=child(ownVan,"BasePart","Bay");local ownDriver=child(ownVan,"VehicleSeat","Driver");ownDriver.attrs.CourierOwner=1;ownDriver.attrs.OfferSeatUnoccupied=true;ownVan.attrs.Kind="Compact"
 for _,case in {{"Carry","OwnTilt","moveTilt",3},{"Carry","OwnCarry","moveLoad",4},{"Loaded","OwnMount","moveRide",5}} do
  routeState(moving,"Moving","own-plan",case[1],case[2],{true,false},true)
  checkPlan(movingPlan,"Moving",case[3],7,case[4])
@@ -943,10 +999,126 @@ count=#selected
 room.attrs.OwnerUserId=9;card("Repair").click();render();assert(not card("Repair").Active)
 room.attrs.OwnerUserId=1;door.attrs.OfferPay=nil;card("Repair").click();assert(#selected==count)
 bench.attrs.Step=1;render();assert(not card("Workshop").Active)
-local prompt=child(point,"ProximityPrompt","StoolAction");prompt.attrs.ActionKey="kitAccept";render();assert(card("Workshop").Active)
+local prompt=child(point,"ProximityPrompt","StoolAction");prompt.attrs.ActionKey="kitAccept";render();assert(not card("Workshop").Active,"Mixed offer phase and step remained actionable");bench.attrs.Step=0;render();assert(card("Workshop").Active)
+local beforeMissing=#selected
+bench.Parent=nil;actualRender();card("Workshop").click()
+assert(not card("Workshop").Active and #selected==beforeMissing and not details.Visible,"Missing bench bypassed preview through desk/rates")
+local wrongBench=child(room,"Folder","StoolBench");wrongBench.attrs=table.clone(bench.attrs)
+actualRender();card("Workshop").click()
+assert(not card("Workshop").Active and #selected==beforeMissing,"Malformed bench bypassed preview")
+wrongBench.Parent=nil;bench.Parent=room;render()
+
+for _,pair in {{"Courier",courier},{"Moving",moving}} do
+ local k,m=pair[1],pair[2]
+ local parent=m.Parent;m.Parent=nil
+ local bogus=child(room,"Model",k);bogus.attrs=table.clone(m.attrs)
+ local fakePickup=child(child(bogus,"Part","Pickup"),"BasePart","Plate")
+ actualRender();card(k).click()
+ assert(not card(k).Active and #selected==beforeMissing,"Malformed route station bypassed offer")
+ bogus.Parent=nil;m.Parent=parent
+end
+courier.attrs.Phase="Offer";courier.attrs.RouteStage="Ride";actualRender();card("Courier").click()
+assert(not card("Courier").Active and #selected==beforeMissing,"Mixed offer/active route allowed direct click")
+courier.attrs.Phase="Loaded";courier.attrs.RouteStage="Pickup";actualRender();card("Courier").click()
+assert(not card("Courier").Active and #selected==beforeMissing,"Impossible active phase/stage pair allowed direct route")
+courier.attrs.Phase="Loaded";courier.attrs.RouteStage="Ride";actualRender();card("Courier").click()
+assert(card("Courier").Active and #selected==beforeMissing+1 and selected[#selected]=="Courier","Real active route lost one-tap resume")
+count=#selected
+courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";render()
+
 ready=false;card("Workshop").click();render();assert(not page.Visible and #selected==count)
 ready=true;render();open.click();page:FindFirstChild("Back").click();card("Workshop").click();assert(#selected==count)
-open.click();jobs.Visible=false;jobs.changed();assert(not page.Visible)
+open.click()
+-- Explicit complete snapshots, then partial updates without fixture publication.
+bench.attrs.Phase="Offer";bench.attrs.Step=0;bench.attrs.CancelToken=nil;bench.attrs.CommissionKit="shelf";bench.attrs.CommissionQuote=88
+courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";courier.attrs.CancelToken=nil;courier.attrs.AcrossStreet=true
+courier.attrs.Address=304;courier.attrs.SortRequired=true;courier.attrs.Fragile=true;courier.attrs.OfferPay=65
+moving.attrs.Phase="Offer";moving.attrs.RouteStage="Offer";moving.attrs.CancelToken=nil;moving.attrs.Tall=true
+moving.attrs.StrapsRequired=false;moving.attrs.OfferPay=155;moving.attrs.Rent=30;moving.attrs.OwnVanEligible=true
+room.attrs.CompactVanReady=true
+render()
+for _,locale in {"en","ru"} do
+ lang=locale;actualRender()
+ for _,k in {"Workshop","Courier","Moving"} do
+  local before=#selected
+  local savedScroll={Y=77};list.CanvasPosition=savedScroll
+  GuiService.SelectedObject=card(k);card(k).click()
+  assert(details.Visible and not list.Visible and #selected==before and GuiService.SelectedObject==details:FindFirstChild("Route"),
+   "Details was not a route-only focused modal")
+  local value=detailText()
+  assert(value:find(t("offerAddress"),1,true) and value:find(t("offerExpectedPayout"),1,true) and value:find(t("offerRequirements"),1,true)
+   and value:find(t("offerPlannedStages"),1,true) and value:find(t("offerAcceptAtStation"),1,true),"Missing localized prospective sections")
+  assert(not value:find(t("workPlanDone"),1,true) and not value:find(t("workPlanCurrent"),1,true),"Prospective offer claimed active milestones")
+  if k=="Workshop" then
+   assert(value:find("$60",1,true) and value:find("$75",1,true) and value:find("$55",1,true) and value:find("$88",1,true)
+    and value:find("$70",1,true) and value:find("$85",1,true),"Incorrect per-kit conditional quote")
+  elseif k=="Courier" then
+   assert(value:find("№304",1,true) and value:find(t("courierSort"),1,true) and value:find(t("courierPack"),1,true),"Incorrect postal stage/address")
+  else
+   assert(value:find("№201",1,true) and value:find("$155",1,true) and value:find("$185",1,true) and value:find("$30",1,true)
+    and value:find(t("moveTilt"),1,true) and not value:find(t("moveSecure"),1,true),"Incorrect rental/own quote or stages")
+  end
+  for _,r in detailBody:GetChildren() do assert(not r.Active and not r.Selectable,"Passive offer label consumed focus") end
+  assert(details:FindFirstChild("Route").Size.Y==44 and details:FindFirstChild("Back").Size.Y==44)
+  details:FindFirstChild("Back").click();assert(not details.Visible and list.Visible and list.CanvasPosition==savedScroll and
+   GuiService.SelectedObject==card(k) and #selected==before,"Back lost scroll/focus or changed route")
+  card(k).click();details:FindFirstChild("Route").click();details:FindFirstChild("Route").click()
+  assert(#selected==before+1 and selected[#selected]==k,"Route not explicit once")
+ end
+end
+card("Moving").click();local beforeStale=#selected
+moving.attrs.Address=202;details:FindFirstChild("Route").click()
+assert(#selected==beforeStale and not details.Visible,"Stale offer click routed to a different delivery")
+actualRender();assert(not card("Moving").Active and card("Moving").Text:find(t("offerDetailsLoading"),1,true),"Mixed address was not Unknown")
+moving.attrs.Address=201;render();card("Moving").click()
+moving.attrs.OfferPreviewKey="new-order";actualRender()
+assert(not details.Visible and not card("Moving").Active,"Mixed generation opened details")
+render();card("Courier").click();far.Parent=nil;actualRender()
+assert(not details.Visible and not card("Courier").Active,"Missing destination did not dismiss preview")
+far.Parent=courier:FindFirstChild("AcrossRecipient");render()
+courier.attrs.OwnRideEligible=true;room.attrs.PersonalRideReady=true;render();card("Courier").click()
+assert(details.Visible and detailText():find(t("offerBikeOption"),1,true),"Real optional ride was not visible")
+local beforeBlocked=#selected
+privateSeat.attrs.CourierOwner=999;details:FindFirstChild("Route").click()
+assert(not details.Visible and #selected==beforeBlocked,"Stale own ride with foreign owner routed")
+actualRender();card("Courier").click()
+assert(details.Visible and not detailText():find(t("offerBikeOption"),1,true) and detailText():find(t("offerBikeProvided"),1,true),"Foreign own ride was advertised or service fallback lost")
+details:FindFirstChild("Back").click();privateSeat.attrs.CourierOwner=1
+for _,state in {"occupied","unobserved","leased","missing","wrongKind","wrongSeatClass"} do
+ card("Courier").click();assert(details.Visible and detailText():find(t("offerBikeOption"),1,true),"Ready optional ride absent")
+ local lease,wrongSeat
+ if state=="occupied" then privateSeat.attrs.OfferSeatUnoccupied=false elseif state=="unobserved" then privateSeat.attrs.OfferSeatUnoccupied=nil elseif state=="leased" then lease=child(privateSeat,"BindableEvent","ParcelTravel")
+ elseif state=="missing" then privateRack.Parent=nil elseif state=="wrongSeatClass" then
+  privateSeat.Parent=nil;wrongSeat=child(personal,"BasePart","Saddle");wrongSeat.attrs.CourierOwner=1
+ else personal.attrs.Kind="Compact" end
+ actualRender()
+ assert(not details.Visible and card("Courier").Active,"Changed own eligibility did not invalidate details or lost service offer")
+ card("Courier").click();assert(details.Visible and not detailText():find(t("offerBikeOption"),1,true),"Unusable own ride was advertised")
+ details:FindFirstChild("Back").click()
+ privateSeat.Occupant=nil;privateSeat.attrs.OfferSeatUnoccupied=true;if lease then lease.Parent=nil end;if wrongSeat then wrongSeat.Parent=nil;privateSeat.Parent=personal end
+ privateRack.Parent=personal;personal.attrs.Kind="Scooter";actualRender()
+end
+for _,state in {"occupied","unobserved","leased","missing","foreign","wrongKind"} do
+ card("Moving").click();assert(details.Visible and detailText():find("$185",1,true),"Ready conditional own quote absent")
+ local compact=ownDriver.Parent;local lease
+ if state=="occupied" then ownDriver.attrs.OfferSeatUnoccupied=false elseif state=="unobserved" then ownDriver.attrs.OfferSeatUnoccupied=nil elseif state=="leased" then lease=child(ownDriver,"BindableEvent","ParcelTravel")
+ elseif state=="missing" then ownDriver.Parent=nil elseif state=="foreign" then ownDriver.attrs.CourierOwner=999 else compact.attrs.Kind="Scooter" end
+ actualRender();assert(not details.Visible and card("Moving").Active,"Stale own-van option did not invalidate details or lost rental offer")
+ assert(card("Moving").Text:find(string.format(t("districtMoveQuote"),201,185,30,155),1,true) and not card("Moving").Text:find(string.format(t("offerOwnList"),201,185,155),1,true),"List still promised unusable own payout")
+ card("Moving").click();assert(details.Visible and not detailText():find("$185",1,true) and detailText():find("$155",1,true),"Unusable own van was advertised")
+ details:FindFirstChild("Back").click();ownDriver.Occupant=nil;ownDriver.attrs.OfferSeatUnoccupied=true;if lease then lease.Parent=nil end
+ ownDriver.Parent=compact;ownDriver.attrs.CourierOwner=1;compact.attrs.Kind="Compact";actualRender()
+end
+courier.attrs.Phase="Paid";courier.attrs.RouteStage="Paid";render();card("Courier").click()
+assert(details.Visible and details:FindFirstChild("Title").Text:find(t("offerNextOrder"),1,true),"Paid next offer mislabeled")
+details:FindFirstChild("Back").click()
+courier.attrs.Phase="Offer";courier.attrs.RouteStage="Offer";render()
+door.attrs.Phase="Inspect";door.attrs.CancelToken="offer-test-pending";now=500;render();abandon.click();confirm.click()
+local pendingCount=#cancelled
+card("Workshop").click();assert(details.Visible);confirm.click()
+assert(#cancelled==pendingCount,"Hidden pending control resent cancellation")
+details:FindFirstChild("Back").click();assert(keep.Text==t("abandonClose") and not confirm.Active and #cancelled==pendingCount,"Preview cleared pending cooldown")
+card("Workshop").click();jobs.Visible=false;jobs.changed();assert(not details.Visible and not page.Visible)
 """
 # Execute the actual client command mapper too; tests must not hide a wrong remote action.
 job_client = (root / "src/client/JobController.luau").read_text()

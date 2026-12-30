@@ -35,17 +35,20 @@ checks = """
 local function trial(minX,maxX,speed,van)
  local occupant=signal()
  local owner={UserId=1, Character={}, status="Ready",GetAttribute=function(self)return self.status end}
- local seat={Destroying=signal(),SetAttribute=function()end,GetAttribute=function(_,key)return key=="RoadVan" and van end,
+ local attrs={RoadVan=van}
+ local seat={Destroying=signal(),SetAttribute=function(_,key,value)attrs[key]=value end,GetAttribute=function(_,key)return attrs[key] end,
   GetPropertyChangedSignal=function()return occupant end}
  local base=vector.create(0,0,128)
  seat.CFrame={Position=base+vector.create(5,2.02,35),LookVector=vector.create(1,0,0)}
  setmetatable(seat,{__index=function(self,k)if k=="Position" then return self.CFrame.Position end end})
  local loaded,steps,travel=true,0,0
  Drive.bind(owner,seat,base,minX,maxX,speed,function()return loaded end,function(distance)steps+=1;travel+=distance end,nil)
+ assert(attrs.OfferSeatUnoccupied==true,"Server did not publish actual initial vacancy")
  local function tick(dt)now+=dt;RunService.Heartbeat:fire(dt)end
  local function input(actor,f,t)remote.OnServerEvent:fire(actor,f,t)end
  local hum={Parent=owner.Character,Health=100}
  seat.Occupant=hum;occupant:fire()
+ assert(attrs.OfferSeatUnoccupied==false,"Server vacancy stayed true for occupied vehicle")
  input({},1,0);tick(.1);input(owner,0/0,0);tick(.1);input(owner,1,2);tick(.1)
  assert(steps==0,"Foreign or invalid input moved vehicle")
  input(owner,1,0);tick(.1)
@@ -65,7 +68,9 @@ local function trial(minX,maxX,speed,van)
  for _=1,250 do input(owner,1,0);tick(.1) end
  assert(seat.Position.X<=maxX and seat.Position.Z>=base.Z+33 and seat.Position.Z<=base.Z+43,"Escaped road bounds")
  seat.Occupant={Parent={},Health=100,Sit=true};occupant:fire()
- assert(not seat.Occupant.Sit and not RunService.Heartbeat.cb,"Foreign rider controls remained live")
+ assert(not seat.Occupant.Sit and not RunService.Heartbeat.cb and attrs.OfferSeatUnoccupied==false,"Foreign rider controls remained live or advertised free seat")
+ seat.Occupant=nil;occupant:fire()
+ assert(attrs.OfferSeatUnoccupied==true,"Released seat did not publish vacancy")
  seat.Occupant=hum;occupant:fire();seat.Destroying:fire()
  assert(not RunService.Heartbeat.cb,"Vehicle retained heartbeat after destruction")
 end

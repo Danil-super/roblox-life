@@ -10,6 +10,7 @@ local Assembly = require("./Domain/StoolAssembly")
 local Bench = require("./StoolBench")
 local Plans = require("./Domain/DistrictPlan")
 local WorkPlan = require(RS.Shared.AssemblyWorkPlan)
+local OfferPreview = require(RS.Shared.DistrictOfferPreview)
 local Service = {}
 function Service.start(profiles: Profiles.API): ()
 	local remote = RS:WaitForChild("DistrictJobCommand")
@@ -124,6 +125,44 @@ function Service.start(profiles: Profiles.API): ()
 				"CommissionId",
 				if featured then "assembly:" .. owner.UserId .. ":" .. order else nil
 			)
+			local previewKey = if offer and currentProfile then "workshop-" .. generation else nil
+			local preview: string? = nil
+			if previewKey and currentProfile then
+				local quotes: { OfferPreview.KitQuote } = {}
+				for _, kit in { "stool", "shelf", "cabinet" } do
+					local pay = Config.assemblyPay[kit]
+					if
+						not pay
+						or not Assembly.valid(kit :: Assembly.Kit, {
+							[kit] = pay ~= nil,
+							Desk = home.model:FindFirstChild("Desk") == desk
+								and view.model.Parent == home.model,
+							Tool = view.model:FindFirstChild("HexKey") ~= nil,
+						})
+					then
+						break
+					end
+					table.insert(quotes, {
+						kit = kit,
+						base = pay.dollars,
+						max = Economy.assemblyDollars(kit, 0, featured == kit),
+					})
+				end
+				preview = OfferPreview.encodeWorkshop({
+					kind = "Workshop",
+					phase = if work.step == 0 then "Offer" else "Paid",
+					key = previewKey,
+					featured = featured,
+					commissionId = if featured
+						then "assembly:" .. owner.UserId .. ":" .. order
+						else nil,
+					commissionQuote = if featured
+						then Economy.assemblyDollars(featured, 0, true)
+						else nil,
+				}, quotes)
+			end
+			view.model:SetAttribute("OfferPreviewKey", if preview then previewKey else nil)
+			view.model:SetAttribute("OfferPreview", preview)
 			local quote = Economy.assemblyDollars(current, work.mistakes, commissioned)
 			view.model:SetAttribute("Quote", if offer then nil else quote)
 			view.model:SetAttribute(

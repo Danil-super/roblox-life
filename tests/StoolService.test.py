@@ -9,6 +9,7 @@ body = source[source.index("local Service = {}"):].removesuffix("return Service\
 fixture = """
 local Assembly=require("../src/server/Domain/StoolAssembly")
 local WorkPlan=require("../src/shared/AssemblyWorkPlan")
+local OfferPreview=require("../src/shared/DistrictOfferPreview")
 local Profile=require("../src/server/Domain/Profile")
 local Economy=require("../src/server/Domain/Economy")
 local Config=require("../src/server/Domain/EconomyConfig")
@@ -84,13 +85,25 @@ assert(not model,"Kit opened before first furniture installation")
 data.onboarding={completed=true,step="DONE"}
 attachment(actor)
 local function checkPlan()
- if model.Phase~="Active" then assert(model.AssemblyPlan==nil,"Terminal work kept its assembly plan");return end
+ if model.Phase~="Active" then
+  assert(model.AssemblyPlan==nil,"Terminal work kept its assembly plan")
+  local view=assert(OfferPreview.evaluate({raw=model.OfferPreview,key=model.OfferPreviewKey,kind="Workshop",
+   phase=model.Phase,token=model.CancelToken,featured=model.CommissionKit,commissionId=model.CommissionId,
+   commissionQuote=model.CommissionQuote}),"Actual desk did not publish three current quotes")
+  for _,q in view.kits do
+   assert(q.base==Config.assemblyPay[q.kit].dollars and q.max==Economy.assemblyDollars(q.kit,0,q.kit==model.CommissionKit),
+    "Preview disagrees with actual current payout function")
+  end
+  return
+ end
+ assert(model.OfferPreview==nil and model.OfferPreviewKey==nil,"Active desk kept prospective quote")
  local plan=assert(WorkPlan.evaluate({raw=model.AssemblyPlan,token=model.CancelToken,phase=model.Phase,
   kit=model.Kit,step=model.Step,mistakes=model.Mistakes,quote=model.Quote}),"AssemblyPlan disagrees with authoritative workbench attrs")
  assert(plan.mistakes==model.Mistakes and plan.quote==model.Quote)
  return plan
 end
 local function use(key)local p=shown[key];p.begin(actor);now+=1;p.trigger(actor);checkPlan() end
+checkPlan()
 local old=shown.kitAccept
 old.trigger({}); assert(model.Step==0,"Another player activated the bench")
 hum.Health=0;use("kitAccept");hum.Health=100

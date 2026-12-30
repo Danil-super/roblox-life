@@ -11,6 +11,7 @@ local Profile = require("./Domain/Profile")
 local Move = require("./Domain/MovingJob")
 local Plans = require("./Domain/DistrictPlan")
 local RoutePlan = require(RS.Shared.RouteWorkPlan)
+local OfferPreview = require(RS.Shared.DistrictOfferPreview)
 local Service = {}
 type AbandonHandler = (string) -> ()
 type AbandonMap = { [Player]: AbandonHandler? }
@@ -60,6 +61,10 @@ function Service.start(profiles: Profiles.API)
 				base + Vector3.new(40, 0, 49),
 				"№" .. (baseAddress + 200)
 			)
+		nearPost:SetAttribute("RecipientAddress", baseAddress)
+		if farPost then
+			farPost:SetAttribute("RecipientAddress", baseAddress + 200)
+		end
 		local destination = nearPost
 		local start = CFrame.new(
 			base + (if moving then Vector3.new(12, 2.02, 40) else Vector3.new(5, 2.02, 35))
@@ -303,6 +308,48 @@ function Service.start(profiles: Profiles.API)
 			table.insert(prompts, p)
 			p.Parent = target
 		end
+		-- Optional quote provenance only. Occupancy/ParcelTravel can change
+		-- while the phone is open; the client rechecks those live and the
+		-- unchanged usePersonal guard below remains authoritative on acceptance.
+		local function offerPersonalKind(): string?
+			local current = profiles.read(owner)
+			if not current then
+				return nil
+			end
+			local expected: string?
+			if moving then
+				if current.ownsCompact and folder:GetAttribute("OwnVanEligible") == true then
+					expected = "Compact"
+				end
+			elseif home.model:GetAttribute("PersonalRideReady") == true then
+				expected = current.starterVehicle
+			end
+			if not expected or (not moving and expected ~= "Bike" and expected ~= "Scooter") then
+				return nil
+			end
+			local parking =
+				home.model:FindFirstChild(if moving then "PersonalGarage" else "PersonalTransport")
+			local unit = if parking
+				then parking:FindFirstChild(if moving then "CompactVan" else "PersonalRide")
+				else nil
+			local driver = if unit
+				then unit:FindFirstChild(if moving then "Driver" else "Saddle")
+				else nil
+			local bed = if unit then unit:FindFirstChild(if moving then "Bay" else "Rack") else nil
+			if
+				not unit
+				or not unit:IsA("Model")
+				or unit:GetAttribute("Kind") ~= expected
+				or not driver
+				or not driver:IsA("VehicleSeat")
+				or driver:GetAttribute("CourierOwner") ~= owner.UserId
+				or not bed
+				or not bed:IsA("BasePart")
+			then
+				return nil
+			end
+			return expected
+		end
 		local function usePersonal(vehicleKind: string?): boolean
 			local parking =
 				home.model:FindFirstChild(if moving then "PersonalGarage" else "PersonalTransport")
@@ -355,6 +402,13 @@ function Service.start(profiles: Profiles.API)
 			end
 			table.clear(prompts)
 			folder:SetAttribute("Phase", phase)
+			if phase ~= "Offer" and phase ~= "Paid" then
+				folder:SetAttribute("OfferPreviewKey", nil)
+				folder:SetAttribute("OfferPreview", nil)
+				folder:SetAttribute("OfferPersonalKind", nil)
+				folder:SetAttribute("OwnRideEligible", nil)
+				folder:SetAttribute("OfferOwnEligible", nil)
+			end
 			folder:SetAttribute(
 				"CancelToken",
 				if phase == "Offer" or phase == "Paid" then nil else attempt
@@ -381,6 +435,10 @@ function Service.start(profiles: Profiles.API)
 						load = Move.order(quoteSequence)
 						if not Move.valid(load, assets) then
 							folder:SetAttribute("OfferPay", nil)
+							folder:SetAttribute("OfferPreviewKey", nil)
+							folder:SetAttribute("OfferPreview", nil)
+							folder:SetAttribute("OfferPersonalKind", nil)
+							folder:SetAttribute("OfferOwnEligible", nil)
 							return
 						end
 					end
@@ -409,6 +467,30 @@ function Service.start(profiles: Profiles.API)
 					folder:SetAttribute("OfferPay", terms.dollars)
 					folder:SetAttribute("Fragile", terms.fragile)
 				end
+				local previewKey = kind .. "-" .. (sequence + 1)
+				local personalKind = offerPersonalKind()
+				folder:SetAttribute("OfferPersonalKind", personalKind)
+				folder:SetAttribute("OwnRideEligible", if moving then nil else personalKind ~= nil)
+				folder:SetAttribute("OfferOwnEligible", if moving then personalKind ~= nil else nil)
+				local preview = OfferPreview.encodeRoute({
+					kind = kind,
+					phase = phase,
+					stage = folder:GetAttribute("RouteStage"),
+					key = previewKey,
+					address = folder:GetAttribute("Address"),
+					quote = folder:GetAttribute("OfferPay"),
+					rent = folder:GetAttribute("Rent"),
+					across = folder:GetAttribute("AcrossStreet"),
+					sorted = folder:GetAttribute("SortRequired"),
+					fragile = folder:GetAttribute("Fragile"),
+					tall = folder:GetAttribute("Tall"),
+					straps = folder:GetAttribute("StrapsRequired"),
+					template = folder:GetAttribute("Template"),
+					own = personalKind ~= nil,
+					personalKind = personalKind,
+				})
+				folder:SetAttribute("OfferPreviewKey", if preview then previewKey else nil)
+				folder:SetAttribute("OfferPreview", preview)
 				local function accept(personal: boolean)
 					local current = profiles.read(owner)
 					if not current or count(current) ~= sequence then

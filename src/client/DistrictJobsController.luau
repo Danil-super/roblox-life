@@ -4,6 +4,8 @@ local AssemblyPlan = require(game:GetService("ReplicatedStorage").Shared.Assembl
 local RoutePlan = require(game:GetService("ReplicatedStorage").Shared.RouteWorkPlan)
 local RepairPlan = require(game:GetService("ReplicatedStorage").Shared.RepairWorkPlan)
 local ProjectPlan = require(game:GetService("ReplicatedStorage").Shared.ProjectWorkPlan)
+local OfferPreview = require(game:GetService("ReplicatedStorage").Shared.DistrictOfferPreview)
+local GuiService = game:GetService("GuiService")
 local District = {}
 type AbandonKind = "Repair" | "Lamp" | "Workshop" | "Courier" | "Moving"
 type PassiveProgress = {
@@ -72,6 +74,124 @@ function District.start(
 		label.TextColor3, label.BackgroundTransparency = Color3.fromRGB(244, 239, 224), 1
 		label.Active, label.Selectable, label.ZIndex, label.Parent = false, false, 13, parent
 		return label
+	end
+	-- Only these three prospective contracts use this page. Active plans remain
+	-- on the directory; the route button is not a remote accept command.
+	local offerDetails = Instance.new("Frame")
+	offerDetails.Name, offerDetails.Size, offerDetails.BackgroundColor3, offerDetails.Visible, offerDetails.ZIndex, offerDetails.Parent =
+		"OfferDetails", UDim2.fromScale(1, 1), page.BackgroundColor3, false, 16, page
+	local detailTitle = planLabel(offerDetails, "Title", 4, 42, 16)
+	detailTitle.Font = Enum.Font.GothamBold
+	local detailBody = Instance.new("ScrollingFrame")
+	detailBody.Name, detailBody.Position, detailBody.Size =
+		"Body", UDim2.fromOffset(8, 48), UDim2.new(1, -16, 1, -108)
+	detailBody.BackgroundTransparency, detailBody.BorderSizePixel, detailBody.ScrollBarThickness, detailBody.Parent =
+		1, 0, 4, offerDetails
+	local detailRows: { TextLabel } = {}
+	for i = 1, 18 do
+		-- ScrollingFrame is also a GuiObject; these rows remain passive.
+		local row = Instance.new("TextLabel")
+		row.Name, row.Size = "Detail" .. i, UDim2.new(1, -16, 0, 36)
+		row.Font, row.TextSize, row.TextWrapped, row.TextXAlignment =
+			Enum.Font.GothamMedium, 14, true, Enum.TextXAlignment.Left
+		row.TextColor3, row.BackgroundTransparency, row.Active, row.Selectable, row.Visible, row.Parent =
+			open.TextColor3, 1, false, false, false, detailBody
+		table.insert(detailRows, row)
+	end
+	local detailBack, detailRoute = button(offerDetails, "Back"), button(offerDetails, "Route")
+	detailBack.Position, detailBack.Size = UDim2.new(0, 16, 1, -54), UDim2.new(0.5, -20, 0, 44)
+	detailRoute.Position, detailRoute.Size = UDim2.new(0.5, 4, 1, -54), detailBack.Size
+	detailBack.SelectionOrder, detailRoute.SelectionOrder = 1, 2
+	local detailTarget: { kind: string, raw: string, model: Instance, ownQuote: number?, ownRide: boolean? }? =
+		nil
+	local returnFocus = false
+	local function showDetails(p: OfferPreview.Details)
+		detailTitle.Text = (if p.phase == "Paid" then t("offerNextOrder") .. " · " else "")
+			.. t("districtCard" .. p.kind)
+		detailBack.Text, detailRoute.Text = t("backOffers"), t("districtDirections")
+		local lines: { string } = {}
+		local function line(value: string)
+			table.insert(lines, value)
+		end
+		line(
+			t("offerAddress")
+				.. ": "
+				.. (
+					if p.address
+						then string.format(
+							t(
+								if p.kind == "Courier"
+									then "offerPostAddress"
+									else "offerMoveAddress"
+							),
+							p.address
+						)
+						else t("offerDeskAddress")
+				)
+		)
+		line(t("offerExpectedPayout"))
+		if p.kits then
+			for _, q in p.kits do
+				line(
+					t("assemblyPlan-" .. q.kit)
+						.. " · "
+						.. string.format(t("offerKitRange"), q.base, q.max)
+						.. (if p.featured == q.kit then " · " .. t("offerFeaturedKit") else "")
+				)
+			end
+		elseif p.quote then
+			if p.rent then
+				line(string.format(t("offerRentalNet"), p.quote, p.rent))
+				if p.ownQuote then
+					line(string.format(t("offerOwnNet"), p.ownQuote))
+				end
+			else
+				line("$" .. p.quote)
+			end
+		end
+		line(t("offerRequirements"))
+		if p.kind == "Workshop" then
+			line(t("offerKitTools"))
+			line(t("offerKitSelect"))
+		elseif p.kind == "Courier" then
+			line(t(if p.ownRide then "offerBikeOption" else "offerBikeProvided"))
+			if p.variant == "sorted" or p.variant == "sortedCeramic" then
+				line(t("offerSortRequirement"))
+			end
+			if p.variant == "ceramic" or p.variant == "sortedCeramic" then
+				line(t("offerFragileRequirement"))
+			end
+		else
+			line(
+				t(
+					if p.variant == "wardrobe"
+						then "moveTallSize"
+						elseif p.variant == "securedCabinet" then "offerStrapsRequirement"
+						else "moveDimensions"
+				)
+			)
+			line(t("offerRentAtHandover"))
+		end
+		line(t("offerPlannedStages"))
+		for i, key in p.steps do
+			line(tostring(i) .. ". " .. t(key))
+		end
+		line(t("offerAcceptAtStation"))
+		assert(#lines <= #detailRows, "Offer details exceeded layout row capacity")
+		local y = 0
+		for i, row in detailRows do
+			local value = lines[i]
+			row.Visible = value ~= nil
+			if value then
+				row.Text = value
+				local height = if (utf8.len(value) or #value) > 55 then 58 else 44
+				row.Position, row.Size = UDim2.fromOffset(8, y), UDim2.new(1, -16, 0, height)
+				y += height
+			else
+				row.Text = ""
+			end
+		end
+		detailBody.CanvasSize = UDim2.fromOffset(0, y + 4)
 	end
 	local planTitle = planLabel(workshopPlan, "Title", 4, 34, 15)
 	planTitle.Font = Enum.Font.GothamBold
@@ -416,14 +536,20 @@ function District.start(
 			return y, selection
 		end
 		abandon.Activated:Connect(function()
-			if jobs.Visible and page.Visible and eligible() and not confirmation then
+			if
+				jobs.Visible
+				and page.Visible
+				and list.Visible
+				and eligible()
+				and not confirmation
+			then
 				confirmation = currentToken()
 				sentAt = nil
 				render()
 			end
 		end)
 		keep.Activated:Connect(function()
-			if jobs.Visible and page.Visible and confirmation then
+			if jobs.Visible and page.Visible and list.Visible and confirmation then
 				if sentAt ~= nil then
 					page.Visible = false
 				else
@@ -437,6 +563,7 @@ function District.start(
 			if
 				jobs.Visible
 				and page.Visible
+				and list.Visible
 				and eligible()
 				and token
 				and token == currentToken()
@@ -602,13 +729,250 @@ function District.start(
 		end
 		return nil, nil, nil, false
 	end
+	-- Distinguish partial offer replication from a genuinely missing station.
+	-- Never fall back to a one-tap route for an unvalidated prospective offer.
+	-- Only these observed active phase/stage pairs may use the established
+	-- one-tap resume path. A missing or malformed offer station never falls through.
+	local function prospective(kind: string): (OfferPreview.Details?, boolean, Instance?)
+		if kind ~= "Workshop" and kind ~= "Courier" and kind ~= "Moving" then
+			return nil, false, nil
+		end
+		local homes = workspace:FindFirstChild("Homes")
+		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
+		if
+			not room
+			or not room:IsA("Model")
+			or room:GetAttribute("OwnerUserId") ~= player.UserId
+		then
+			return nil, true, nil
+		end
+		local station, stage = Sites.station(room, kind)
+		local model = room:FindFirstChild(if kind == "Workshop" then "StoolBench" else kind)
+		if
+			not model
+			or not station
+			or not station:IsDescendantOf(room)
+			or not model:IsA(if kind == "Workshop" then "Model" else "Folder")
+		then
+			return nil, true, model
+		end
+		local phase = model:GetAttribute("Phase")
+		local endStep: number? = nil
+		if kind == "Workshop" then
+			local kit = model:GetAttribute("Kit")
+			endStep = if kit == "cabinet"
+				then 15
+				elseif kit == "shelf" then 14
+				elseif kit == "stool" then 17
+				else nil
+		end
+		local activeObserved = if kind == "Workshop"
+			then phase == "Active"
+				and endStep ~= nil
+				and type(stage) == "number"
+				and stage % 1 == 0
+				and stage >= 1
+				and stage < endStep
+				and Sites.workAction(room, kind, stage) ~= nil
+			elseif phase == "Pickup" or phase == "Handover" then stage == phase
+			elseif phase == "Sort" or phase == "Pack" then kind == "Courier" and stage == phase
+			elseif phase == "Rent" or phase == "Secure" then kind == "Moving" and stage == phase
+			elseif phase == "Carry" then stage == "Carry"
+				or stage == "OwnCarry"
+				or (kind == "Moving" and (stage == "Tilt" or stage == "OwnTilt"))
+			elseif phase == "Loaded" then stage == "Mount"
+				or stage == "OwnMount"
+				or stage == "Ride"
+				or stage == "Unload"
+			else false
+		if activeObserved then
+			return nil, false, nil
+		end
+		if (phase ~= "Offer" and phase ~= "Paid") or not Sites.canStart(room, kind) then
+			return nil, true, model
+		end
+		if kind == "Workshop" then
+			if
+				(phase == "Offer" and stage ~= 0)
+				or (phase == "Paid" and (endStep == nil or stage ~= endStep))
+			then
+				return nil, true, model
+			end
+		elseif phase ~= stage then
+			return nil, true, model
+		end
+		local observation: OfferPreview.Observation = {
+			raw = model:GetAttribute("OfferPreview"),
+			kind = kind,
+			phase = phase,
+			stage = stage,
+			key = model:GetAttribute("OfferPreviewKey"),
+			token = model:GetAttribute("CancelToken"),
+			address = model:GetAttribute("Address"),
+			quote = model:GetAttribute("OfferPay"),
+			rent = model:GetAttribute("Rent"),
+			across = model:GetAttribute("AcrossStreet"),
+			sorted = model:GetAttribute("SortRequired"),
+			fragile = model:GetAttribute("Fragile"),
+			tall = model:GetAttribute("Tall"),
+			straps = model:GetAttribute("StrapsRequired"),
+			template = model:GetAttribute("Template"),
+			own = model:GetAttribute(
+				if kind == "Courier" then "OwnRideEligible" else "OfferOwnEligible"
+			),
+			personalKind = model:GetAttribute("OfferPersonalKind"),
+			featured = model:GetAttribute("CommissionKit"),
+			commissionId = model:GetAttribute("CommissionId"),
+			commissionQuote = model:GetAttribute("CommissionQuote"),
+		}
+		local preview = OfferPreview.evaluate(observation)
+		if preview and kind ~= "Workshop" then
+			local function vehicle(
+				parent: Instance?,
+				vehicleName: string,
+				cargo: string,
+				seatName: string
+			): (Instance?, VehicleSeat?)
+				local unit = if parent then parent:FindFirstChild(vehicleName) else nil
+				local bed = if unit then unit:FindFirstChild(cargo) else nil
+				local driver = if unit then unit:FindFirstChild(seatName) else nil
+				if
+					unit
+					and unit:IsA("Model")
+					and bed
+					and bed:IsA("BasePart")
+					and driver
+					and driver:IsA("VehicleSeat")
+				then
+					return unit, driver
+				end
+				return nil, nil
+			end
+			local fleet = if kind == "Courier"
+				then vehicle(model, "CargoBike", "Rack", "Saddle")
+				else vehicle(model, "CargoVan", "Bay", "Driver")
+			local recipient = model:FindFirstChild(
+				if kind == "Courier" and observation.across == true
+					then "AcrossRecipient"
+					else "Recipient"
+			)
+			local plate = if recipient then recipient:FindFirstChild("Plate") else nil
+			if
+				not fleet
+				or not plate
+				or not plate:IsA("BasePart")
+				or plate:GetAttribute("RecipientAddress") ~= preview.address
+			then
+				return nil, true, model
+			end
+			-- The atomic offer identifies a structural personal option, not a
+			-- reservation. Recompute the immediately usable option on every
+			-- render/click; never hide a valid service/rental alternative.
+			if preview.personalKind then
+				local moving = kind == "Moving"
+				local unit, driver = vehicle(
+					room:FindFirstChild(if moving then "PersonalGarage" else "PersonalTransport"),
+					if moving then "CompactVan" else "PersonalRide",
+					if moving then "Bay" else "Rack",
+					if moving then "Driver" else "Saddle"
+				)
+				local ready = room:GetAttribute(
+					if moving then "CompactVanReady" else "PersonalRideReady"
+				) == true and (not moving or model:GetAttribute("OwnVanEligible") == true)
+				local free = ready
+					and unit
+					and unit:GetAttribute("Kind") == preview.personalKind
+					and driver
+					and driver:GetAttribute("CourierOwner") == player.UserId
+					and driver:GetAttribute("OfferSeatUnoccupied") == true
+					and driver.Occupant == nil
+					and driver:FindFirstChild("ParcelTravel") == nil
+				if not free then
+					preview.ownQuote = nil
+					preview.ownRide = if moving then nil else false
+				end
+			end
+		end
+		return preview, true, model
+	end
+	local function closeDetails(restore: boolean, stale: boolean?)
+		local target = detailTarget
+		detailTarget = nil
+		offerDetails.Visible = false
+		list.Visible, back.Visible, sort.Visible = true, true, true
+		local focused = GuiService.SelectedObject == detailBack
+			or GuiService.SelectedObject == detailRoute
+		if restore and (returnFocus or focused) then
+			local card = if target then cards[target.kind] else nil
+			GuiService.SelectedObject = if not stale and card and card.Active then card else back
+		elseif focused then
+			GuiService.SelectedObject = nil
+		end
+		returnFocus = false
+	end
+	local function currentDetails(): OfferPreview.Details?
+		local target = detailTarget
+		if not target then
+			return nil
+		end
+		local preview, _, model = prospective(target.kind)
+		return if preview
+				and model == target.model
+				and preview.raw == target.raw
+				and preview.ownQuote == target.ownQuote
+				and preview.ownRide == target.ownRide
+			then preview
+			else nil
+	end
+	detailBack.Activated:Connect(function()
+		if offerDetails.Visible and page.Visible and jobs.Visible then
+			closeDetails(true, currentDetails() == nil)
+			render()
+		end
+	end)
+	detailRoute.Activated:Connect(function()
+		if not offerDetails.Visible or not page.Visible or not jobs.Visible or not eligible() then
+			return
+		end
+		local target = detailTarget
+		local preview = currentDetails()
+		closeDetails(true, preview == nil)
+		if target and preview then
+			choose(target.kind)
+		else
+			render()
+		end
+	end)
 	for index, kind in kinds do
 		order[index] = index
 		local b = button(list, kind)
 		b.Size = UDim2.new(1, -16, 0, 68)
 		cards[kind] = b
 		b.Activated:Connect(function()
-			if jobs.Visible and page.Visible and eligible() and terms(kind) then
+			if not jobs.Visible or not page.Visible or not list.Visible or not eligible() then
+				return
+			end
+			local preview, offered, model = prospective(kind)
+			if offered then
+				if not preview or not model or not terms(kind) then
+					return
+				end
+				detailTarget = {
+					kind = kind,
+					raw = preview.raw,
+					model = model,
+					ownQuote = preview.ownQuote,
+					ownRide = preview.ownRide,
+				}
+				returnFocus = GuiService.SelectedObject == b
+				list.Visible, back.Visible, sort.Visible = false, false, false
+				offerDetails.Visible = true
+				detailBody.CanvasPosition = Vector2.zero
+				showDetails(preview)
+				if returnFocus then
+					GuiService.SelectedObject = detailRoute
+				end
+			elseif terms(kind) then
 				choose(kind)
 			end
 		end)
@@ -629,14 +993,48 @@ function District.start(
 		courierAbandon.refresh()
 		movingAbandon.refresh()
 		if not page.Visible then
+			closeDetails(false)
 			hidePlans()
 			return
+		end
+		if detailTarget then
+			local preview = currentDetails()
+			if preview then
+				showDetails(preview)
+			else
+				closeDetails(true, true)
+			end
 		end
 		title.Text, back.Text = t("districtJobs"), t("districtBack")
 		sort.Text = t(if byPay then "offersByPay" else "districtByWork")
 		for index, kind in kinds do
 			local b = cards[kind]
 			local pay, step, amount, working = terms(kind)
+			local preview, offered, model = prospective(kind)
+			local partial = offered and preview == nil and (pay ~= nil or model ~= nil)
+			if offered then
+				if preview and pay then
+					step = (if step then step .. " · " else "") .. t("offerDetails")
+					if kind == "Moving" and preview.address and preview.quote and preview.rent then
+						pay = if preview.ownQuote
+							then string.format(
+								t("offerOwnList"),
+								preview.address,
+								preview.ownQuote,
+								preview.quote
+							)
+							else string.format(
+								t("districtMoveQuote"),
+								preview.address,
+								preview.quote + preview.rent,
+								preview.rent,
+								preview.quote
+							)
+					end
+				else
+					pay, step, amount, working = nil, nil, nil, false
+				end
+			end
 			amounts[index] = amount or -1
 			available[index], active[index] = pay ~= nil, pay ~= nil and working
 			b.Text = (if active[index] then t("districtResume") .. " · " else "")
@@ -645,9 +1043,11 @@ function District.start(
 				.. (
 					if pay
 						then pay .. " · " .. (step or t("districtDirections"))
+						elseif partial then t("offerDetailsLoading")
 						elseif kind == "Lamp" then t("lampUnlock")
 						else t("districtBusy")
 				)
+			b.TextSize = if offered then 14 else 15
 			b.Active, b.AutoButtonColor, b.BackgroundTransparency =
 				pay ~= nil, pay ~= nil, if pay then 0 else 0.55
 		end
@@ -723,26 +1123,31 @@ function District.start(
 		list.CanvasSize = UDim2.fromOffset(0, y)
 	end
 	sort.Activated:Connect(function()
-		if jobs.Visible and page.Visible and eligible() then
+		if jobs.Visible and page.Visible and list.Visible and eligible() then
 			byPay = not byPay
 			list.CanvasPosition = Vector2.zero
 			render()
 		end
 	end)
 	open.Activated:Connect(function()
-		if jobs.Visible and open.Visible and eligible() then
+		if jobs.Visible and open.Visible and eligible() and not page.Visible then
 			page.Visible = true
 			list.CanvasPosition = Vector2.zero
 			render()
 		end
 	end)
 	back.Activated:Connect(function()
+		if not list.Visible then
+			return
+		end
+		closeDetails(false)
 		dismissConfirmation()
 		page.Visible = false
 		hidePlans()
 	end)
 	jobs:GetPropertyChangedSignal("Visible"):Connect(function()
 		if not jobs.Visible then
+			closeDetails(false)
 			dismissConfirmation()
 			page.Visible = false
 			hidePlans()

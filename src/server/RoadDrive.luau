@@ -14,6 +14,9 @@ function Drive.bind(
 	seatingChanged: (() -> ())?
 )
 	seat:SetAttribute("CourierOwner", owner.UserId)
+	-- VehicleSeat.Occupant itself is not replicated. Publish only a
+	-- presentation hint for the optional personal transport quote.
+	seat:SetAttribute("OfferSeatUnoccupied", seat.Occupant == nil)
 	local input = Instance.new("RemoteEvent")
 	input.Name, input.Parent = "RideInput", seat
 	local throttle, steer, lastInput = 0, 0, -math.huge
@@ -44,6 +47,7 @@ function Drive.bind(
 		throttle, steer = 0, 0
 	end
 	seat:GetPropertyChangedSignal("Occupant"):Connect(function()
+		seat:SetAttribute("OfferSeatUnoccupied", seat.Occupant == nil)
 		stop()
 		if allowed() then
 			local forward = seat.CFrame.LookVector

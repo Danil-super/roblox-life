@@ -1318,6 +1318,56 @@ en["districtByWork"] = "Active first"
 ru["districtByWork"] = "Сначала текущие"
 en["districtResume"] = "Resume"
 ru["districtResume"] = "Продолжить"
+en["offerNextOrder"], ru["offerNextOrder"] = "Next order", "Следующий заказ"
+en["offerAddress"], ru["offerAddress"] = "Address", "Адрес"
+en["offerPostAddress"], ru["offerPostAddress"] =
+	"POST → recipient №%d", "POST → получатель №%d"
+en["offerMoveAddress"], ru["offerMoveAddress"] =
+	"MOVE → recipient №%d", "MOVE → получатель №%d"
+en["offerDeskAddress"], ru["offerDeskAddress"] = "Home desk", "Стол у себя дома"
+en["offerExpectedPayout"], ru["offerExpectedPayout"] =
+	"Expected payout", "Ожидаемая выплата"
+en["offerKitRange"], ru["offerKitRange"] =
+	"Base $%d · clean up to $%d", "Основа $%d · без ошибок до $%d"
+en["offerFeaturedKit"], ru["offerFeaturedKit"] = "Featured", "Спецзаказ"
+en["offerRentalNet"], ru["offerRentalNet"] =
+	"With hire: $%d after $%d rental", "С арендой: $%d после вычета $%d"
+en["offerOwnNet"], ru["offerOwnNet"] =
+	"If your van is free: $%d", "Если свой фургон свободен: $%d"
+en["offerOwnList"], ru["offerOwnList"] =
+	"№%d · if own van free $%d · hire $%d",
+	"№%d · свой свободен $%d · аренда $%d"
+en["offerRequirements"], ru["offerRequirements"] = "Requirements", "Требования"
+en["offerKitTools"], ru["offerKitTools"] =
+	"Kit and tools at the desk", "Комплект и инструмент у стола"
+en["offerKitSelect"], ru["offerKitSelect"] =
+	"Choose a kit at the desk", "Выбрать комплект у стола"
+en["offerBikeOption"], ru["offerBikeOption"] =
+	"Service bike or free personal transport",
+	"Служебный велосипед или свободный свой транспорт"
+en["offerBikeProvided"], ru["offerBikeProvided"] =
+	"Service bike at POST", "Служебный велосипед у POST"
+en["offerSortRequirement"], ru["offerSortRequirement"] =
+	"Match the delivery label", "Сверить адрес на этикетке"
+en["offerFragileRequirement"], ru["offerFragileRequirement"] =
+	"Pack fragile goods", "Упаковать хрупкий груз"
+en["offerStrapsRequirement"], ru["offerStrapsRequirement"] =
+	"Cabinet 4×3×2 · secure with straps", "Шкаф 4×3×2 · закрепить ремнями"
+en["offerRentAtHandover"], ru["offerRentAtHandover"] =
+	"Rental deducted at handover, not up front",
+	"Аренда вычитается при сдаче, не заранее"
+en["offerPlannedStages"], ru["offerPlannedStages"] = "Planned stages", "Этапы работы"
+en["offerAcceptAtStation"], ru["offerAcceptAtStation"] =
+	"Accept the order at the station", "Принять заказ на месте"
+en["offerDetails"], ru["offerDetails"] = "Details", "Подробнее"
+en["offerDetailsLoading"], ru["offerDetailsLoading"] =
+	"Offer details are loading", "Уточняем условия заказа"
+en["offerAssembleChoices"], ru["offerAssembleChoices"] =
+	"Fasten 4 legs / 3 shelf joints / cabinet parts",
+	"Закрепить 4 ножки / 3 узла полки / детали тумбы"
+en["offerCheckChoices"], ru["offerCheckChoices"] =
+	"Test stool, shelf or drawer both ways",
+	"Проверить табурет, полку или открыть и закрыть ящик"
 en["districtMoveQuote"] = "№%d · $%d − $%d hire = $%d"
 ru["districtMoveQuote"] = "№%d · $%d − $%d аренды = $%d"
 en["districtOwnVanQuote"] = "Own van $%d · hire $%d"

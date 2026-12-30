@@ -301,6 +301,7 @@ starter_body = starter_adapter + starter_body + "\nend)()\n"
 scene_source = (root / "src/server/CourierScene.luau").read_text()
 hands_free = scene_source[scene_source.index("function Scene.handsFree("):scene_source.index("local function part(")]
 abandon_fixture = r"""
+local OfferPreview=require("../src/shared/DistrictOfferPreview")
 local RoutePlan=require("../src/shared/RouteWorkPlan")
 local Profile=require("../src/server/Domain/Profile")
 local Economy=require("../src/server/Domain/Economy")
@@ -519,6 +520,28 @@ local function setup(order,mode,moveOrder,compact,actualStarter)
  ctx.fleet=ctx.folder:FindFirstChild("CargoBike"):FindFirstChild("Saddle")
  ctx.fleetRack=ctx.folder:FindFirstChild("CargoBike"):FindFirstChild("Rack")
  ctx.seat=ctx.ownSeat or ctx.fleet
+ for _,f in {ctx.folder,ctx.moving} do
+  local kind=f.Name
+  local preview=assert(OfferPreview.evaluate({raw=f:GetAttribute("OfferPreview"),kind=kind,
+   key=f:GetAttribute("OfferPreviewKey"),phase=f:GetAttribute("Phase"),stage=f:GetAttribute("RouteStage"),
+   token=f:GetAttribute("CancelToken"),address=f:GetAttribute("Address"),quote=f:GetAttribute("OfferPay"),
+   rent=f:GetAttribute("Rent"),across=f:GetAttribute("AcrossStreet"),sorted=f:GetAttribute("SortRequired"),
+   fragile=f:GetAttribute("Fragile"),tall=f:GetAttribute("Tall"),straps=f:GetAttribute("StrapsRequired"),
+   template=f:GetAttribute("Template"),personalKind=f:GetAttribute("OfferPersonalKind"),
+   own=f:GetAttribute(if kind=="Courier" then "OwnRideEligible" else "OfferOwnEligible")}),
+   "Actual service failed coherent prospective delivery quote")
+  local recipient=f:FindFirstChild(if f:GetAttribute("AcrossStreet")==true then "AcrossRecipient" else "Recipient")
+  assert(recipient:FindFirstChild("Plate"):GetAttribute("RecipientAddress")==preview.address,
+   "Preview destination differs from actual post")
+  if kind=="Courier" then
+   assert(preview.quote==Config.parcelTerms(order).dollars and preview.personalKind==(if mode=="Fleet" then nil else mode),
+    "Actual postal quote or profile-bound transport kind drifted")
+  else
+   local load=Move.generated(actor.UserId,moveOrder or 1)
+   assert(preview.quote==load.dollars and preview.rent==Move.rent and
+    preview.ownQuote==(if compact and Move.canUseCompact(load) then load.dollars+Move.rent else nil),"Incorrect preaccept van payout")
+  end
+ end
  return ctx
 end
 local function prompt(ctx,key,label)
@@ -547,6 +570,7 @@ local function activeCargo(ctx)
  return number
 end
 local function routeView(f,kind,key,total)
+ assert(f:GetAttribute("OfferPreview")==nil and f:GetAttribute("OfferPreviewKey")==nil,"Active route retained a prospective quote")
  local raw=f:GetAttribute("RoutePlan")
  assert(type(raw)=="string","Missing actual server RoutePlan for "..kind)
  local view=assert(RoutePlan.evaluate({
@@ -917,6 +941,13 @@ for _,spec in {{1,false},{2,false},{2,true},{3,false}} do
 end
 -- Own transport must not overwrite/unlease a pre-existing, independent trip.
 local occupiedVan=setup(1,"Fleet",2,true)
+local vanReady=occupiedVan.home.model:GetAttributeChangedSignal("CompactVanReady")
+assert(occupiedVan.moving:GetAttribute("OfferPersonalKind")=="Compact","Correct compact absent from prospective offer")
+occupiedVan.compactSeat:SetAttribute("CourierOwner",999);vanReady:Fire()
+assert(occupiedVan.moving:GetAttribute("OfferPersonalKind")==nil and occupiedVan.moving:GetAttribute("OfferOwnEligible")==false
+ and occupiedVan.moving:GetAttribute("OwnVanEligible")==true,"Foreign compact still promised own payout, or actual gate changed")
+occupiedVan.compactSeat:SetAttribute("CourierOwner",occupiedVan.actor.UserId);vanReady:Fire()
+assert(occupiedVan.moving:GetAttribute("OfferPersonalKind")=="Compact","Correct owned compact did not recover")
 local unrelatedVanTrip=child(occupiedVan.compactSeat,"BindableEvent","ParcelTravel")
 occupiedVan.compactSeat:SetAttribute("ParcelInHands",true)
 local rentToken=prepareMove(occupiedVan,"Rent",true)
@@ -1130,7 +1161,19 @@ guarded.ownModel.Parent=nil
 staleRecall(guarded.actor.Character)
 assert(seat.CFrame==pose,"Stale callback moved a detached personal ride")
 guarded.ownModel.Parent=activeFolder
+local readySignal=guarded.home.model:GetAttributeChangedSignal("PersonalRideReady")
+local function assertPotential(expected)
+ readySignal:Fire()
+ assert(guarded.folder:GetAttribute("OfferPersonalKind")==expected and guarded.folder:GetAttribute("OwnRideEligible")== (expected~=nil),
+  "Server optional quote did not bind to real profile and owned seat")
+end
+assertPotential("Bike")
+seat:SetAttribute("CourierOwner",999);assertPotential(nil)
+seat:SetAttribute("CourierOwner",guarded.actor.UserId);assertPotential("Bike")
+guarded.ownModel:SetAttribute("Kind","Scooter");assertPotential(nil)
+guarded.ownModel:SetAttribute("Kind","Bike");assertPotential("Bike")
 local foreign=setup(1,"Scooter",nil,false,true)
+assert(foreign.folder:GetAttribute("OfferPersonalKind")=="Scooter","Real scooter lost conditional offer provenance")
 seat:Sit(foreign.hum)
 guarded.actor.CharacterAdded:Fire(guarded.actor.Character)
 assert(seat.Occupant==foreign.hum and seat.CFrame==pose,"Recall moved a foreign occupant")
