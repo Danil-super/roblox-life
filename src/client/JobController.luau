@@ -288,8 +288,11 @@ function Controller.start(
 				and not (abandon and abandon.pending())
 		end,
 		homeAction,
-		function(token: string)
-			districtCommand:FireServer("abandonDoor", token)
+		function(kind: "Repair" | "Lamp", token: string)
+			districtCommand:FireServer(
+				if kind == "Lamp" then "abandonLamp" else "abandonDoor",
+				token
+			)
 		end
 	)
 	local painter = PaintController.start(screen, send, language)

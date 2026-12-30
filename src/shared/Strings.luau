@@ -1390,6 +1390,14 @@ ru["districtRepairAbandonWarning"] =
 en["districtRepairAbandonPending"] = "Waiting for the server to confirm the reset."
 ru["districtRepairAbandonPending"] =
 	"Ждём подтверждения сброса от сервера."
+en["districtLampAbandon"] = "Abandon lamp repair"
+ru["districtLampAbandon"] = "Отказаться от ремонта светильника"
+en["districtLampAbandonWarning"] = "Reset the lamp repair. No pay or penalty."
+ru["districtLampAbandonWarning"] =
+	"Ремонт светильника сбросится. Без выплаты и штрафа."
+en["districtLampAbandonPending"] = "Waiting for the server to confirm the reset."
+ru["districtLampAbandonPending"] =
+	"Ждём подтверждения отказа от сервера."
 en["kitSelectTool"] = "Choose the tool from the plan"
 ru["kitSelectTool"] = "Выбери инструмент по схеме"
 en["kitSelectPart"] = "Match the part to the diagram"

@@ -1,6 +1,7 @@
 --!strict
 local Sites = require("./DistrictSites")
 local District = {}
+type AbandonKind = "Repair" | "Lamp"
 function District.start(
 	jobs: Frame,
 	heading: TextLabel,
@@ -9,7 +10,7 @@ function District.start(
 	t: (string) -> string,
 	eligible: () -> boolean,
 	choose: (string) -> (),
-	abandonDoor: (string) -> ()
+	abandonOrder: (AbandonKind, string) -> ()
 )
 	local function button(parent: Instance, name: string): TextButton
 		local b = Instance.new("TextButton")
@@ -39,44 +40,125 @@ function District.start(
 	back.Position, back.Size = UDim2.new(0, 16, 1, -54), UDim2.new(0.5, -20, 0, 44)
 	local sort = button(page, "Sort")
 	sort.Position, sort.Size = UDim2.new(0.5, 4, 1, -54), back.Size
-	local abandon = button(list, "RepairAbandon")
-	local keep = button(list, "KeepRepair")
-	local confirm = button(list, "ConfirmRepair")
-	abandon.Visible, keep.Visible, confirm.Visible = false, false, false
-	keep.Size, confirm.Size = UDim2.new(0.5, -12, 0, 44), UDim2.new(0.5, -12, 0, 44)
-	local confirmation: string? = nil
-	local sentAt: number? = nil
-	local function repairToken(): (string?, boolean)
-		local homes = workspace:FindFirstChild("Homes")
-		local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
-		local door = if room and room:GetAttribute("OwnerUserId") == player.UserId
-			then room:FindFirstChild("RepairDoor")
-			else nil
-		if not door then
+	local render: () -> ()
+	local function abandonControls(kind: AbandonKind, stationName: string)
+		local abandon = button(list, kind .. "Abandon")
+		local keep = button(list, "Keep" .. kind)
+		local confirm = button(list, "Confirm" .. kind)
+		abandon.Visible, keep.Visible, confirm.Visible = false, false, false
+		keep.Size, confirm.Size = UDim2.new(0.5, -12, 0, 44), UDim2.new(0.5, -12, 0, 44)
+		local label = "district" .. kind .. "Abandon"
+		local confirmation: string? = nil
+		local sentAt: number? = nil
+		local function currentToken(): (string?, boolean)
+			local homes = workspace:FindFirstChild("Homes")
+			local room = if homes then homes:FindFirstChild("Home_" .. player.UserId) else nil
+			if not room or room:GetAttribute("OwnerUserId") ~= player.UserId then
+				return nil, false
+			end
+			local station = room:FindFirstChild(stationName)
+			if not station then
+				return nil, false
+			end
+			local token, phase = station:GetAttribute("CancelToken"), station:GetAttribute("Phase")
+			if phase == "Offer" or phase == "Paid" then
+				return nil, true
+			end
+			if type(token) == "string" and #token > 0 and Sites.workAction(room, kind, phase) then
+				return token, true
+			end
+			-- A missing model or incomplete replicated attributes are not a server outcome.
 			return nil, false
 		end
-		local token = door:GetAttribute("CancelToken")
-		local phase = door:GetAttribute("Phase")
-		if phase == "Offer" or phase == "Paid" then
-			return nil, true
+		local function clear()
+			confirmation, sentAt = nil, nil
 		end
-		if
-			type(token) == "string"
-			and #token > 0
-			and Sites.workAction(room :: Instance, "Repair", phase)
-		then
-			return token, true
+		local function dismiss()
+			if sentAt == nil then
+				clear()
+			end
 		end
-		-- A missing model or incomplete replicated attributes are not a server outcome.
-		return nil, false
+		local function refresh()
+			local token, observed = currentToken()
+			if (observed or sentAt == nil) and confirmation ~= token then
+				clear()
+			end
+			if not page.Visible then
+				dismiss()
+				return
+			end
+			abandon.Visible = token ~= nil or sentAt ~= nil
+			keep.Visible, confirm.Visible = confirmation ~= nil, confirmation ~= nil
+			abandon.Active, abandon.AutoButtonColor = confirmation == nil, confirmation == nil
+			abandon.Text = t(
+				if not confirmation
+					then label
+					elseif sentAt then label .. "Pending"
+					else label .. "Warning"
+			)
+			abandon.Size = UDim2.new(1, -16, 0, if confirmation then 64 else 44)
+			local allow = token ~= nil
+				and confirmation == token
+				and eligible()
+				and (sentAt == nil or os.clock() - sentAt >= 2)
+			keep.Text = t(if sentAt then "abandonClose" else "abandonKeep")
+			confirm.Text =
+				t(if sentAt then (if allow then "abandonRetry" else "saving") else "abandonConfirm")
+			confirm.Active, confirm.AutoButtonColor = allow, allow
+			confirm.BackgroundTransparency = if allow then 0 else 0.6
+		end
+		local function place(y: number, selection: number): (number, number)
+			if not abandon.Visible then
+				return y, selection
+			end
+			abandon.Position, abandon.SelectionOrder = UDim2.fromOffset(8, y), selection
+			y, selection = y + (if confirmation then 70 else 50), selection + 1
+			if confirmation then
+				keep.Position, keep.SelectionOrder = UDim2.fromOffset(8, y), selection
+				confirm.Position, confirm.SelectionOrder = UDim2.new(0.5, 4, 0, y), selection + 1
+				y, selection = y + 50, selection + 2
+			end
+			return y, selection
+		end
+		abandon.Activated:Connect(function()
+			if jobs.Visible and page.Visible and eligible() and not confirmation then
+				confirmation = currentToken()
+				sentAt = nil
+				render()
+			end
+		end)
+		keep.Activated:Connect(function()
+			if jobs.Visible and page.Visible and confirmation then
+				if sentAt ~= nil then
+					page.Visible = false
+				else
+					clear()
+				end
+				render()
+			end
+		end)
+		confirm.Activated:Connect(function()
+			local token = confirmation
+			if
+				jobs.Visible
+				and page.Visible
+				and eligible()
+				and token
+				and token == currentToken()
+				and (sentAt == nil or os.clock() - sentAt >= 2)
+			then
+				sentAt = os.clock()
+				abandonOrder(kind, token)
+				render()
+			end
+		end)
+		return { refresh = refresh, place = place, dismiss = dismiss }
 	end
-	local function clearConfirmation()
-		confirmation, sentAt = nil, nil
-	end
+	local doorAbandon = abandonControls("Repair", "RepairDoor")
+	local lampAbandon = abandonControls("Lamp", "LampBench")
 	local function dismissConfirmation()
-		if sentAt == nil then
-			clearConfirmation()
-		end
+		doorAbandon.dismiss()
+		lampAbandon.dismiss()
 	end
 	local byPay = false
 	local kinds: { Sites.Kind } =
@@ -217,7 +299,7 @@ function District.start(
 			end
 		end)
 	end
-	local function render()
+	render = function()
 		local unlocked = player:GetAttribute("OnboardingStep") == "DONE"
 		open.Visible = unlocked
 		heading.Size = if unlocked then UDim2.new(0.5, -20, 0, 32) else UDim2.new(1, -32, 0, 32)
@@ -227,34 +309,11 @@ function District.start(
 		if not jobs.Visible or not unlocked or not open.Active then
 			page.Visible = false
 		end
-		local token, observed = repairToken()
-		if (observed or sentAt == nil) and confirmation ~= token then
-			clearConfirmation()
-		end
+		doorAbandon.refresh()
+		lampAbandon.refresh()
 		if not page.Visible then
-			dismissConfirmation()
 			return
 		end
-		abandon.Visible = token ~= nil or sentAt ~= nil
-		keep.Visible, confirm.Visible = confirmation ~= nil, confirmation ~= nil
-		abandon.Active, abandon.AutoButtonColor = confirmation == nil, confirmation == nil
-		abandon.Text = t(
-			if confirmation
-				then (if sentAt
-					then "districtRepairAbandonPending"
-					else "districtRepairAbandonWarning")
-				else "districtRepairAbandon"
-		)
-		abandon.Size = UDim2.new(1, -16, 0, if confirmation then 64 else 44)
-		local allow = token ~= nil
-			and confirmation == token
-			and eligible()
-			and (sentAt == nil or os.clock() - sentAt >= 2)
-		keep.Text = t(if sentAt then "abandonClose" else "abandonKeep")
-		confirm.Text =
-			t(if sentAt then (if allow then "abandonRetry" else "saving") else "abandonConfirm")
-		confirm.Active, confirm.AutoButtonColor = allow, allow
-		confirm.BackgroundTransparency = if allow then 0 else 0.6
 		title.Text, back.Text = t("districtJobs"), t("districtBack")
 		sort.Text = t(if byPay then "offersByPay" else "districtByWork")
 		for index, kind in kinds do
@@ -292,51 +351,14 @@ function District.start(
 			local card = cards[kind]
 			card.Position, card.SelectionOrder = UDim2.fromOffset(8, y), selection
 			y, selection = y + 74, selection + 1
-			if kind == "Repair" and abandon.Visible then
-				abandon.Position, abandon.SelectionOrder = UDim2.fromOffset(8, y), selection
-				y, selection = y + (if confirmation then 70 else 50), selection + 1
-				if confirmation then
-					keep.Position, keep.SelectionOrder = UDim2.fromOffset(8, y), selection
-					confirm.Position, confirm.SelectionOrder =
-						UDim2.new(0.5, 4, 0, y), selection + 1
-					y, selection = y + 50, selection + 2
-				end
+			if kind == "Repair" then
+				y, selection = doorAbandon.place(y, selection)
+			elseif kind == "Lamp" then
+				y, selection = lampAbandon.place(y, selection)
 			end
 		end
 		list.CanvasSize = UDim2.fromOffset(0, y)
 	end
-	abandon.Activated:Connect(function()
-		if jobs.Visible and page.Visible and eligible() and not confirmation then
-			confirmation = repairToken()
-			sentAt = nil
-			render()
-		end
-	end)
-	keep.Activated:Connect(function()
-		if jobs.Visible and page.Visible and confirmation then
-			if sentAt ~= nil then
-				page.Visible = false
-			else
-				clearConfirmation()
-			end
-			render()
-		end
-	end)
-	confirm.Activated:Connect(function()
-		local token = confirmation
-		if
-			jobs.Visible
-			and page.Visible
-			and eligible()
-			and token
-			and token == repairToken()
-			and (sentAt == nil or os.clock() - sentAt >= 2)
-		then
-			sentAt = os.clock()
-			abandonDoor(token)
-			render()
-		end
-	end)
 	sort.Activated:Connect(function()
 		if jobs.Visible and page.Visible and eligible() then
 			byPay = not byPay

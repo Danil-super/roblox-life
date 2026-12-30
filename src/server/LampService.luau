@@ -1,5 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
+local RS = game:GetService("ReplicatedStorage")
+local Http = game:GetService("HttpService")
 local Profiles = require("./ProfileService")
 local OwnerPrompt = require("./OwnerPrompt")
 local Lamp = require("./Domain/LampRepair")
@@ -8,6 +10,9 @@ local Config = require("./Domain/EconomyConfig")
 
 local Service = {}
 function Service.start(profiles: Profiles.API)
+	local remote = RS:WaitForChild("DistrictJobCommand")
+	assert(remote:IsA("RemoteEvent"), "District job command missing")
+	local abandon: { [Player]: (string) -> () } = {}
 	local function attach(owner: Player)
 		local home, profile = profiles.home(owner), profiles.read(owner)
 		if
@@ -53,10 +58,16 @@ function Service.start(profiles: Profiles.API)
 		local near, prompt = OwnerPrompt.bind(profiles, owner, home, model, "DoorAction")
 		local sequence = (profile.lampsRepaired or 0) + 1
 		local work = Lamp.new(sequence)
+		local attempt: string? = nil
+		local busy = false
 		local function draw(feedback: string?)
 			point:ClearAllChildren()
 			local stage = work.stage
 			model:SetAttribute("Phase", stage)
+			model:SetAttribute(
+				"CancelToken",
+				if stage == "Offer" or stage == "Paid" then nil else attempt
+			)
 			model:SetAttribute(
 				"RouteAction",
 				if stage == "Offer" or stage == "Paid" then nil else Lamp.actions[stage]
@@ -84,31 +95,42 @@ function Service.start(profiles: Profiles.API)
 			local function choice(key: string, alternate: boolean)
 				prompt(point, key, caption, alternate, function(hum)
 					local saved = profiles.read(owner)
-					if not saved then
+					if busy or not saved or model.Parent ~= home.model then
 						return
 					end
 					local message: string? = nil
 					if stage == "Submit" then
-						if (saved.lampsRepaired or 0) < sequence then
+						local submitting = attempt
+						local order = sequence
+						if not submitting then
+							return
+						end
+						busy = true
+						if (saved.lampsRepaired or 0) < order then
 							profiles.change(owner, function(candidate)
-								return Economy.repairLamp(candidate, sequence, os.time())
+								return Economy.repairLamp(candidate, order, os.time())
 							end, function()
-								return work.stage == "Submit" and near(point) == hum
+								return attempt == submitting
+									and work.stage == "Submit"
+									and model.Parent == home.model
+									and near(point) == hum
 							end)
 						end
+						busy = false
 						if model.Parent ~= home.model then
 							return
 						end
 						saved = profiles.read(owner)
-						if saved and saved.lampsRepaired == sequence then
-							work.stage = "Paid"
+						if saved and saved.lampsRepaired == order then
+							work.stage, attempt = "Paid", nil
 						else
 							message = "kitRetry"
 						end
 					else
-						if stage == "Paid" then
+						if stage == "Offer" or stage == "Paid" then
 							sequence = (saved.lampsRepaired or 0) + 1
 							work = Lamp.new(sequence)
+							attempt = Http:GenerateGUID(false)
 						end
 						message = Lamp.advance(work, key)
 					end
@@ -125,9 +147,54 @@ function Service.start(profiles: Profiles.API)
 				choice(Lamp.actions[stage], false)
 			end
 		end
+		abandon[owner] = function(token)
+			if
+				busy
+				or attempt == nil
+				or token ~= attempt
+				or work.stage == "Offer"
+				or work.stage == "Paid"
+				or owner.Parent ~= Players
+				or profiles.home(owner) ~= home
+				or model.Parent ~= home.model
+				or owner:GetAttribute("ProfileStatus") ~= "Ready"
+			then
+				return
+			end
+			local character = owner.Character
+			local hum = if character and character:IsDescendantOf(workspace)
+				then character:FindFirstChildOfClass("Humanoid")
+				else nil
+			local saved = profiles.read(owner)
+			if not hum or hum.Health <= 0 or not saved then
+				return
+			end
+			local paid = saved.lampsRepaired or 0
+			if paid >= sequence then
+				-- The payment may already be durable even if the bench missed its reply.
+				sequence = paid
+				work = Lamp.new(sequence)
+				work.stage = "Paid"
+			elseif paid == sequence - 1 then
+				work = Lamp.new(sequence)
+			else
+				return
+			end
+			attempt = nil
+			draw(nil)
+		end
 		model.Parent = home.model
 		draw(nil)
 	end
+	remote.OnServerEvent:Connect(function(owner: Player, action: unknown, token: unknown)
+		local handler = abandon[owner]
+		if handler and action == "abandonLamp" and type(token) == "string" and #token <= 36 then
+			handler(token)
+		end
+	end)
+	Players.PlayerRemoving:Connect(function(owner: Player)
+		abandon[owner] = nil
+	end)
 	profiles.changed:Connect(attach)
 	for _, player in Players:GetPlayers() do
 		attach(player)

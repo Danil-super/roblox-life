@@ -58,9 +58,12 @@ rates = server[server.index("\tlocal minPay, maxPay"):server.index("\n\tlocal co
 checks += "\nlocal EconomyConfig=Config\n" + rates + """
 moving.attrs.Rent=require("../src/server/Domain/MovingJob").rent;nook.attrs.OfferPay=Config.nookPay.dollars;moving.attrs.OfferPay=120;courier.attrs.OfferPay=45
 local player=Instance.new("Player");player.UserId=1;player.attrs.OnboardingStep="PLACE"
-local lang,ready,selected="en",true,{}\nlocal cancelled={}
+local lang,ready,selected="en",true,{}\nlocal cancelled,cancelledKinds={},{}
 local function t(k)return Strings.text(lang,k) end
-local render=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end,function(token)table.insert(cancelled,token)end)
+local render=District.start(jobs,heading,player,rates,t,function()return ready and player.attrs.OnboardingStep=="DONE"end,function(k)table.insert(selected,k)end,function(kind,token)
+ if token==nil then token,kind=kind,"Repair" end
+ table.insert(cancelled,token);table.insert(cancelledKinds,kind)
+end)
 local open=jobs:FindFirstChild("District");local page=jobs:FindFirstChild("DistrictPage")
 local list=page:FindFirstChild("List");local function card(k)return list:FindFirstChild(k)end
 render();open.click();assert(not open.Visible and not page.Visible,"Directory opened before DONE")
@@ -238,6 +241,49 @@ assert(card("Lamp").Active and card("Lamp").Text:find("$90",1,true) and Sites.st
 lamp.attrs.Phase="High";lamp.attrs.RouteAction="lampHigh";render()
 assert(card("Lamp").Text:find(t("lampHigh"),1,true))
 card("Lamp").click();assert(selected[#selected]=="Lamp")
+
+local lampAbandon,lampKeep,lampConfirm=card("LampAbandon"),card("KeepLamp"),card("ConfirmLamp")
+assert(lampAbandon and lampKeep and lampConfirm, "Known active lamp has no confirmation controls")
+assert(not lampAbandon.Visible,"An active stage without token cannot be cancelled yet")
+lamp.attrs.CancelToken="lamp-one";door.attrs.Phase="Inspect";door.attrs.CancelToken="repair-same"
+render()
+assert(lampAbandon.Visible and abandon.Visible and lampAbandon.Position.Y==card("Lamp").Position.Y+74)
+assert(lampAbandon.SelectionOrder==card("Lamp").SelectionOrder+1)
+local already=#cancelled
+lang="ru";render();lampAbandon.click()
+assert(lampAbandon.Text==t("districtLampAbandonWarning") and #cancelled==already)
+assert(lampAbandon.Text:find("светильник",1,true),"Russian confirmation doesn't identify the lamp")
+lampKeep.click()
+assert(not lampConfirm.Visible and #cancelled==already)
+lampAbandon.click();lamp.attrs.CancelToken="lamp-two";lampConfirm.click();render()
+assert(#cancelled==already and not lampConfirm.Visible,"A changed token did not invalidate the unsubmitted question")
+lang="en";now=30;render();lampAbandon.click()
+assert(lampAbandon.Text==t("districtLampAbandonWarning") and lampAbandon.Text:find("lamp",1,true))
+assert(not confirm.Visible,"Lamp question changed the door state")
+lampConfirm.click();lampConfirm.click()
+assert(#cancelled==already+1 and cancelled[#cancelled]=="lamp-two" and cancelledKinds[#cancelled]=="Lamp")
+assert(lampAbandon.Text==t("districtLampAbandonPending") and not lampConfirm.Active)
+lampKeep.click();assert(not page.Visible)
+open.click();lampConfirm.click()
+assert(#cancelled==already+1 and not lampConfirm.Active and lampKeep.Text==t("abandonClose"))
+lamp.Parent=nil;render()
+assert(lampAbandon.Visible and not lampConfirm.Active,"An absent bench falsely confirmed the cancellation")
+lamp.Parent=room;ready=false;render();lampConfirm.click()
+assert(not page.Visible and #cancelled==already+1)
+ready=true;render();open.click();lampConfirm.click()
+assert(not lampConfirm.Active and #cancelled==already+1,"Profile recovery reset the cooldown")
+now=31.99;lampConfirm.click();assert(#cancelled==already+1)
+now=32;render();assert(lampConfirm.Active and lampConfirm.Text==t("abandonRetry"))
+lampConfirm.click();lampConfirm.click()
+assert(#cancelled==already+2 and cancelled[#cancelled]=="lamp-two" and cancelledKinds[#cancelled]=="Lamp")
+-- The second active kind has its own token and cooldown.
+abandon.click();confirm.click()
+assert(#cancelled==already+3 and cancelled[#cancelled]=="repair-same" and cancelledKinds[#cancelled]=="Repair")
+assert(lampAbandon.Text==t("districtLampAbandonPending") and not lampConfirm.Active)
+lamp.attrs.CancelToken=nil;lamp.attrs.RouteAction=nil;lamp.attrs.Phase="Paid";render()
+assert(not lampAbandon.Visible and not lampConfirm.Visible and keep.Text==t("abandonClose"))
+door.attrs.CancelToken=nil;door.attrs.Phase="Offer";render()
+assert(not keep.Visible and not confirm.Visible)
 bench.attrs.CommissionKit="shelf";bench.attrs.CommissionQuote=88
 door.attrs.Paired=false;door.attrs.Precision=true;door.attrs.OfferPay=85;door.attrs.Phase="Offer"
 moving.attrs.RouteStage="Offer";moving.attrs.StrapsRequired=true;moving.attrs.OfferPay=145;moving.attrs.Tall=false

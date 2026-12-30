@@ -78,20 +78,32 @@ function workspace:Raycast() return nil end
 local char = Instance.new("Model"); char.Parent = workspace
 local root = Instance.new("Part"); root.Name,root.Parent = "HumanoidRootPart",char
 local hum = Instance.new("Humanoid"); hum.Health,hum.Parent = 100,char
-local owner = {UserId=18,Character=char,GetAttribute=function() return "Ready" end}
-local Players = {GetPlayers=function() return {owner} end}; owner.Parent = Players
+local status = "Ready"
+local owner = {UserId=18,Character=char,GetAttribute=function() return status end}
+local Players = {GetPlayers=function() return {owner} end, PlayerRemoving=signal()}; owner.Parent = Players
+local remote = {OnServerEvent=signal(),IsA=function(_,kind) return kind=="RemoteEvent" end}
+local RS = {WaitForChild=function(_,name) assert(name=="DistrictJobCommand");return remote end}
+local tokens = 0
+local Http = {GenerateGUID=function(_,braces) assert(not braces);tokens+=1;return "lamp-attempt-"..tokens end}
 local home = {model=Instance.new("Model"),origin=point(0,0,0)}; home.model.Parent=workspace
 local data=Profile.new(18); data.onboarding={completed=true,step="DONE"}
 local calls=0
+local available, loseAcknowledgement = true, false
+local duringChange
 local profiles
 profiles = {
     changed=signal(),
     home=function(player) return if player==owner then home else nil end,
-    read=function(player) return if player==owner then data else nil end,
+    read=function(player) return if player==owner and available then data else nil end,
     change=function(player,mutate,guard)
+        if duringChange then duringChange() end
         assert(player==owner and guard() and mutate(data), "Valid lamp handover did not settle")
         calls+=1
-        profiles.changed:fire(owner)
+        if loseAcknowledgement then
+            available=false
+        else
+            profiles.changed:fire(owner)
+        end
     end,
 }
 '''
@@ -103,12 +115,14 @@ profiles.changed:fire(owner)
 local bench=assert(home.model:FindFirstChild("LampBench"))
 local station=assert(bench:FindFirstChild("WorkPoint"));root.Position=station.Position
 local light=assert(bench:FindFirstChild("Lens"):FindFirstChildOfClass("PointLight"))
-local function use(key)
-    local prompt
+local function findPrompt(key)
     for _,obj in objects do
-        if obj.Parent==station and obj:GetAttribute("ActionKey")==key then prompt=obj;break end
+        if obj.Parent==station and obj:GetAttribute("ActionKey")==key then return obj end
     end
-    assert(prompt, "Missing lamp action: "..key)
+    error("Missing lamp action: "..key)
+end
+local function use(key)
+    local prompt=findPrompt(key)
     prompt.PromptButtonHoldBegan:fire(owner);now+=0.4;prompt.Triggered:fire(owner)
     return prompt
 end
@@ -161,6 +175,83 @@ for sequence=1,2 do
     assert(data.wallet.dollars==before+90 and data.progression.xp==xp+22, "Unexpected payout for lamp")
 end
 print("PASS lamp service: unlock, bilingual retry cues on both faults, low/high and one payout each")
+
+assert(bench:GetAttribute("CancelToken")==nil, "Paid lamp still exposed an abandonment token")
+local baseline=Profile.copy(data)
+local function unchanged()
+    assert(calls==2 and data.wallet.dollars==baseline.wallet.dollars
+        and data.progression.xp==baseline.progression.xp
+        and data.progression.reputation==baseline.progression.reputation
+        and data.lampsRepaired==baseline.lampsRepaired and data.schemaVersion==baseline.schemaVersion
+        and data.revision==baseline.revision and #data.recentOperations==#baseline.recentOperations,
+        "An abandonment changed the confirmed profile")
+    for i,receipt in baseline.recentOperations do
+        assert(receipt.operationId==data.recentOperations[i].operationId, "A receipt changed")
+    end
+end
+local actions={"lampAccept","lampInspect","lampTraceEmitter","lampFitEmitter","lampLow","lampHigh"}
+local stages={"Inspect","Diagnose","Replace","Low","High","Submit"}
+local lastToken
+local function abandon(actor, token, action)
+    remote.OnServerEvent:fire(actor,action or "abandonLamp",token)
+end
+for target,stage in stages do
+    for i=1,target do use(actions[i]) end
+    local token=bench:GetAttribute("CancelToken")
+    assert(bench:GetAttribute("Phase")==stage and type(token)=="string" and token~=lastToken,
+        "An active lamp attempt must publish a fresh token")
+    local nextPrompt=findPrompt(if target<#actions then actions[target+1] else "lampSubmit")
+    abandon(owner,lastToken);abandon({},token);abandon(owner,token,"abandonDoor")
+    abandon(owner,{token=token});abandon(owner,string.rep("x",100))
+    status="Saving";abandon(owner,token);status="Ready"
+    available=false;abandon(owner,token);available=true
+    hum.Health=0;abandon(owner,token);hum.Health=100
+    home.model.Parent=nil;bench.Parent=nil;abandon(owner,token);home.model.Parent=workspace;bench.Parent=home.model
+    assert(bench:GetAttribute("Phase")==stage and bench:GetAttribute("CancelToken")==token,
+        "An invalid, stale, unavailable or foreign request changed the attempt")
+    unchanged()
+    nextPrompt.PromptButtonHoldBegan:fire(owner)
+    -- The phone intentionally works away from the workbench, not from a prompt.
+    root.Position=station.Position+Vector3.new(25,0,0)
+    abandon(owner,token)
+    assert(bench:GetAttribute("Phase")=="Offer" and bench:GetAttribute("CancelToken")==nil
+        and bench:GetAttribute("RouteAction")==nil and findPrompt("lampAccept") and not light.Enabled
+        and bench:FindFirstChild("Lens").Material==Enum.Material.Metal,
+        "Cancellation did not restore the idle lamp without a leftover route or light")
+    root.Position=station.Position
+    now+=0.4;nextPrompt.Triggered:fire(owner)
+    abandon(owner,token)
+    assert(bench:GetAttribute("Phase")=="Offer", "An old hold or repeated cancel restarted work")
+    lastToken=token
+    unchanged()
+end
+for _,action in actions do use(action) end
+local token=bench:GetAttribute("CancelToken")
+duringChange=function()
+    -- Block the same token even if the profile happens to be exposed before Save yields.
+    abandon(owner,token)
+    assert(bench:GetAttribute("Phase")=="Submit", "An overlapping cancel reset a settling handover")
+end
+loseAcknowledgement=true
+local paidPrompt=use("lampSubmit")
+duringChange=nil
+assert(not available and calls==3 and data.lampsRepaired==3
+    and bench:GetAttribute("Phase")=="Submit", "Fixture must leave the handover outcome unconfirmed")
+abandon(owner,token)
+assert(bench:GetAttribute("Phase")=="Submit", "Missing acknowledgement was treated as a failed payment")
+available=true
+abandon(owner,token)
+assert(bench:GetAttribute("Phase")=="Paid" and bench:GetAttribute("CancelToken")==nil
+    and data.wallet.dollars==baseline.wallet.dollars+90 and data.progression.xp==baseline.progression.xp+22
+    and #data.recentOperations==#baseline.recentOperations+1 and calls==3,
+    "Cancel raced a confirmed payout instead of reconciling Paid")
+paidPrompt.PromptButtonHoldBegan:fire(owner);now+=0.4;paidPrompt.Triggered:fire(owner)
+assert(calls==3 and bench:GetAttribute("Phase")=="Paid", "Old payout prompt ran again")
+use("lampAccept");local fourth=bench:GetAttribute("CancelToken")
+assert(fourth~=token and bench:GetAttribute("Phase")=="Inspect")
+Players.PlayerRemoving:fire(owner);abandon(owner,fourth)
+assert(bench:GetAttribute("Phase")=="Inspect", "Removed player's handler stayed active")
+print("PASS lamp abandonment: all active phases, old prompts/tokens, no wallet writes and paid recovery")
 '''
 modules = load_module('OwnerPrompt.luau', 'local OwnerPrompt = {}', 'OwnerPrompt') + load_module(
     'LampService.luau', 'local Service = {}', 'Service'
