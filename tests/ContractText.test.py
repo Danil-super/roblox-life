@@ -17,6 +17,7 @@ description = source[start:finish]
 header = '''
 local Config=require("../src/shared/PaintConfig")
 local Strings=require("../src/shared/Strings")
+local Coats=require("../src/shared/FinishCoats")
 local lang="en"
 local function t(key)return Strings.text(lang,key)end
 local state={requiredColorId="mint"}
@@ -63,7 +64,7 @@ for _,locale in {"en","ru"}do
 end
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
-    script.write(header + helper + "\n" + hint + "\nlocal function describe()\n" + description + "\nend\n" + checks)
+    script.write(header + helper + "\n" + hint + "\nlocal coatBlocked=false\nlocal function describe()\n" + description + "\nend\n" + checks)
     script.flush()
     subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
 print("PASS ContractText: real descriptions and retry hints for three colours in EN/RU")

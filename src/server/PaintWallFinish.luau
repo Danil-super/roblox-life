@@ -3,6 +3,7 @@ local RS = game:GetService("ReplicatedStorage")
 local Finish = require(RS.Shared.PaintFinish)
 local Config = require(RS.Shared.PaintConfig)
 local PrimerZones = require(RS.Shared.PrimerZones)
+local Coats = require(RS.Shared.FinishCoats)
 local Contracts = require("./Domain/EconomyConfig")
 local Painting = require("./Domain/Painting")
 local Profile = require("./Domain/Profile")
@@ -113,6 +114,7 @@ function View.attach(room: Model): API
 			local data: Finish.Data? = nil
 			local legacy = false
 			local primerMask: string? = nil
+			local firstCoatMask: string? = nil
 			if available and job and job.status ~= "Abandoned" then
 				if job.status == "Completed" then
 					local receipt = job.receipt
@@ -143,6 +145,15 @@ function View.attach(room: Model): API
 					then
 						primerMask = checkedPrimer
 					end
+					local checkedCoat = work.firstCoatMask
+					if
+						#masks == 1
+						and job.templateId == Coats.contractId
+						and Painting.coatPass(work) == "Coat2"
+						and checkedCoat == string.rep("1", Config.columns * Config.rows)
+					then
+						firstCoatMask = checkedCoat
+					end
 				end
 			end
 			local preview = Finish.preview(data)
@@ -159,6 +170,14 @@ function View.attach(room: Model): API
 					local mask = if preview then preview.masks[i] else nil
 					if mask and preview then
 						draw(wall, mask, color, preview.columns, preview.rows)
+					elseif i == Coats.wall and firstCoatMask then
+						draw(
+							wall,
+							firstCoatMask,
+							Color3.new(table.unpack(Coats.tint(Config.palette[id] or Config.color))),
+							Config.columns,
+							Config.rows
+						)
 					elseif i == 1 and primerMask then
 						draw(
 							wall,

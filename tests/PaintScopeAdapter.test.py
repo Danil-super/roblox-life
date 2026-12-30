@@ -255,6 +255,7 @@ local Profile=require("../src/server/Domain/Profile")
 local p=Profile.new(1);p.progression.paintingXP=470;p.onboarding={step="DONE",completed=true}
 local primerTarget=require("../src/shared/PrimerZones").target(12,8)
 local advancedPrimer=false
+local advancedSecondCoat=false
 local cloth={Transparency=.35,IsA=function()return true end}
 local room={model={FindFirstChild=function()return cloth end}}
 local walls={{Color="mint",Size={X=16,Y=8}},{Color="partial rose",Size={X=8,Y=8}}}
@@ -306,6 +307,23 @@ assert(ctx.work~=active and ctx.work.primerState=="Pending"and ctx.work.count==0
 job.checkpoint={columns=12,rows=8,masks={checked}}
 player.Character={};ensure()
 assert(ctx.work.primerState=="Verified"and ctx.work.phase=="Ready"and ctx.work.count==84,"Respawn refused old checked wall")
+advancedPrimer=false;advancedSecondCoat=true;job.templateId="paint-sunroom-v1"
+contract.colorId,contract.secondaryColorId,contract.minXP="warm-white","mint",330
+walls[1].Size.X,walls[1].Size.Y=16,6;walls[2].Size.X,walls[2].Size.Y=10,8
+player.Character={};ensure()
+assert(ctx.work.secondCoatState=="Pending"and ctx.work.phase=="Ready"and ctx.work.count==84,"Old wall1 checkpoint did not preserve required coat")
+local film=ctx.work
+assert(Painting.nextSurface(film,"coat-one",101)and Painting.step(film,"choose","mint",102,true))
+assert(Painting.batch(film,1,{{u=.5,v=.5}},true,104,true));ensure()
+assert(ctx.work==film and Painting.coatPass(film)=="Coat1","Ordinary sync rewound first coat")
+for i=1,96 do assert(Painting.batch(film,film.seq+1,{{u=((i-1)%12+.5)/12,v=(math.floor((i-1)/12)+.5)/8}},true,104+i*2,true))end
+assert(Painting.verifyFirstCoat(film,"coat-two",300,true));ensure()
+assert(ctx.work==film and Painting.coatPass(film)=="Coat2","Ordinary sync rewound second coat")
+assert(Painting.batch(film,1,{{u=.5,v=.5}},true,302,true))
+player.Character={};ensure()
+assert(ctx.work~=film and ctx.work.secondCoatState=="Pending"and ctx.work.phase=="Ready"and ctx.work.count==84 and ctx.wall==walls[1],"Respawn recreated volatile layer or lost saved wall")
+job.checkpoint.masks[2]=checked;player.Character={};ensure()
+assert(ctx.work.secondCoatState=="Checked"and Painting.allReady(ctx.work) and ctx.work.firstCoatMask==nil,"Old two-mask checkpoint repeated coat")
 '''
 with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as f:
     f.write(header+recovery+'\nend\n'+checks);f.flush()
@@ -391,11 +409,97 @@ with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as f:
     subprocess.run([str(ROOT/'.tools/bin/luau'),f.name],cwd=ROOT,check=True)
 print('PASS PaintScopeAdapter: actual primer physical strokes, wall/token/sequence/distance validation, 31/32, no write, cancellation and fresh final pass')
 
+# Two actual finish-coat passes use normal server stroke packets, identity and review.
+header=r'''
+local Painting=require("../src/server/Domain/Painting")
+local Config=require("../src/shared/PaintConfig")
+local Geometry=require("../src/shared/PaintGeometry")
+local Profile=require("../src/server/Domain/Profile")
+local Jobs=require("../src/server/Domain/Jobs")
+local p=Profile.new(1);p.progression.paintingXP=330;p.onboarding={step="DONE",completed=true}
+assert(Jobs.accept(p,"job","paint-sunroom-v1"))
+local job=p.jobs.active
+local work=Painting.new("job","start",0,Config,{primary="warm-white",secondary="mint"},Geometry.layout("paint-sunroom-v1"),true,false,nil,true)
+local player={Character={}}
+local ctx={work=work}
+local contexts={[player]=ctx}
+local now,near,ids,writes=0,true,0,0
+local HttpService={GenerateGUID=function() ids+=1;return "pass-"..ids end}
+local function eligible()return near end
+local function ensure()
+ if job.checkpoint and #job.checkpoint.masks==Painting.surface(work) and work.phase=="Painting" then Painting.restore(work,job.checkpoint) end
+end
+local profiles={change=function(_,mutate,validate) writes+=1;if validate then assert(validate()) end;return mutate(p) end}
+local replies={}
+local function send(_,_,reason,_,_,ack)table.insert(replies,{reason=reason,ack=ack})end
+'''
+checks=r'''
+assert(Painting.step(work,"inspect",nil,0,true))
+for i=1,3 do assert(Painting.beginPreparation(work,i,i*2,true));assert(Painting.finishPreparation(work,i,i*2+1,true)) end
+assert(Painting.step(work,"prepare",nil,8,true)and Painting.step(work,"choose","warm-white",9,true))
+for i=1,96 do now=9+i*2;assert(Painting.batch(work,work.seq+1,{{u=((i-1)%12+.5)/12,v=(math.floor((i-1)/12)+.5)/8}},true,now,true))end
+assert(Jobs.checkpoint(p,work,now) and Painting.restore(work,job.checkpoint))
+local firstSaved=job.checkpoint.masks[1];local revision=p.revision
+now+=1;request("nextSurface",{jobId="job",workId=work.workId})
+local firstToken=work.workId
+now+=1;request("choose",{jobId="job",workId=firstToken,color="rose"})
+assert(work.phase=="ChooseMaterial","Wrong material accepted")
+request("choose",{jobId="job",workId=firstToken,color="mint"})
+assert(Painting.coatPass(work)=="Coat1")
+local function stroke(token,wall,seq,u,v)
+ request("stroke",{jobId="job",workId=token,wallId=wall,sequence=seq,points={{u=u,v=v}},starts=true})
+end
+now+=2
+stroke("start","wall-b",1,.5,.5);stroke(firstToken,"wall-a",1,.5,.5);stroke(firstToken,"wall-b",1,5,.5)
+near=false;stroke(firstToken,"wall-b",1,.5,.5);near=true
+assert(work.count==0 and work.seq==0,"Invalid/stale/foreign/distant coat painted")
+local function review(id,token)
+ request("review",{jobId="job",workId=token,requestId=id})
+end
+local before=#replies;review("",firstToken);assert(#replies==before,"Malformed review ID accepted")
+review("empty",firstToken);assert(replies[#replies].reason=="Coverage"and writes==0)
+request("submit",{jobId="job",workId=firstToken});assert(replies[#replies].reason=="Retry"and writes==0,"First coat reached storage on premature handover")
+for i=1,95 do now+=2;stroke(firstToken,"wall-b",work.seq+1,((i-1)%12+.5)/12,(math.floor((i-1)/12)+.5)/8) end
+review("partial",firstToken)
+assert(work.count==95 and replies[#replies].reason=="Coverage" and replies[#replies].ack=="partial" and writes==0,"95/96 accepted")
+now+=2;stroke(firstToken,"wall-b",work.seq+1,11.5/12,7.5/8)
+near=false;review("distant",firstToken);assert(replies[#replies].reason=="TooFar")
+near=true;review("actual-first",firstToken)
+assert(replies[#replies].ack=="actual-first"and not replies[#replies].reason and Painting.coatPass(work)=="Coat2"and work.workId~=firstToken and work.count==0 and work.seq==0 and writes==0 and p.revision==revision and #job.checkpoint.masks==1,"First coat claimed final checkpoint")
+local finalToken=work.workId
+request("submit",{jobId="job",workId=finalToken});assert(replies[#replies].reason=="Retry"and writes==0,"Unchecked second coat reached storage")
+review("replay-old",firstToken);assert(replies[#replies].reason=="Stale"and work.workId==finalToken)
+stroke(firstToken,"wall-b",1,.5,.5);assert(work.seq==0)
+for i=1,76 do now+=2;stroke(finalToken,"wall-b",work.seq+1,((i-1)%12+.5)/12,(math.floor((i-1)/12)+.5)/8) end
+review("not-ready",finalToken);assert(replies[#replies].reason=="Coverage"and writes==0)
+now+=2;stroke(finalToken,"wall-b",work.seq+1,4.5/12,6.5/8)
+review("checked",finalToken)
+assert(replies[#replies].ack=="checked"and not replies[#replies].reason and work.phase=="Ready"and writes==1 and #job.checkpoint.masks==2 and job.checkpoint.masks[1]==firstSaved and p.wallet.dollars==0,"Only real final mask must reach storage")
+review("repeat-final",finalToken);assert(writes==1 and not replies[#replies].reason)
+-- Start a distinct accepted job and abandon during its volatile second coat.
+job.status="Abandoned";assert(Jobs.accept(p,"new-job","paint-sunroom-v1"))
+job=p.jobs.active;work=Painting.new("new-job","new-work",0,Config,{primary="warm-white",secondary="mint"},Geometry.layout("paint-sunroom-v1"),true,false,nil,true)
+ctx.work=work;job.checkpoint={columns=12,rows=8,masks={firstSaved}}
+assert(Painting.restore(work,job.checkpoint)and Painting.nextSurface(work,"new-b",1)and Painting.step(work,"choose","mint",2,true))
+now=2
+for i=1,96 do now+=2;assert(Painting.batch(work,work.seq+1,{{u=((i-1)%12+.5)/12,v=(math.floor((i-1)/12)+.5)/8}},true,now,true))end
+assert(Painting.verifyFirstCoat(work,"discard",now,true))
+request("cancel",{jobId="new-job",workId="discard"})
+assert(ctx.work==nil and job.status=="Abandoned"and p.wallet.dollars==0 and writes==2,"Cancellation retained coat or paid")
+request("review",{jobId="new-job",workId="discard",requestId="late"})
+assert(replies[#replies].reason=="Stale"and writes==2)
+'''
+with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as f:
+    f.write(header+guard+'\nlocal function request(action,data)\n local work=ctx.work\n'+identity+cancel_handler+review_handler+'\nend\n'+checks);f.flush()
+    subprocess.run([str(ROOT/'.tools/bin/luau'),f.name],cwd=ROOT,check=True)
+print('PASS PaintScopeAdapter: actual first/second finish strokes, 95/96 refusal, fresh pass, final-only storage and cancel')
+
 # Opening a new wall or a touch-up follows the matching server state.
 a=client.index('\t\tif\n\t\t\ts.phase == "ChooseMaterial"', client.index('\t\tpainter.update(s)'))
 b=client.index('\n\t\tlocal result = s.result',a)
 transition=client[a:b]
 header='''
+local Coats=require("../src/shared/FinishCoats")
 local jobs,homePanel={Visible=false},{Visible=true}
 local mapVisible=false
 local map={show=function()mapVisible=true end}
@@ -404,7 +508,7 @@ local wall={}
 local function currentWall()return wall end
 local opened=0
 local painter={enter=function(w,s)assert(w==wall);opened+=1 end}
-local function advance(s,old)
+local function advance(s,old,wasPainting)
 '''
 checks='''
 advance({phase="ChooseMaterial",near=false},{phase="SurfaceReady"})
@@ -423,6 +527,16 @@ material.jobId="same";material.available=false;advance(material,prime)
 assert(not jobs.Visible,"Unavailable primer opened material")
 material.available=true;material.near=false;advance(material,prime)
 assert(mapVisible and not jobs.Visible,"Distant actor did not get route")
+local coatOld={phase="Painting",paintPass="Coat1",jobId="same",workId="first"}
+local coatNew={phase="Painting",paintPass="Coat2",jobId="same",workId="next",available=true,near=true,contractId="paint-sunroom-v1",wallId="wall-b",surfaceIndex=2,surfaceTotal=2,requiredColorId="mint",sequence=0,count=0,mask=string.rep("0",96)}
+jobs.Visible=false;advance(coatNew,coatOld,false)
+assert(not jobs.Visible,"Delayed check stole focus after leaving painter")
+advance(coatNew,coatOld,true)
+assert(jobs.Visible and opened==0,"Fresh second coat did not offer explicit action")
+jobs.Visible=false;coatNew.workId="first";advance(coatNew,coatOld,true);assert(not jobs.Visible,"Old token reopened coat")
+coatNew.workId="next";coatNew.jobId="foreign";advance(coatNew,coatOld,true);assert(not jobs.Visible,"Foreign job opened coat")
+coatNew.jobId="same";coatNew.available=false;advance(coatNew,coatOld,true);assert(not jobs.Visible,"Busy coat opened action")
+coatNew.available=true;coatNew.near=false;advance(coatNew,coatOld,true);assert(mapVisible and not jobs.Visible,"Distant actor lost second coat route")
 jobs.Visible=true;mapVisible=false
 local ready={phase="Ready",canTouchUp=true,jobId="same",workId="previous"}
 local editing={phase="Painting",touchingUp=true,near=true,jobId="same",workId="latest"}
@@ -439,6 +553,18 @@ assert(opened==1,"Distant player entered touch-up camera")
 editing.near=true;editing.jobId="foreign"
 advance(editing,ready)
 assert(opened==1,"A different job reopened the touch-up camera")
+local selectOld={phase="ChooseMaterial",jobId="same",workId="next"}
+coatNew.paintPass="Coat1";coatNew.jobId="same";coatNew.near=true
+coatNew.available=false;jobs.Visible=true;homePanel.Visible=true
+advance(coatNew,selectOld,false)
+assert(opened==1 and jobs.Visible and homePanel.Visible,"Busy coat auto-entry hid panels")
+coatNew.available=true;coatNew.count=1
+advance(coatNew,selectOld,false);assert(opened==1 and jobs.Visible,"Malformed coat auto-entry hid panels")
+coatNew.count=0;coatNew.paintPass=nil;coatNew.offers={{id="paint-sunroom-v1",secondCoatWall=2}}
+advance(coatNew,selectOld,false);assert(opened==1 and jobs.Visible,"Missing coat discriminant opened normal painter")
+coatNew.paintPass="Coat1";advance(coatNew,selectOld,false)
+assert(opened==2 and not jobs.Visible,"Valid coat auto-entry did not proceed")
+
 '''
 with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools')as f:
     f.write(header+transition+'\nend\n'+checks);f.flush()
@@ -453,6 +579,7 @@ local Strings=require("../src/shared/Strings")
 local language="en"
 local function t(key)return Strings.text(language,key)end
 local nearWall,lastError,errorUntil=false,nil,0
+local Coats=require("../src/shared/FinishCoats")
 local tick=0;local os={clock=function()return tick end}
 local state={checkpointSaved=true}
 local function preparationPending()return false end
@@ -483,6 +610,13 @@ for _,locale in {"en","ru"} do
     assert(stepHint("Painting")==t("jobErrorRetry"),"Primer hid active Retry")
     state.paintPass=nil;lastError=nil
     assert(stepHint("Painting")==t("paintHint"),"Ordinary finish retained primer guidance")
+    state={phase="Painting",paintPass="Coat1",jobId="job",workId="one",available=true,contractId="paint-sunroom-v1",wallId="wall-b",surfaceIndex=2,surfaceTotal=2,requiredColorId="mint",sequence=0,count=0,mask=string.rep("0",96)}
+    nearWall=false;assert(stepHint("Painting")==t("jobRouteHint"),"Distant coat lost map route")
+    nearWall=true;assert(stepHint("Painting")==t("coatOneHint"),"First coat stage lost")
+    state.paintPass="Coat2";assert(stepHint("Painting")==t("coatTwoHint"),"Second coat stage lost")
+    lastError="TooFar";errorUntil=20;assert(stepHint("Painting")==t("jobErrorTooFar"),"Coat covered real distance error")
+    lastError=nil;state.count=1;assert(stepHint("Painting")==t("coatWaiting"),"Malformed coat appeared ready")
+    state={checkpointSaved=false}
 end
 '''
 with tempfile.NamedTemporaryFile('w', suffix='.luau', dir=ROOT / '.tools') as f:

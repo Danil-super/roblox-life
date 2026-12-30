@@ -12,12 +12,13 @@ header = '''
 local View=require("../src/shared/PaintView")
 local Config=require("../src/shared/PaintConfig")
 local PrimerZones=require("../src/shared/PrimerZones")
+local Coats=require("../src/shared/FinishCoats")
 local snapshot={count=0,mask=string.rep("0",96),error=nil,phase="Painting"}
 local function language()return "en"end
 local profileStatus="Ready"
 local player={GetAttribute=function()return profileStatus end}
 local Strings={text=function(_,key)
-    return if key=="primerProgress" then "primer %d/%d" elseif key=="primerCheckReady" then "check primer %d/%d" elseif key=="paintProgress" then "%s · %d%% / %d%%" elseif key=="paintOptional"then "optional %d%%"elseif key=="paintExcellent"then "excellent %d%%"elseif key=="paintPerfect"then "perfect %d%%"elseif key=="surfaceProgress" then "Wall %d / %d" elseif key=="paintGapsShow"then "show %d"elseif key=="paintGapsHide"then "hide %d"else key
+    return if key=="coatOneProgress" then "coat 1 %d/%d" elseif key=="coatOneCheckReady" then "check coat 1 %d/%d" elseif key=="primerProgress" then "primer %d/%d" elseif key=="primerCheckReady" then "check primer %d/%d" elseif key=="paintProgress" then "%s · %d%% / %d%%" elseif key=="paintOptional"then "optional %d%%"elseif key=="paintExcellent"then "excellent %d%%"elseif key=="paintPerfect"then "perfect %d%%"elseif key=="surfaceProgress" then "Wall %d / %d" elseif key=="paintGapsShow"then "show %d"elseif key=="paintGapsHide"then "hide %d"else key
 end}
 local UDim2={fromScale=function(x,y)return {x=x,y=y}end}
 local title,review,leave,fill,threshold={},{},{},{},{}
@@ -126,6 +127,23 @@ assert(review.Text=="primerCheckAgain" and review.Active,"Primer retry missing")
 snapshot={phase="Painting",count=77,mask=string.rep("1",77)..string.rep("0",19)}
 reviewTimedOut=false;render()
 assert(threshold.Visible and threshold.Position.x==Config.threshold and title.Text=="optional 80%","Final coat retained primer threshold")
+snapshot={phase="Painting",paintPass="Coat1",contractId="paint-sunroom-v1",wallId="wall-b",surfaceIndex=2,surfaceTotal=2,requiredColorId="mint",jobId="job",workId="first",available=true,sequence=0,count=95,mask=string.rep("1",95).."0"}
+manualGaps=true;render()
+assert(title.Text=="Wall 2 / 2 · coat 1 95/96" and fill.Size.x==95/96 and threshold.Position.x==1 and threshold.Visible and review.Text=="coatOneCheck","First coat displayed final grade or lower threshold")
+assert(strokes[96].Enabled and gaps.Active,"95/96 lost required gap")
+snapshot.count=96;render()
+assert(not review.Active and not threshold.Visible and title.Text=="Wall 2 / 2 · coatWaiting","Malformed count claimed first check")
+snapshot.mask=string.rep("1",96);render()
+assert(review.Active and title.Text=="Wall 2 / 2 · check coat 1 96/96" and not gaps.Active,"Full first coverage did not defer final grade")
+inspectPending=true;profileStatus="Saving";render()
+assert(review.Text=="coatOneChecking" and not review.Active,"First coat misrepresented as data saving")
+inspectPending=false;reviewTimedOut=true;render()
+assert(review.Text=="coatOneCheckAgain" and review.Active,"First coat retry missing")
+snapshot.available=false;render();assert(not review.Active and not threshold.Visible,"Busy first coat enabled review")
+snapshot.available=true;snapshot.paintPass="Coat2";snapshot.workId="second";snapshot.count=77;snapshot.mask=string.rep("1",77)..string.rep("0",19)
+reviewTimedOut=false;render()
+assert(title.Text=="Wall 2 / 2 · coatTwoLabel · optional 80%" and threshold.Position.x==Config.threshold and review.Text=="inspectResult","Second coat failed normal threshold/grade")
+snapshot.wallId="wall-a";render();assert(not review.Active and not gaps.Active and not threshold.Visible,"Wrong wall enabled second coat")
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
     script.write(header + render + toggle_body + checks + toggle_checks)

@@ -866,6 +866,33 @@ en["primerMissingHint"], ru["primerMissingHint"] =
 en["primerReviewHint"], ru["primerReviewHint"] =
 	"Check the primer, then choose the requested paint.",
 	"Проверь грунтовку, затем выбери нужную краску."
+en["coatOneApply"], ru["coatOneApply"] = "Apply coat 1", "Нанести слой 1"
+en["coatTwoApply"], ru["coatTwoApply"] = "Apply coat 2", "Нанести слой 2"
+en["coatOneCheck"], ru["coatOneCheck"] = "Check coat 1", "Проверить слой"
+en["coatOneChecking"], ru["coatOneChecking"] =
+	"Checking coat 1…", "Проверяем слой…"
+en["coatOneCheckAgain"], ru["coatOneCheckAgain"] =
+	"Check coat again", "Проверить снова"
+en["coatOneProgress"], ru["coatOneProgress"] = "Coat 1/2 · %d/%d", "Слой 1/2 · %d/%d"
+en["coatOneCheckReady"], ru["coatOneCheckReady"] =
+	"Check coat 1 · %d/%d", "Проверь слой 1 · %d/%d"
+en["coatTwoLabel"], ru["coatTwoLabel"] = "Coat 2/2", "Слой 2/2"
+en["coatWaiting"], ru["coatWaiting"] = "Waiting for coat details…", "Уточняем слой…"
+en["coatOneHint"], ru["coatOneHint"] =
+	"Cover the whole wall before the second coat.",
+	"Покрой всю стену перед вторым слоем."
+en["coatOneReviewHint"], ru["coatOneReviewHint"] =
+	"Check the first coat, then apply coat 2.",
+	"Проверь первый слой, затем нанеси второй."
+en["coatTwoHint"], ru["coatTwoHint"] =
+	"Apply coat 2, then check the finish.",
+	"Нанеси второй слой и проверь покрытие."
+en["offerCoatOne"], ru["offerCoatOne"] =
+	"Wall 2: apply coat 1", "Стена 2: нанести слой 1"
+en["offerCoatOneCheck"], ru["offerCoatOneCheck"] =
+	"Check coat 1 (100%)", "Проверить слой 1 (100%)"
+en["offerCoatTwo"], ru["offerCoatTwo"] =
+	"Wall 2: apply coat 2", "Стена 2: нанести слой 2"
 en["basicRoller"] = "Standard roller"
 ru["basicRoller"] = "Обычный валик"
 en["wideRoller"] = "Wide roller"

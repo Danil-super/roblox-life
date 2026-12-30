@@ -45,11 +45,13 @@ local Service = {}
 function Service.start(
 	profiles: ProfileService.API,
 	coverEnabled: boolean?,
-	primerEnabled: boolean?
+	primerEnabled: boolean?,
+	secondCoatEnabled: boolean?
 ): ()
 	local advancedCover = coverEnabled == true and PaintFurnitureCover.validConfiguration()
 	local primerTarget = PrimerZones.target(Config.columns, Config.rows)
 	local advancedPrimer = primerEnabled == true and primerTarget ~= nil
+	local advancedSecondCoat = secondCoatEnabled == true
 	local command = ReplicatedStorage:WaitForChild("JobCommand")
 	local stateEvent = ReplicatedStorage:WaitForChild("JobState")
 	assert(command:IsA("RemoteEvent") and stateEvent:IsA("RemoteEvent"), "Job remotes missing")
@@ -277,7 +279,8 @@ function Service.start(
 				Jobs.needsFurnitureCover(p, job.templateId, advancedCover),
 				if primerTarget and Jobs.needsPrimer(p, job.templateId, advancedPrimer)
 					then primerTarget.mask
-					else nil
+					else nil,
+				Jobs.needsSecondCoat(p, job.templateId, advancedSecondCoat)
 			)
 			local restored = job.checkpoint ~= nil and Painting.restore(work, job.checkpoint)
 			ctx.work = work
@@ -387,6 +390,12 @@ function Service.start(
 				and phase == "Painting"
 			then Painting.primerProgress(work)
 			else nil
+		local coatPass: Painting.CoatPass? = if work
+				and job
+				and work.jobId == job.id
+				and phase == "Painting"
+			then Painting.coatPass(work)
+			else nil
 		local site = ctx.site
 		if site then
 			site.update(
@@ -429,7 +438,7 @@ function Service.start(
 			preparationRequired = if work then work.preparationRequired else 0,
 			preparedCount = if work then Painting.preparedCount(work) else 0,
 			coverStage = coverStage,
-			paintPass = if primerProgress then "Primer" else nil,
+			paintPass = (if primerProgress then "Primer" else coatPass) :: Types.PaintPass?,
 			primerTargetMask = if primerProgress then primerProgress.targetMask else nil,
 			primerTargetCount = if primerProgress then primerProgress.targetCount else nil,
 			primerCovered = if primerProgress then primerProgress.covered else nil,
@@ -470,7 +479,7 @@ function Service.start(
 				and Painting.canTouchUp(work, job.checkpoint),
 			touchingUp = work ~= nil and work.touchUpBase ~= nil,
 			destination = if target then { target.X, target.Y, target.Z } else nil,
-			offers = Jobs.offers(p, advancedCover, advancedPrimer),
+			offers = Jobs.offers(p, advancedCover, advancedPrimer, advancedSecondCoat),
 			paintingXP = if p then p.progression.paintingXP else 0,
 			contractId = if job then job.templateId else nil,
 			requiredColorId = if work
@@ -738,6 +747,19 @@ function Service.start(
 				send(player, ctx, if verified then nil else "Retry", nil, nil, reviewAck)
 				return
 			end
+			if Painting.coatPass(work) == "Coat1" then
+				local coatReason = if eligible(player, ctx)
+					then Painting.firstCoatReviewError(work, now)
+					else "TooFar"
+				if coatReason then
+					send(player, ctx, coatReason, nil, nil, reviewAck)
+					return
+				end
+				local verified =
+					Painting.verifyFirstCoat(work, HttpService:GenerateGUID(false), now, true)
+				send(player, ctx, if verified then nil else "Retry", nil, nil, reviewAck)
+				return
+			end
 			if work.phase == "Ready" then
 				send(player, ctx, nil, nil, nil, reviewAck)
 				return
@@ -767,6 +789,10 @@ function Service.start(
 			ctx.saving, ctx.reviewing = false, false
 			ensure(player, ctx)
 			send(player, ctx, if stored then nil else "ReviewSave", nil, nil, reviewAck)
+			return
+		end
+		if action == "submit" and Painting.coatPass(work) then
+			send(player, ctx, "Retry")
 			return
 		end
 		local valid = eligible(player, ctx)

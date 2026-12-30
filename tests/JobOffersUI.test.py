@@ -94,7 +94,7 @@ local function expectedPlan(o)
  if o.secondaryColorId then
   for i=1,2 do
    table.insert(steps,{"offerPaintChooseWall",i})
-   table.insert(steps,{"offerPaintRollWall",i})
+   if o.secondCoatWall==i then table.insert(steps,{"offerCoatOne"});table.insert(steps,{"offerCoatOneCheck"});table.insert(steps,{"offerCoatTwo"}) else table.insert(steps,{"offerPaintRollWall",i}) end
    table.insert(steps,{"offerPaintCheckWall",i})
   end
  else
@@ -192,10 +192,11 @@ do
  end
  for _,locale in {"en","ru"} do
   lang=locale;p.onboarding={step="DONE",completed=true};p.progression.paintingXP=470
-  local actual=snapshot();actual.offers,actual.paintingXP=Jobs.offers(p,true,true),470
+  local actual=snapshot();actual.offers,actual.paintingXP=Jobs.offers(p,true,true,true),470
   api.render(actual);api.show(nil)
   for _,o in actual.offers do
    assert((o.primerRequired==true)==(o.id=="paint-atelier-v1"),"Wrong preaccept primer scope")
+   assert((o.secondCoatWall==2)==(o.id=="paint-sunroom-v1"),"Wrong preaccept second coat scope")
    find(o.id).clicked();verifyPlan(o,true)
    assert(find("AcceptOffer").Active==o.unlocked and #requests==0,"Primer preview affected acceptance")
    assert(api.back())

@@ -4,6 +4,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
 local Strings = require(ReplicatedStorage.Shared.Strings)
 local Config = require(ReplicatedStorage.Shared.PaintConfig)
+local Coats = require(ReplicatedStorage.Shared.FinishCoats)
 local Types = require(ReplicatedStorage.Shared.JobTypes)
 local Goals = require(ReplicatedStorage.Shared.NavigationGoal)
 local Mastery = require(ReplicatedStorage.Shared.PaintingMastery)
@@ -348,6 +349,8 @@ function Controller.start(
 				and state
 				and state.paintPass == "Primer"
 			then "primerApply"
+			elseif phase == "Painting" and state and state.paintPass == "Coat1" then "coatOneApply"
+			elseif phase == "Painting" and state and state.paintPass == "Coat2" then "coatTwoApply"
 			elseif phase == "Prepare" and preparationPending() then (if state
 					and state.coverStage == "Pickup"
 				then "coverPickupTitle"
@@ -413,6 +416,9 @@ function Controller.start(
 			homePanel.Visible, jobs.Visible = false, true
 			map.hide()
 		elseif s.phase == "Painting" then
+			if not Coats.entryAllowed(s) then
+				return
+			end
 			local wall = currentWall()
 			if wall then
 				hidePanels()
@@ -499,6 +505,7 @@ function Controller.start(
 	jobBody:GetPropertyChangedSignal("AbsoluteSize"):Connect(revealActions)
 	local function stepHint(phase: string): string
 		local priming = phase == "Painting" and state ~= nil and state.paintPass == "Primer"
+		local coating = phase == "Painting" and state ~= nil and Coats.needsValidPass(state)
 		if lastError and os.clock() < errorUntil then
 			if priming and lastError == "Coverage" and nearWall then
 				return t("primerMissingHint")
@@ -550,6 +557,14 @@ function Controller.start(
 		if priming then
 			return t("primerHint")
 		end
+		if coating and state then
+			return t(
+				if not Coats.validSnapshot(state)
+					then "coatWaiting"
+					elseif state.paintPass == "Coat1" then "coatOneHint"
+					else "coatTwoHint"
+			)
+		end
 		if phase == "ChooseMaterial" then
 			local id = if state then state.requiredColorId or Config.colorId else Config.colorId
 			return string.format(t("contractMaterial"), t(Config.colorKeys[id] or "warmWhite"))
@@ -587,12 +602,14 @@ function Controller.start(
 		local offset = if quote then 52 else 0
 		local ready = player:GetAttribute("ProfileStatus") == "Ready"
 		local planCaption = workPlan.render(s, ready, offset)
-		description.Text = t(phaseTitleKey(phase))
+		local coatBlocked = s ~= nil and not Coats.entryAllowed(s)
+		description.Text = t(if coatBlocked then "coatWaiting" else phaseTitleKey(phase))
 		if phase == "ChooseMaterial" then
 			description.Text ..= "\n" .. stepHint(phase)
 		end
-		progress.Text = if planCaption
-			then planCaption
+		progress.Text = if coatBlocked
+			then t("coatWaiting")
+			elseif planCaption then planCaption
 			elseif phase == "Offer" then "$" .. (if s then s.reward else 0)
 			elseif phase == "Completed" then "+$" .. (if s then s.reward else 0)
 			else string.format(
@@ -677,6 +694,7 @@ function Controller.start(
 			and s.available
 			and not (abandon and abandon.pending())
 			and not preparationPending()
+			and (not coatBlocked or not nearWall)
 		action.AutoButtonColor = action.Active
 		touchUp.Visible = s ~= nil and s.canTouchUp == true
 		touchUp.Active = touchUp.Visible and cancel.Active and s ~= nil and s.near
@@ -700,7 +718,10 @@ function Controller.start(
 			then "shopTitle"
 			elseif phase == "Completed" and onboarding == "PLACE" then "furnitureApp"
 			elseif preparationPending() then "viewPreparation"
+			elseif coatBlocked then "coatWaiting"
 			elseif phase == "Painting" and s and s.paintPass == "Primer" then "primerApply"
+			elseif phase == "Painting" and s and s.paintPass == "Coat1" then "coatOneApply"
+			elseif phase == "Painting" and s and s.paintPass == "Coat2" then "coatTwoApply"
 			else actions[phase] or "openJobs"
 		navigation.render(
 			t(
@@ -714,7 +735,11 @@ function Controller.start(
 					elseif s and s.destination and not nearWall then "openMap"
 					else nextKey
 			),
-			if travel then travel.available else s ~= nil and s.available
+			if travel
+				then travel.available
+				else s ~= nil
+					and s.available
+					and (not coatBlocked or not nearWall or homeCue ~= nil)
 		)
 		action.Text = t(nextKey)
 		if preparationPending() then
@@ -973,6 +998,7 @@ function Controller.start(
 			end
 			inspectingNook = s.contractId == "paint-nook-v1" and s.phase == "Ready"
 		end
+		local wasPainting = painter.isActive()
 		painter.update(s)
 		if s.phase == "Inspect" and old and (old.phase == "Offer" or old.phase == "Completed") then
 			hidePanels()
@@ -1001,9 +1027,28 @@ function Controller.start(
 			end
 		end
 		if
+			wasPainting
+			and old
+			and old.phase == "Painting"
+			and old.paintPass == "Coat1"
+			and s.paintPass == "Coat2"
+			and old.jobId == s.jobId
+			and old.workId ~= s.workId
+			and Coats.validSnapshot(s)
+		then
+			hidePanels()
+			homePanel.Visible = false
+			if s.near then
+				jobs.Visible = true
+			else
+				map.show()
+			end
+		end
+		if
 			s.phase == "Painting"
 			and old
 			and old.jobId == s.jobId
+			and Coats.entryAllowed(s)
 			and (
 				if s.touchingUp
 					then jobs.Visible and old.canTouchUp and old.workId ~= s.workId

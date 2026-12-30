@@ -6,6 +6,8 @@ import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 source = (ROOT / "src/client/PaintController.luau").read_text()
+start = source.index("\tlocal coatContext:")
+access = source[start:source.index("\n\tlocal function paintColor()",start)]
 start = source.index("\tlocal function enter(")
 entry = source[start:source.index("\n\t\tfor _, container", start)] + "\nend\n"
 start = source.index("\n\t\tif not active then", source.index("RunService:BindToRenderStep"))
@@ -15,6 +17,7 @@ camera = source[start:source.index("\n\t\twaitForConfirmation(", start)]
 header = r'''
 local now=10;local os={clock=function()return now end}
 local View=require("../src/shared/PaintView")
+local Coats=require("../src/shared/FinishCoats")
 local Enum={CameraType={Scriptable="Scriptable",Custom="Custom"}}
 local Vector3={new=function(x,y,z)return{X=x,Y=y,Z=z}end}
 local CFrame={};local meta={}
@@ -79,7 +82,7 @@ disposed=true;enter(target,s);tick()
 assert(not active and camera.CFrame==stopped and samples==count,"Destroyed view restarted camera motion")
 '''
 with tempfile.NamedTemporaryFile("w", suffix=".luau", dir=ROOT / ".tools") as script:
-    script.write(header + entry + checks)
+    script.write(header + access + entry + checks)
     script.flush()
     subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
 print("PASS PaintCamera: actual entry/framing, time boundaries, resize, settled fit, reduced/light, no replay or early sampling")

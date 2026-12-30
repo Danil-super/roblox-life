@@ -16,6 +16,7 @@ function Plan.steps(raw: unknown): { Stage }?
 		or (offer.coverFurniture == true and not offer.needsCleaning)
 		or (offer.primerRequired ~= nil and type(offer.primerRequired) ~= "boolean")
 		or (offer.primerRequired == true and (offer.id ~= "paint-atelier-v1" or not offer.needsCleaning))
+		or (offer.secondCoatWall ~= nil and (offer.secondCoatWall ~= 2 or offer.id ~= "paint-sunroom-v1" or not offer.needsCleaning))
 		or type(offer.colorId) ~= "string"
 		or Config.palette[offer.colorId] == nil
 	then
@@ -50,7 +51,13 @@ function Plan.steps(raw: unknown): { Stage }?
 	if total == 2 then
 		for wall = 1, total do
 			table.insert(rows, { key = "offerPaintChooseWall", wall = wall })
-			table.insert(rows, { key = "offerPaintRollWall", wall = wall })
+			if offer.secondCoatWall == wall then
+				table.insert(rows, { key = "offerCoatOne" })
+				table.insert(rows, { key = "offerCoatOneCheck" })
+				table.insert(rows, { key = "offerCoatTwo" })
+			else
+				table.insert(rows, { key = "offerPaintRollWall", wall = wall })
+			end
 			table.insert(rows, { key = "offerPaintCheckWall", wall = wall })
 		end
 	else

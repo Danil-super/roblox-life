@@ -109,6 +109,28 @@ assert(Plan.steps(legacy) == nil, "Legacy uncertain preparation invented steps")
 local missing: { [string]: any } = table.clone(two) :: any
 missing.secondaryColorId = nil
 assert(Plan.steps(missing) == nil, "Two walls missing second color claimed a plan")
+bad(one, { secondCoatWall = 2 })
+bad(two, { secondCoatWall = 2 })
+local sun: Jobs.Offer? = nil
+for _, offer in Jobs.offers(profile, true, true, true) do
+	if offer.id == "paint-sunroom-v1" then
+		sun = offer
+	end
+end
+assert(sun, "Real Sunroom offer missing")
+local layers = assert(Plan.steps(sun), "Sunroom coat stages missing")
+assert(
+	#layers == 11
+		and layers[6].key == "offerPaintChooseWall"
+		and layers[7].key == "offerCoatOne"
+		and layers[8].key == "offerCoatOneCheck"
+		and layers[9].key == "offerCoatTwo"
+		and layers[10].key == "offerPaintCheckWall"
+		and layers[11].key == "offerPaintHandover",
+	"Wrong ordered coat preview"
+)
+bad(sun, { secondCoatWall = 1 })
+bad(sun, { secondCoatWall = "2" })
 print(
 	"PASS PaintOfferPlan: all actual ordinary and rotating offers, valid neutral steps, malformed rejected"
 )

@@ -97,3 +97,59 @@ for name, checks in cases.items():
         script.flush()
         subprocess.run([str(ROOT / ".tools/bin/luau"), script.name], cwd=ROOT, check=True)
     print("PASS PaintLifecycle:", name)
+
+
+# Actual guard + update + stop + flush. The fixture stubs only the camera's later
+# entry work, not the guard or work termination path.
+start=source.index("\tlocal coatContext:")
+access=source[start:source.index("\n\tlocal function paintColor()",start)]
+start=source.index("\t\tupdate = function(s: Types.Snapshot): ()")
+end=source.index("\n\t\tend,",start)
+update=source[start:end].replace("update = function","local update = function",1)+"\nend\n"
+start=source.index("\tlocal function flush()")
+flush=source[start:source.index("\n\tlocal function finishStroke(",start)]
+extra=r'''
+local Coats=require("../src/shared/FinishCoats")
+local Config=require("../src/shared/PaintConfig")
+local sentAt,sequence,sends,finished,renders=0,7,0,0,0
+local function send()sends+=1 end
+local function finishStroke()finished+=1 end
+local function render()renders+=1 end
+local function state(pass)
+ return {phase="Painting",paintPass=pass,available=true,jobId="job",workId="one",sequence=7,
+  wallId="wall-b",contractId="paint-sunroom-v1",surfaceIndex=2,surfaceTotal=2,requiredColorId="mint",
+  count=0,mask=string.rep("0",96),offers={{id="paint-sunroom-v1",secondCoatWall=2}}}
+end
+local snapshot=state("Coat1")
+local entered=0
+'''
+checks=r'''
+assert(coatAllowed(snapshot),"Valid original coat rejected")
+local invalid=state("Coat1");invalid.available=false;invalid.sequence=8
+update(invalid)
+assert(not active and not held and touch==nil and #queue==0 and current==nil and inflight==nil and ink==nil and finished==0,"Busy same-ID coat retained input or predictions")
+flush();assert(sends==0 and renders==1,"Busy same-ID coat emitted stored packet")
+enter({},invalid);assert(entered==0,"Busy direct entry admitted")
+invalid.available=true;invalid.count=1
+enter({},invalid);assert(entered==0,"Malformed direct entry admitted")
+local missing=state(nil);missing.offers=nil
+update(missing);enter({},missing);assert(entered==0 and sends==0,"Missing same-ID coat reopened normal paint")
+local changed=state("Coat2");update(changed);enter({},changed)
+assert(entered==0,"Same-ID pass change admitted")
+local valid=state("Coat1");update(valid)
+assert(not active and entered==0,"Recovery unexpectedly reopened camera")
+enter({},valid);assert(entered==1,"Explicit valid recovery blocked")
+local fresh=state("Coat2");fresh.workId="two";update(fresh);enter({},fresh)
+assert(entered==2,"Fresh second pass blocked")
+local primer={phase="Painting",paintPass="Primer",jobId="another",workId="primer"}
+update(primer);enter({},primer);assert(entered==3,"Primer changed")
+local normal={phase="Painting",jobId="another",workId="normal"}
+update(normal);enter({},normal);assert(entered==4,"OFF normal entry changed")
+local legacy=state(nil);legacy.workId="legacy";legacy.touchingUp=true
+update(legacy);enter({},legacy);assert(entered==5,"Legacy checked touch-up blocked")
+'''
+with tempfile.NamedTemporaryFile('w',suffix='.luau',dir=ROOT/'.tools') as script:
+    script.write(header+extra+access+stop+"\n"+flush+"\n"+entry_guard+update+checks)
+    script.flush()
+    subprocess.run([str(ROOT/'.tools/bin/luau'),script.name],cwd=ROOT,check=True)
+print("PASS PaintLifecycle: malformed/busy same-coat snapshot stops actual input/queue/predictions, explicit valid reentry, normal and primer preserved")

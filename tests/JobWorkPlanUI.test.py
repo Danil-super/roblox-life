@@ -76,6 +76,15 @@ for _,locale in {"en","ru"}do
  assert(root:FindFirstChild("Step4"):FindFirstChild("State").Text==Strings.text(lang,"workPlanNext") and root:FindFirstChild("Note").Text==Strings.text(lang,"primerReviewHint"),"Primer credited final painting")
  primer.primerCovered=31;api.render(primer,true,0)
  assert(root:FindFirstChild("Note").Text==Strings.text(lang,"primerWaiting"),"Corrupt primer progress retained")
+ local coat=snapshot("Painting");coat.surfaceIndex,coat.surfaceTotal=2,2;coat.contractId="paint-sunroom-v1";coat.wallId="wall-b";coat.requiredColorId="mint"
+ coat.paintPass="Coat1";coat.mask=string.rep("1",96);coat.count=96
+ api.render(coat,true,0)
+ assert(root:FindFirstChild("Step4"):FindFirstChild("Title").Text==Strings.text(lang,"coatOneApply") and root:FindFirstChild("Step4"):FindFirstChild("State").Text==Strings.text(lang,"workPlanCurrent") and root:FindFirstChild("Step5"):FindFirstChild("State").Text==Strings.text(lang,"workPlanNext"),"First coat 100% finalized job")
+ assert(root:FindFirstChild("Note").Text==Strings.text(lang,"coatOneReviewHint"),"First coat check missing")
+ coat.paintPass="Coat2";coat.mask=string.rep("0",96);coat.count=0;api.render(coat,true,0)
+ assert(root:FindFirstChild("Step4"):FindFirstChild("Title").Text==Strings.text(lang,"coatTwoApply") and root:FindFirstChild("Note").Text==Strings.text(lang,"coatTwoHint"),"Second coat stage lost")
+ coat.count=96;api.render(coat,true,0)
+ assert(root:FindFirstChild("Note").Text==Strings.text(lang,"coatWaiting"),"Malformed final coat invented progress")
  s.phase,s.surfaceIndex,s.surfaceTotal="SurfaceReady",1,2
  local caption=api.render(s,true,0)
  assert(caption==string.format(Strings.text(lang,"surfaceProgress"),1,2).." · "..Strings.text(lang,"workPlanWallChecked"),"Intermediate wall advertised handover")

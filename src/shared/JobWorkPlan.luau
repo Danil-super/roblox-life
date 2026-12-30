@@ -2,6 +2,7 @@
 local Types = require("./JobTypes")
 local Config = require("./PaintConfig")
 local PrimerZones = require("./PrimerZones")
+local Coats = require("./FinishCoats")
 local View = require("./PaintView")
 local Plan = {}
 export type Status = "Done" | "Current" | "Next"
@@ -29,6 +30,8 @@ function Plan.evaluate(s: Types.Snapshot?, ready: boolean): Progress?
 		return nil
 	end
 	local priming = s.phase == "Painting" and s.paintPass == "Primer"
+	local coating = Coats.needsValidPass(s)
+	local coatValid = not coating or Coats.validSnapshot(s)
 	local primer = if priming
 		then PrimerZones.project(
 			Config.columns,
@@ -50,6 +53,7 @@ function Plan.evaluate(s: Types.Snapshot?, ready: boolean): Progress?
 		or index < 1
 		or index > total
 		or (priming and (index ~= 1 or total ~= 2))
+		or (coating and not Coats.validLocation(s))
 	then
 		return nil
 	end
@@ -67,7 +71,11 @@ function Plan.evaluate(s: Types.Snapshot?, ready: boolean): Progress?
 	end
 	local coverage = if primer
 		then View.progress(primer.covered, primer.count, 1)
-		else View.progress(s.count, Config.columns * Config.rows, Config.threshold)
+		else View.progress(
+			s.count,
+			Config.columns * Config.rows,
+			if s.paintPass == "Coat1" then 1 else Config.threshold
+		)
 	local clearing = s.phase == "Prepare" and (s.preparedCount or 0) < (s.preparationRequired or 0)
 	local taking = s.phase == "Prepare" and s.coverStage == "Pickup"
 	local covering = s.phase == "Prepare" and s.coverStage == "Cover"
@@ -83,6 +91,13 @@ function Plan.evaluate(s: Types.Snapshot?, ready: boolean): Progress?
 				then "primerWaiting"
 				elseif coverage.covered then "primerReviewHint"
 				else "primerHint")
+			elseif not coatValid then "coatWaiting"
+			elseif s.paintPass == "Coat1" then (if coverage.covered
+				then "coatOneReviewHint"
+				else "coatOneHint")
+			elseif s.paintPass == "Coat2" then (if coverage.covered
+				then "workPlanReviewHint"
+				else "coatTwoHint")
 			elseif clearing then "scrapePlanHint"
 			elseif (taking or covering) and s.coverTargetReady ~= true then "coverUnavailableHint"
 			elseif taking then "coverPickupHint"
@@ -91,7 +106,7 @@ function Plan.evaluate(s: Types.Snapshot?, ready: boolean): Progress?
 			else notes[s.phase],
 		percent = if priming
 			then (if primer then coverage.percent else nil)
-			elseif s.phase == "Painting" then coverage.percent
+			elseif s.phase == "Painting" and coatValid then coverage.percent
 			else nil,
 	}
 end

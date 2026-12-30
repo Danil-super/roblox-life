@@ -18,10 +18,14 @@ local profiles = ProfileService.start()
 local settings = game:GetService("ServerStorage"):FindFirstChild("DevelopmentSettings")
 local cover = if settings then settings:FindFirstChild("AdvancedPaintCoverEnabled") else nil
 local primer = if settings then settings:FindFirstChild("AdvancedPaintPrimerEnabled") else nil
+local secondCoat = if settings
+	then settings:FindFirstChild("AdvancedPaintSecondCoatEnabled")
+	else nil
 JobService.start(
 	profiles,
 	cover ~= nil and cover:IsA("BoolValue") and cover.Value,
-	primer ~= nil and primer:IsA("BoolValue") and primer.Value
+	primer ~= nil and primer:IsA("BoolValue") and primer.Value,
+	secondCoat ~= nil and secondCoat:IsA("BoolValue") and secondCoat.Value
 )
 HomeService.start(profiles)
 StoolService.start(profiles)

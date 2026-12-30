@@ -54,7 +54,7 @@ local wall={Size={X=16,Y=6}}
 local surface,snapshot,disposed={},{mask="1010",workId="same",sequence=7},false
 local screen={GetAttribute=function()return true end}
 local GuiService={ReducedMotionEnabled=true}
-local function paintColor()return "mint" end
+local function surfaceColor()return "mint" end
 local PaintSurface={new=function(gui,colour,light,motion,width,height)
  assert(width==16 and height==6,"Effect replacement lost wall geometry")
  assert(gui==surface and colour=="mint" and light and motion,"Wrong effect settings")
@@ -77,5 +77,22 @@ assert(destroyed==2 and created==2 and updates==2,"Replacement leaked or kept bo
 assert(held and inflight==7 and #queue==1 and snapshot.workId=="same" and snapshot.sequence==7,"Cosmetic replacement reset gameplay")
 surface=nil;refreshInk();assert(ink==nil and destroyed==3 and created==2,"Closed wall retained ink")
 surface={};disposed=true;refreshInk();assert(ink==nil and created==2,"Destroyed HUD recreated graphics")
+''')
+# Actual first-coat visual uses a muted surface color, while the roller remains the selected paint.
+start=paint.index("\tlocal function paintColor()")
+colors=paint[start:paint.index("\n\tlocal function brushScale()",start)]
+run('''
+local Config=require("../src/shared/PaintConfig")
+local PrimerZones=require("../src/shared/PrimerZones")
+local Coats=require("../src/shared/FinishCoats")
+local Color3={new=function(r,g,b)return r..":"..g..":"..b end}
+local snapshot={paintPass="Coat1",requiredColorId="mint"}
+''' + colors + '''
+local mint=Color3.new(table.unpack(Config.palette.mint))
+local first=Color3.new(table.unpack(Coats.tint(Config.palette.mint)))
+assert(first~=mint and surfaceColor()==first and paintColor()==mint,"First coat did not visibly differ or invented material")
+snapshot.paintPass="Coat2";assert(surfaceColor()==mint and paintColor()==mint,"Second coat retained thin color")
+snapshot.paintPass="Primer";assert(surfaceColor()==Color3.new(table.unpack(PrimerZones.color)),"Primer color changed")
+snapshot.paintPass=nil;assert(surfaceColor()==mint,"OFF inherited first-coat tint")
 ''')
 print("PASS PaintEffectsUI: session toggle, hidden/busy/work guards, accepted-mask replacement, context and cleanup")

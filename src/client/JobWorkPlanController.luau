@@ -81,6 +81,8 @@ function Controller.start(body: ScrollingFrame, language: () -> string)
 							and s.paintPass == "Primer"
 							and s.phase == "Painting"
 						then "primerApply"
+						elseif i == 4 and s and s.paintPass == "Coat1" then "coatOneApply"
+						elseif i == 4 and s and s.paintPass == "Coat2" then "coatTwoApply"
 						elseif i == 2 and p.preparationPending then (if s
 								and s.coverStage == "Pickup"
 							then "coverPickupTitle"

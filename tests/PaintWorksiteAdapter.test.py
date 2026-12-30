@@ -20,6 +20,7 @@ local data=Profile.new(1);data.progression.paintingXP=210;assert(Jobs.accept(dat
 local p=data
 local advancedCover=false
 local advancedPrimer=false
+local advancedSecondCoat=false
 local profiles={read=function()return p end}
 local calls={};local ctx={saving=false,site={update=function(...)table.insert(calls,{...})end},work=Painting.new("job","work",0,Config,{primary="mint",secondary="rose"})}
 local finishes={};ctx.wallFinish={update=function(w,j,a)table.insert(finishes,{work=w,job=j,available=a})end}
@@ -99,6 +100,21 @@ assert(Painting.verifyPrimer(primerWork,"final",205,true))
 send(player,ctx,nil);snapshot=snapshots[#snapshots]
 assert(snapshot.phase=="ChooseMaterial"and snapshot.paintPass==nil and snapshot.primerTargetMask==nil and not calls[#calls][5],"Verified primer claimed final paint or persisted tint")
 assert(data.wallet.dollars==0 and not data.jobs.active.checkpoint,"Visual primer saved or paid")
+data.jobs.active.status="Abandoned";assert(Jobs.accept(data,"sun","paint-sunroom-v1"))
+advancedSecondCoat=true
+ctx.work=Painting.new("sun","before",0,Config,{primary="warm-white",secondary="mint"},nil,true,false,nil,true)
+local coat=ctx.work
+assert(Painting.restore(coat,{columns=12,rows=8,masks={string.rep("1",96)}}))
+assert(Painting.nextSurface(coat,"one",1) and Painting.step(coat,"choose","mint",2,true))
+send(player,ctx,nil);snapshot=snapshots[#snapshots]
+assert(snapshot.paintPass=="Coat1"and snapshot.wallId=="wall-b"and snapshot.requiredColorId=="mint"and snapshot.primerTargetMask==nil and snapshot.count==0,"First coat snapshot lost actual scope")
+assert(calls[#calls][2]=="mint"and not calls[#calls][5],"Actual paint tray invented a new material")
+ctx.saving=true;send(player,ctx,nil);assert(snapshots[#snapshots].paintPass=="Coat1"and not snapshots[#snapshots].available,"Busy first coat became final finish")
+ctx.saving=false
+for i=1,96 do assert(Painting.batch(coat,coat.seq+1,{{u=((i-1)%12+.5)/12,v=(math.floor((i-1)/12)+.5)/8}},true,2+i*2,true))end
+assert(Painting.verifyFirstCoat(coat,"two",200,true));send(player,ctx,nil);snapshot=snapshots[#snapshots]
+assert(snapshot.paintPass=="Coat2"and snapshot.count==0 and snapshot.sequence==0 and snapshot.workId=="two","Second coat inherited progress")
+assert(not data.jobs.active.checkpoint and data.wallet.dollars==0,"First check paid or saved")
 local count=#calls;player.Parent={};send(player,ctx,nil);assert(#calls==count,"Departed actor still updated its room")
 print("PASS PaintWorksiteAdapter: actual snapshot source, denied prepare/color, pending/missing, duo/next color, death/cancel/complete and no economy mutation")
 '''

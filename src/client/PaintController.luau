@@ -8,6 +8,7 @@ local HttpService = game:GetService("HttpService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage.Shared.PaintConfig)
 local PrimerZones = require(ReplicatedStorage.Shared.PrimerZones)
+local Coats = require(ReplicatedStorage.Shared.FinishCoats)
 local Types = require(ReplicatedStorage.Shared.JobTypes)
 local Strings = require(ReplicatedStorage.Shared.Strings)
 type Point = { u: number, v: number }
@@ -29,12 +30,48 @@ function Controller.start(
 	local disposed = false
 	local wall: BasePart? = nil
 	local snapshot: Types.Snapshot? = nil
+	-- Keep the last marked pass identity through a busy/malformed snapshot so a
+	-- missing discriminant on the same work cannot reopen normal painting.
+	local coatContext: Types.Snapshot? = nil
+	local function coatAllowed(s: Types.Snapshot): boolean
+		local prior = coatContext
+		local same = prior ~= nil and prior.jobId == s.jobId and prior.workId == s.workId
+		if Coats.needsValidPass(s) then
+			if not same then
+				coatContext = s
+			end
+			if
+				not Coats.validSnapshot(s)
+				or (
+					same
+					and prior
+					and Coats.validSnapshot(prior)
+					and prior.paintPass ~= s.paintPass
+				)
+			then
+				return false
+			end
+			coatContext = s
+			return true
+		end
+		if same and s.phase == "Painting" then
+			return false
+		end
+		coatContext = nil
+		return true
+	end
 	local function paintColor(): Color3
 		if snapshot and snapshot.paintPass == "Primer" then
 			return Color3.new(table.unpack(PrimerZones.color))
 		end
 		local id = if snapshot then snapshot.requiredColorId or Config.colorId else Config.colorId
 		return Color3.new(table.unpack(Config.palette[id] or Config.color))
+	end
+	local function surfaceColor(): Color3
+		if snapshot and snapshot.paintPass == "Coat1" then
+			return Color3.new(table.unpack(Coats.tint(Config.palette.mint)))
+		end
+		return paintColor()
 	end
 	local function brushScale(): number
 		local id = if snapshot then snapshot.toolId else nil
@@ -266,6 +303,9 @@ function Controller.start(
 			return Strings.text(language(), k)
 		end
 		local priming = s.paintPass == "Primer"
+		local firstCoat = s.paintPass == "Coat1"
+		local coating = firstCoat or s.paintPass == "Coat2"
+		local coatValid = not coating or Coats.validSnapshot(s)
 		local primer = if priming
 				and s.available ~= false
 				and s.surfaceIndex == 1
@@ -281,7 +321,8 @@ function Controller.start(
 			else nil
 		local coverage = if primer
 			then View.progress(primer.covered, primer.count, 1)
-			elseif priming then View.progress(0, 1, 1)
+			elseif priming or not coatValid then View.progress(0, 1, 1)
+			elseif firstCoat then View.progress(s.count, Config.columns * Config.rows, 1)
 			else View.progress(s.count, Config.columns * Config.rows, Config.threshold)
 		if priming then
 			title.Text = if primer
@@ -291,6 +332,14 @@ function Controller.start(
 					primer.count
 				)
 				else t("primerWaiting")
+		elseif not coatValid then
+			title.Text = t("coatWaiting")
+		elseif firstCoat then
+			title.Text = string.format(
+				t(if coverage.covered then "coatOneCheckReady" else "coatOneProgress"),
+				s.count,
+				Config.columns * Config.rows
+			)
 		else
 			title.Text = string.format(
 				t("paintProgress"),
@@ -319,6 +368,9 @@ function Controller.start(
 				)
 			end
 		end
+		if coating and coatValid and not firstCoat then
+			title.Text = t("coatTwoLabel") .. " · " .. title.Text
+		end
 		if (s.surfaceTotal or 1) > 1 then
 			title.Text = string.format(
 				t("surfaceProgress"),
@@ -327,33 +379,41 @@ function Controller.start(
 			) .. " · " .. title.Text
 		end
 		fill.Size = UDim2.fromScale(coverage.fill, 1)
-		threshold.Visible = not priming or primer ~= nil
-		threshold.Position = UDim2.fromScale(if priming then 1 else Config.threshold, 0.5)
+		threshold.Visible = (not priming or primer ~= nil) and coatValid
+		threshold.Position =
+			UDim2.fromScale(if priming or firstCoat then 1 else Config.threshold, 0.5)
 		review.Active = active
 			and cameraReady
 			and not inspectPending
 			and (not priming or primer ~= nil)
+			and coatValid
 		review.AutoButtonColor = review.Active
 		review.BackgroundTransparency = if review.Active then 0 else 0.6
 		review.Text = t(
 			if inspectPending
 				then (if priming
 					then "primerChecking"
+					elseif firstCoat then "coatOneChecking"
 					elseif player:GetAttribute("ProfileStatus") == "Saving" then "paintSavingWall"
 					else "paintChecking")
 				elseif reviewTimedOut then (if priming
 					then "primerCheckAgain"
+					elseif firstCoat then "coatOneCheckAgain"
 					else "paintCheckAgain")
-				else (if priming then "primerCheck" else "inspectResult")
+				else (if priming
+					then "primerCheck"
+					elseif firstCoat then "coatOneCheck"
+					else "inspectResult")
 		)
 		leave.Text = t("leaveWork")
 		local remaining = if primer
 			then primer.count - primer.covered
-			elseif priming then 0
+			elseif priming or not coatValid then 0
 			else math.max(0, Config.columns * Config.rows - s.count)
 		local showGaps = manualGaps or (missing and not coverage.covered)
 		gaps.Text = if priming and primer == nil
 			then t("primerWaiting")
+			elseif not coatValid then t("coatWaiting")
 			elseif remaining == 0 then t("paintNoGaps")
 			else string.format(
 				t(if showGaps then "paintGapsHide" else "paintGapsShow"),
@@ -362,7 +422,7 @@ function Controller.start(
 		gaps.Active = active and cameraReady and not inspectPending and remaining > 0
 		gaps.AutoButtonColor = gaps.Active
 		gaps.BackgroundTransparency = if gaps.Active then 0 else 0.6
-		if ink then
+		if ink and coatValid then
 			ink.update(s.mask)
 			ink.step(os.clock())
 		end
@@ -370,9 +430,18 @@ function Controller.start(
 			stroke.Enabled = showGaps
 				and string.sub(s.mask, i, i) ~= "1"
 				and (not priming or (primer ~= nil and primer.mask:sub(i, i) == "1"))
+				and coatValid
 		end
 	end
 	local function refreshInk(): ()
+		local currentState = snapshot
+		if
+			currentState
+			and (currentState.paintPass == "Coat1" or currentState.paintPass == "Coat2")
+			and not Coats.validSnapshot(currentState)
+		then
+			return
+		end
 		if ink then
 			ink.destroy()
 			ink = nil
@@ -381,7 +450,7 @@ function Controller.start(
 		if gui and state and not disposed then
 			local visual = PaintSurface.new(
 				gui,
-				paintColor(),
+				surfaceColor(),
 				screen:GetAttribute("LightPaintEffects") == true,
 				GuiService.ReducedMotionEnabled,
 				if wall then wall.Size.X else nil,
@@ -392,7 +461,7 @@ function Controller.start(
 		end
 	end
 	local function enter(target: BasePart, s: Types.Snapshot): ()
-		if active or disposed then
+		if active or disposed or not coatAllowed(s) then
 			return
 		end
 		local camera = workspace.CurrentCamera
@@ -413,7 +482,7 @@ function Controller.start(
 		focusStarted = os.clock()
 		cameraReady = false
 		missing = false
-		manualGaps = s.touchingUp == true or s.paintPass == "Primer"
+		manualGaps = s.touchingUp == true or s.paintPass == "Primer" or s.paintPass == "Coat1"
 		toolbar.Visible = true
 		for _, container in { target.Parent, player.Character } do
 			if container then
@@ -502,6 +571,7 @@ function Controller.start(
 			or inspectPending
 			or s == nil
 			or s.phase ~= "Painting"
+			or ((s.paintPass == "Coat1" or s.paintPass == "Coat2") and not Coats.validSnapshot(s))
 			or (
 				if s.paintPass == "Primer"
 					then primer == nil or primer.covered >= primer.count
@@ -512,7 +582,11 @@ function Controller.start(
 		end
 		local coverage = if primer
 			then View.progress(primer.covered, primer.count, 1)
-			else View.progress(s.count, Config.columns * Config.rows, Config.threshold)
+			else View.progress(
+				s.count,
+				Config.columns * Config.rows,
+				if s.paintPass == "Coat1" then 1 else Config.threshold
+			)
 		manualGaps = not (manualGaps or (missing and not coverage.covered))
 		missing = false
 		render()
@@ -522,6 +596,13 @@ function Controller.start(
 			return
 		end
 		local s = snapshot
+		if
+			s
+			and (s.paintPass == "Coat1" or s.paintPass == "Coat2")
+			and not Coats.validSnapshot(s)
+		then
+			return
+		end
 		if
 			s
 			and s.paintPass == "Primer"
@@ -740,6 +821,11 @@ function Controller.start(
 		update = function(s: Types.Snapshot): ()
 			local previous = snapshot
 			snapshot = s
+			if not coatAllowed(s) then
+				stop()
+				render()
+				return
+			end
 			if reviewRequestId ~= nil and s.reviewAck == reviewRequestId then
 				inspectPending, reviewRequestId = false, nil
 			end

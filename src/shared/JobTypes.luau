@@ -28,11 +28,13 @@ export type Offer = {
 	needsCleaning: boolean?,
 	coverFurniture: boolean?,
 	primerRequired: boolean?,
+	secondCoatWall: number?,
 	unlocked: boolean,
 	reward: number,
 	xp: number,
 }
 export type AcceptAck = { requestId: string, jobId: string, offerId: string, error: string }
+export type PaintPass = "Primer" | "Coat1" | "Coat2"
 export type Snapshot = {
 	acceptAck: AcceptAck?,
 	reviewAck: string?,
@@ -50,7 +52,7 @@ export type Snapshot = {
 	preparedCount: number?,
 	coverStage: ("Scrape" | "Pickup" | "Cover" | "Covered")?,
 	coverTargetReady: boolean?,
-	paintPass: "Primer"?,
+	paintPass: PaintPass?,
 	primerTargetMask: string?,
 	primerTargetCount: number?,
 	primerCovered: number?,

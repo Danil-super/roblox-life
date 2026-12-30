@@ -98,7 +98,10 @@ start = source.index("\tlocal function flush(): ()")
 flush = source[start:source.index("\n\tlocal function render()", start)]
 start = source.index("\t\tupdate = function(")
 update = source[start:source.index("\n\t\tend,", start) + len("\n\t\tend")].replace("\t\tupdate =", "local update =", 1)
+start = source.index("\tlocal coatContext:")
+access = source[start:source.index("\n\tlocal function paintColor()",start)]
 setup = header.replace("local function flush()flushed+=1 end", "") + """
+local Coats=require("../src/shared/FinishCoats")
 local now=0
 local os={clock=function()return now end}
 local profileStatus="Ready"
@@ -113,7 +116,7 @@ local requests,ids={},0
 local HttpService={GenerateGUID=function()ids+=1;return "review-"..ids end}
 local function send(action,data)table.insert(requests,{action=action,data=data})end
 local function render()end
-""" + flush + handlers + review + update
+""" + access + flush + handlers + review + update
 review_cases = """
 inflight=nil
 callbacks.review()
