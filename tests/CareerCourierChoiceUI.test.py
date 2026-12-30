@@ -12,7 +12,7 @@ def section(first: str, end: str) -> str:
     return source[start:source.index(end, start)]
 
 factory = section("\tlocal function button(", "\tlocal workToast")
-init = section("\tlocal receiptLabel = ", "\tinventoryTitle.Visible")
+init = section("\tlocal garageSnapshot:", "\tinventoryTitle.Visible")
 gates = section("\tlocal function ownedRoom(", "\tlocal function updateWorkshop(")
 layout = section("\t\t\tcareerTitle.Text, careerBack.Text", "\n\t\t\tif record then\n\t\t\t\tcareerInfo")
 buttons = section("\tnextWork.Activated:Connect(", "\tplanner = RoomPlanner.start")
@@ -75,6 +75,7 @@ local function pixelWidth(item, width) return item.Size.X.Scale*width + item.Siz
 sync()
 assert(nextAlternative and nextAlternative.Visible and nextAlternative.Active, "First paid parcel must offer both existing paths")
 assert(routeTarget==nil and routed==0, "Rendering must not start a route")
+assert(not garageRecord.Visible, "Legacy first-receipt fixture exposed a garage goal without a confirmed snapshot")
 for _,locale in {"en","ru"} do
     language=locale; sync()
     assert(nextWork.Text==(if locale=="en" then "Try a move" else "К переезду"))

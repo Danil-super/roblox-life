@@ -42,6 +42,7 @@ export type Career = {
 	lamps: number?,
 	parcel: number,
 	move: number,
+	ownsCompact: boolean?,
 	nook: boolean,
 	atelier: boolean?,
 }
