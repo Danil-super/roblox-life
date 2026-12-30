@@ -58,6 +58,7 @@ case "${1:-check}" in
     python3 tests/StudioLaunch.test.py
     python3 tests/BuildRecovery.test.py
     python3 tests/BuildLifecycle.test.py
+    python3 tests/RentalHomeService.test.py
     python3 tests/BuildGuidesUI.test.py
     python3 tests/PlacementUI.test.py
     python3 tests/BuildDrag.test.py
